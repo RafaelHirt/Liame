@@ -99,21 +99,26 @@ export async function contarAlertas(entidadeId: string, hoje: string): Promise<{
   return { vencidos: v.count ?? 0, emRisco: r.count ?? 0 };
 }
 
-/** Processo com documentos, andamento e áreas. Null se não existe ou o usuário não pode ver. */
-export async function carregarProcesso(id: string) {
+/**
+ * Processo com documentos, andamento e áreas. Null se não existe, se o usuário não pode ver ou
+ * se é de outra entidade que não a da sessão (endereço aberto direto com outra entidade em uso).
+ */
+export async function carregarProcesso(id: string, entidadeId: string) {
   const supabase = await criarClienteServidor();
   const [proc, docs, andamento, linhas] = await Promise.all([
-    supabase.from("vw_processo").select(CAMPOS).eq("id", id).maybeSingle(),
+    supabase.from("vw_processo").select(CAMPOS).eq("id", id).eq("entidade_id", entidadeId).maybeSingle(),
     supabase
       .from("documento")
       .select("id, tipo, titulo, autor_caminho, autor_nome, criado_em")
       .eq("processo_id", id)
-      .order("criado_em"),
+      .order("criado_em")
+      .order("ordem"),
     supabase
       .from("andamento")
       .select("id, ator, ator_rotulo, usuario_nome, acao, detalhe, criado_em")
       .eq("processo_id", id)
-      .order("criado_em", { ascending: false }),
+      .order("criado_em", { ascending: false })
+      .order("ordem", { ascending: false }),
     supabase.from("processo_area").select("area_id, papel, aberta").eq("processo_id", id),
   ]);
   if (proc.error || docs.error || andamento.error || linhas.error) throw new Error("Não foi possível carregar o processo.");

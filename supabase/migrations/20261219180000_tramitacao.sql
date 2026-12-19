@@ -95,6 +95,7 @@ create table public.documento (
   storage_path   text,          -- arquivo original (Fase 3)
   texto          text not null check (char_length(texto) between 1 and 100000),
   criado_em      timestamptz not null default now(),
+  ordem          bigint generated always as identity, -- desempate dentro da mesma transação
   criado_por     uuid references auth.users (id),
   unique (id, entidade_id),
   foreign key (processo_id, entidade_id) references public.processo (id, entidade_id),
@@ -117,12 +118,14 @@ create table public.andamento (
   acao         public.acao_andamento not null,
   detalhe      jsonb not null default '{}'::jsonb,
   criado_em    timestamptz not null default now(),
+  -- Desempate da ordem: várias linhas da mesma transação têm o mesmo criado_em (now()).
+  ordem        bigint generated always as identity,
   foreign key (processo_id, entidade_id) references public.processo (id, entidade_id),
   foreign key (area_id, entidade_id) references public.area (id, entidade_id),
   check (ator <> 'ia' or ator_rotulo = 'Liame (IA)')
 );
 comment on table public.andamento is 'Histórico do processo. Nunca alterado nem apagado. Ações da IA aparecem como "Liame (IA)".';
-create index andamento_processo on public.andamento (processo_id, criado_em);
+create index andamento_processo on public.andamento (processo_id, criado_em, ordem);
 
 create table public.acesso_documento (
   id           uuid primary key default gen_random_uuid(),
@@ -348,7 +351,7 @@ to authenticated;
 -- Documento: leitura direta só dos metadados. O texto sai apenas por public.ler_documento,
 -- que registra o acesso na mesma transação (LGPD): não há leitura de conteúdo sem registro.
 grant select (id, entidade_id, processo_id, tipo, titulo, autor_area_id, autor_orgao_id,
-              autor_caminho, autor_nome, storage_path, criado_em, criado_por)
+              autor_caminho, autor_nome, storage_path, criado_em, criado_por, ordem)
   on table public.documento to authenticated;
 
 revoke all on function public.dia_util(uuid, date) from public, anon;
@@ -554,9 +557,12 @@ begin
     v_providencias := array[v_area];
   end if;
   perform privado.validar_destinos(v_perfil.entidade_id, v_providencias);
+  -- Conhecimento: áreas marcadas para receber ciência e, sempre, a diretoria ativa da unidade
+  -- (mesmo promovida depois, sem a marca), salvo se já recebe para providências.
   v_conhecimento := array(
     select a.id from public.area a
-    where a.unidade_id = p_unidade and a.recebe_ciencia and a.ativa and a.id <> all (v_providencias)
+    where a.unidade_id = p_unidade and (a.recebe_ciencia or a.e_diretoria) and a.ativa
+      and a.id <> all (v_providencias)
     order by a.sigla
   );
 

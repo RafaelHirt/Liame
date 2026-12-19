@@ -116,6 +116,10 @@ Senha de todos: `LiameDemo2026`.
 - Quem tramita e responde: admin, diretor da unidade, ou área com providências abertas. Concluir
   na área fecha a linha; sem providências abertas, volta para a diretoria da unidade, que conclui
   respondendo. Área com conhecimento "registra ciência".
+- Autuação: a diretoria ativa da unidade sempre recebe para conhecimento (com ou sem
+  `recebe_ciencia`), salvo se já recebe para providências; demais áreas, só com `recebe_ciencia`.
+- Ordem do histórico e dos documentos: `criado_em` e, no empate (mesma transação), `ordem`.
+- Página do processo filtra pela entidade da sessão: endereço de outra entidade = não encontrado.
 - "Responder ao órgão" registra e numera o ofício de resposta e conclui; **não envia nada** para
   fora do Liame (envio externo precisa de decisão do Rafael).
 - Prazo: calculado na autuação e gravado. Corridos = recebimento + N, empurrado para o próximo

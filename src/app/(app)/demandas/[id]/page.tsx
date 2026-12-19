@@ -41,7 +41,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
   if (!UUID.test(id)) notFound();
   const como = primeiro(b.como);
   const s = await obterSessao();
-  const [dados, { areas }] = await Promise.all([carregarProcesso(id), carregarEstrutura(s.entidade.id)]);
+  const [dados, { areas }] = await Promise.all([carregarProcesso(id, s.entidade.id), carregarEstrutura(s.entidade.id)]);
   if (!dados) notFound();
   const { processo: p, documentos, andamento, linhas } = dados;
 

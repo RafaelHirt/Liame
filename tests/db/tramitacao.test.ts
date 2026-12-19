@@ -149,7 +149,8 @@ describe("autuar", () => {
       expect(p.rows[0].nup).toMatch(/^LIA-\d{4}\.000453$/);
       expect(p.rows[0]).toMatchObject({ prazo_tipo: "corridos", prazo_dias: 10, criado_por: U.juliana });
       expect(await abertas(rows[0].id)).toEqual(["HMTJ/HEAL/DIR:providencias", "HMTJ/HEAL/GAS:conhecimento"]);
-      const and = await c.query("select acao, ator, ator_rotulo, usuario_nome from andamento where processo_id = $1 order by criado_em, acao", [rows[0].id]);
+      // Mesma transação, mesmo criado_em: a coluna ordem desempata na sequência dos fatos.
+      const and = await c.query("select acao, ator, ator_rotulo, usuario_nome from andamento where processo_id = $1 order by criado_em, ordem", [rows[0].id]);
       expect(and.rows).toEqual([
         { acao: "autuado", ator: "usuario", ator_rotulo: "HMTJ/HEAL/GEMOD", usuario_nome: "Juliana Costa" },
         { acao: "encaminhado", ator: "usuario", ator_rotulo: "HMTJ/HEAL/GEMOD", usuario_nome: "Juliana Costa" },
@@ -168,6 +169,36 @@ describe("autuar", () => {
         "HMTJ/HEAL/GAS:providencias",
         "HMTJ/HEAL/GEFIN:providencias",
       ]);
+    });
+  });
+
+  it("a diretoria ativa sempre recebe para conhecimento, mesmo promovida sem a marca de ciência", async () => {
+    await c.query("begin");
+    try {
+      // Simula diretoria promovida depois (sem recebe_ciencia) e a GAS sem a marca.
+      await c.query("update area set recebe_ciencia = false where id in ($1, $2)", [ID.area.HEAL_DIR, ID.area.HEAL_GAS]);
+      await c.query("set local role authenticated");
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U.juliana, role: "authenticated" })]);
+      const [sql, params] = autuar({ perfil: ID.perfil.juliana, areas: [ID.area.HEAL_GEFIN] });
+      const { rows } = await c.query(sql, params);
+      expect(await abertas(rows[0].id)).toEqual(["HMTJ/HEAL/DIR:conhecimento", "HMTJ/HEAL/GEFIN:providencias"]);
+      const and = await c.query("select detalhe from andamento where processo_id = $1 and acao = 'encaminhado'", [rows[0].id]);
+      expect(and.rows[0].detalhe.conhecimento).toEqual(["HMTJ/HEAL/DIR"]);
+    } finally {
+      await c.query("rollback");
+    }
+  });
+
+  it("andamentos da mesma transação têm ordem estável", async () => {
+    await como(c, U.juliana, async () => {
+      const [sql, params] = autuar({ perfil: ID.perfil.juliana });
+      const { rows } = await c.query(sql, params);
+      const and = await c.query(
+        "select acao, criado_em from andamento where processo_id = $1 order by criado_em desc, ordem desc",
+        [rows[0].id],
+      );
+      expect(and.rows.map((r) => r.acao)).toEqual(["encaminhado", "autuado"]);
+      expect(and.rows[0].criado_em).toEqual(and.rows[1].criado_em);
     });
   });
 
