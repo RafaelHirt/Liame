@@ -1,5 +1,5 @@
 # Deploy do Liame no Netlify (Next.js). Este arquivo prevalece sobre as configurações do painel.
-# O Netlify detecta o Next.js e usa o runtime oficial (funções para as páginas dinâmicas).
+# Runtime do Next.js declarado em [[plugins]] (funções para as páginas dinâmicas).
 # Variáveis NEXT_PUBLIC_SUPABASE_* ficam no painel do Netlify (nunca no repositório).
 [build]
   command = "npm run build"
@@ -7,3 +7,8 @@
 
 [build.environment]
   NODE_VERSION = "22"
+
+# Runtime oficial do Next.js no Netlify, declarado explicitamente (sem ele o deploy sai só
+# com arquivos estáticos, sem as funções das páginas dinâmicas, e tudo dá 404).
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
