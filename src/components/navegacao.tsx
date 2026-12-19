@@ -9,8 +9,10 @@ const GRUPOS: { titulo?: string; itens: Item[] }[] = [
   {
     itens: [
       { href: "/", rotulo: "Início" },
-      { href: "/demandas", rotulo: "Demandas" },
-      { href: "/demandas/nova", rotulo: "Nova demanda" },
+      { href: "/processos", rotulo: "Controle de Processos" },
+      { href: "/processos/novo", rotulo: "Iniciar processo" },
+      { href: "/retornos", rotulo: "Retorno programado" },
+      { href: "/pesquisa", rotulo: "Pesquisa" },
     ],
   },
   {
@@ -55,7 +57,7 @@ export function ListaNavegacao({ atual }: { atual: string }) {
                   <Link
                     href={item.href}
                     aria-current={
-                      atual === item.href || (item.href === "/demandas" && /^\/demandas\/(?!nova)/.test(atual)) ? "page" : undefined
+                      atual === item.href || (item.href === "/processos" && /^\/processos\/(?!novo$)/.test(atual)) ? "page" : undefined
                     }
                     className="block rounded-lg px-3 py-2 text-white/80 hover:bg-white/5 hover:text-white aria-[current=page]:bg-white/10 aria-[current=page]:text-white"
                   >

@@ -46,7 +46,55 @@ export type AndamentoItem = {
   criado_em: string;
 };
 
-export type LinhaArea = { area_id: string; papel: "providencias" | "conhecimento"; aberta: boolean };
+export type LinhaArea = {
+  area_id: string;
+  papel: "providencias" | "conhecimento";
+  aberta: boolean;
+  origem: "gerado" | "recebido";
+  recebida_em: string | null;
+  atribuida_a: string | null;
+  atribuida_nome: string | null;
+};
+
+/** Linha do Controle de Processos de uma área (vw_controle). */
+export type ControleItem = {
+  id: string;
+  papel: "providencias" | "conhecimento";
+  origem: "gerado" | "recebido";
+  recebida_em: string | null;
+  atribuida_a: string | null;
+  atribuida_nome: string | null;
+  nup: string;
+  tipo: string;
+  assunto: string;
+  numero_documento: string | null;
+  orgao_sigla: string;
+  prazo: string;
+  retorno_data: string | null;
+  retorno_origem: string | null;
+};
+
+/** Retorno programado pendente (vw_retorno). */
+export type RetornoItem = {
+  id: string;
+  processo_id: string;
+  nup: string;
+  assunto: string;
+  area_origem_id: string;
+  origem_caminho: string;
+  area_destino_id: string;
+  destino_caminho: string;
+  data: string;
+};
+
+export type RascunhoItem = {
+  id: string;
+  tipo: "despacho" | "oficio_resposta";
+  texto: string;
+  area_id: string;
+  autor_nome: string;
+  atualizado_em: string;
+};
 
 export const ROTULO_DOCUMENTO: Record<DocumentoItem["tipo"], string> = {
   oficio_recebido: "Documento recebido",
@@ -58,20 +106,19 @@ const CAMPOS =
   "id, nup, tipo, assunto, objeto, numero_documento, orgao_id, orgao_sigla, unidade_id, unidade_sigla, recebido_em, prazo, prazo_tipo, prazo_dias, risco, concluido_em, providencias, conhecimento, areas_abertas, ultima_movimentacao";
 
 /**
- * Uma página da caixa. Filtros, busca e ordenação rodam no banco (o RLS decide o que é visível),
+ * Uma página da Pesquisa (toda a entidade, no que o RLS deixa ver). Filtros, busca e ordenação rodam no banco (o RLS decide o que é visível),
  * então nenhum processo some por causa do limite de linhas da API.
  */
 export async function listarProcessos(
   entidadeId: string,
-  o: { filtro: FiltroCaixa; q: string; areaId: string | null; hoje: string; pagina: number },
+  o: { filtro: FiltroCaixa; q: string; hoje: string; pagina: number },
 ): Promise<{ itens: ProcessoResumo[]; total: number; pagina: number }> {
   const supabase = await criarClienteServidor();
   const termo = termoBusca(o.q);
   const filtrada = (head: boolean) => {
     let c = supabase.from("vw_processo").select(CAMPOS, { count: "exact", head }).eq("entidade_id", entidadeId);
-    if (o.filtro === "abertos" || o.filtro === "minha" || o.filtro === "risco") c = c.is("concluido_em", null);
+    if (o.filtro === "abertos" || o.filtro === "risco") c = c.is("concluido_em", null);
     if (o.filtro === "respondidos") c = c.not("concluido_em", "is", null);
-    if (o.filtro === "minha") c = o.areaId ? c.contains("areas_abertas", [o.areaId]) : c.eq("id", "00000000-0000-0000-0000-000000000000");
     if (o.filtro === "risco") c = c.lte("prazo", somarDias(o.hoje, 3));
     if (termo) {
       const v = `"*${termo}*"`;
@@ -120,7 +167,7 @@ export async function contarAlertas(entidadeId: string, hoje: string): Promise<{
  */
 export async function carregarProcesso(id: string, entidadeId: string) {
   const supabase = await criarClienteServidor();
-  const [proc, docs, andamento, linhas] = await Promise.all([
+  const [proc, docs, andamento, linhas, retornos, rascunhos] = await Promise.all([
     supabase.from("vw_processo").select(CAMPOS).eq("id", id).eq("entidade_id", entidadeId).maybeSingle(),
     supabase
       .from("documento")
@@ -134,15 +181,25 @@ export async function carregarProcesso(id: string, entidadeId: string) {
       .eq("processo_id", id)
       .order("criado_em", { ascending: false })
       .order("ordem", { ascending: false }),
-    supabase.from("processo_area").select("area_id, papel, aberta").eq("processo_id", id),
+    supabase
+      .from("processo_area")
+      .select("area_id, papel, aberta, origem, recebida_em, atribuida_a, atribuida_nome")
+      .eq("processo_id", id),
+    supabase.from("vw_retorno").select(CAMPOS_RETORNO).eq("processo_id", id).order("data"),
+    // Só as minutas das áreas do usuário (o RLS garante).
+    supabase.from("rascunho").select("id, tipo, texto, area_id, autor_nome, atualizado_em").eq("processo_id", id),
   ]);
-  if (proc.error || docs.error || andamento.error || linhas.error) throw new Error("Não foi possível carregar o processo.");
+  if (proc.error || docs.error || andamento.error || linhas.error || retornos.error || rascunhos.error) {
+    throw new Error("Não foi possível carregar o processo.");
+  }
   if (!proc.data) return null;
   return {
     processo: proc.data as ProcessoResumo,
     documentos: (docs.data ?? []) as DocumentoItem[],
     andamento: (andamento.data ?? []) as AndamentoItem[],
     linhas: (linhas.data ?? []) as LinhaArea[],
+    retornos: (retornos.data ?? []) as RetornoItem[],
+    rascunhos: (rascunhos.data ?? []) as RascunhoItem[],
   };
 }
 
@@ -150,10 +207,114 @@ export async function carregarProcesso(id: string, entidadeId: string) {
  * Texto de um documento do processo. O banco só entrega o conteúdo por `ler_documento`, que
  * registra o acesso (LGPD) na mesma transação. Null se o documento não existe ou não é visível.
  */
-export async function abrirDocumento(processoId: string, documentoId: string): Promise<string | null> {
+export async function abrirDocumento(
+  processoId: string,
+  documentoId: string,
+): Promise<{ texto: string } | { restrito: true } | null> {
   const supabase = await criarClienteServidor();
   const { data, error } = await supabase.rpc("ler_documento", { p_processo: processoId, p_documento: documentoId });
   if (error?.hint === "sem_permissao") return null;
+  // Decisão a (SEI): o texto é só das áreas por onde o processo passou. Nada é registrado.
+  if (error?.hint === "conteudo_restrito") return { restrito: true };
   if (error) throw new Error("Não foi possível abrir o documento.");
-  return data as string;
+  return { texto: data as string };
+}
+
+const CAMPOS_CONTROLE =
+  "id, papel, origem, recebida_em, atribuida_a, atribuida_nome, nup, tipo, assunto, numero_documento, orgao_sigla, prazo, retorno_data, retorno_origem";
+const CAMPOS_RETORNO = "id, processo_id, nup, assunto, area_origem_id, origem_caminho, area_destino_id, destino_caminho, data";
+
+/**
+ * Uma página de um grupo (Recebidos ou Gerados) do Controle de Processos da área. Filtro e
+ * paginação no banco; os não visualizados (vermelhos) vêm primeiro.
+ */
+export async function listarControle(
+  entidadeId: string,
+  o: { areaId: string; origem: "recebido" | "gerado"; atribuidosA: string | null; pagina: number },
+): Promise<{ itens: ControleItem[]; total: number; pagina: number }> {
+  const supabase = await criarClienteServidor();
+  const filtrada = (head: boolean) => {
+    let c = supabase
+      .from("vw_controle")
+      .select(CAMPOS_CONTROLE, { count: "exact", head })
+      .eq("entidade_id", entidadeId)
+      .eq("area_id", o.areaId)
+      .eq("origem", o.origem);
+    if (o.atribuidosA) c = c.eq("atribuida_a", o.atribuidosA);
+    return c;
+  };
+  const pagina = (n: number) => {
+    const inicio = (n - 1) * POR_PAGINA;
+    return filtrada(false)
+      .order("recebida_em", { ascending: false, nullsFirst: true })
+      .order("nup")
+      .range(inicio, inicio + POR_PAGINA - 1);
+  };
+  let n = Math.max(o.pagina, 1);
+  let r = await pagina(n);
+  if (r.error?.code === "PGRST103") {
+    const contagem = await filtrada(true);
+    if (contagem.error) throw new Error("Não foi possível carregar os processos.");
+    n = Math.max(1, Math.ceil((contagem.count ?? 0) / POR_PAGINA));
+    r = await pagina(n);
+  }
+  if (r.error) throw new Error("Não foi possível carregar os processos.");
+  return { itens: (r.data ?? []) as ControleItem[], total: r.count ?? 0, pagina: n };
+}
+
+/** Alertas da área: prazo do órgão (vencido, em risco) e retornos programados vencidos que a área deve. */
+export async function contarAlertasArea(
+  entidadeId: string,
+  areaId: string,
+  hoje: string,
+): Promise<{ vencidos: number; emRisco: number; retornosVencidos: number }> {
+  const supabase = await criarClienteServidor();
+  const daArea = () =>
+    supabase.from("vw_controle").select("id", { count: "exact", head: true }).eq("entidade_id", entidadeId).eq("area_id", areaId);
+  const [v, r, rv] = await Promise.all([
+    daArea().lte("prazo", hoje),
+    daArea().gt("prazo", hoje).lte("prazo", somarDias(hoje, 3)),
+    daArea().lt("retorno_data", hoje),
+  ]);
+  if (v.error || r.error || rv.error) throw new Error("Não foi possível carregar os alertas de prazo.");
+  return { vencidos: v.count ?? 0, emRisco: r.count ?? 0, retornosVencidos: rv.count ?? 0 };
+}
+
+const LIMITE_RETORNOS = 200;
+
+/** Quadros do retorno programado da área: o que ela deve devolver e o que espera de outras. */
+export async function listarRetornos(entidadeId: string, areaId: string) {
+  const supabase = await criarClienteServidor();
+  const quadro = (coluna: "area_destino_id" | "area_origem_id") =>
+    supabase
+      .from("vw_retorno")
+      .select(CAMPOS_RETORNO, { count: "exact" })
+      .eq("entidade_id", entidadeId)
+      .eq(coluna, areaId)
+      .order("data")
+      .order("nup")
+      .range(0, LIMITE_RETORNOS - 1);
+  const [devolver, aguardando] = await Promise.all([quadro("area_destino_id"), quadro("area_origem_id")]);
+  if (devolver.error || aguardando.error) throw new Error("Não foi possível carregar os retornos programados.");
+  return {
+    paraDevolver: { itens: (devolver.data ?? []) as RetornoItem[], total: devolver.count ?? 0 },
+    aguardando: { itens: (aguardando.data ?? []) as RetornoItem[], total: aguardando.count ?? 0 },
+    limite: LIMITE_RETORNOS,
+  };
+}
+
+/** Recebe o processo na área em que o usuário está (tira o vermelho). True se recebeu agora. */
+export async function receberNaArea(perfilId: string, processoId: string): Promise<boolean> {
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("receber", { p_perfil: perfilId, p_processo: processoId });
+  if (error) throw new Error("Não foi possível registrar o recebimento.");
+  return data === true;
+}
+
+/** Pessoas da área em que o usuário está (para atribuir). */
+export async function pessoasDaArea(perfilId: string): Promise<{ user_id: string; nome: string }[]> {
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("pessoas_da_area", { p_perfil: perfilId });
+  if (error) throw new Error("Não foi possível carregar as pessoas da área.");
+  return ((data ?? []) as { user_id: string; nome: string }[]).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }

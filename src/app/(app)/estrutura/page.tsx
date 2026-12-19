@@ -75,7 +75,7 @@ function CamposArea({ unidadeId }: { unidadeId: string | null }) {
           </label>
         )}
         <label className="flex items-center gap-2">
-          <input type="checkbox" name="recebe_ciencia" /> Recebe ciência das demandas
+          <input type="checkbox" name="recebe_ciencia" /> Recebe ciência dos processos
         </label>
       </div>
     </>

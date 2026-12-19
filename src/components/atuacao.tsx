@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Perfil } from "@/lib/sessao";
 import { ROTULO_PAPEL } from "@/lib/formato";
 
-/** Troca do perfil com que se age, para quem tem mais de um (ex.: diretor que também é admin). */
+/** Troca da área em que se está (como a unidade do SEI), para quem tem mais de uma. */
 export function SeletorAtuacao({ perfis, atual, caminhoDe, href }: {
   perfis: Perfil[];
   atual: Perfil | null;
@@ -11,8 +11,8 @@ export function SeletorAtuacao({ perfis, atual, caminhoDe, href }: {
 }) {
   if (perfis.length < 2) return null;
   return (
-    <nav aria-label="Atuando como" className="mb-6 flex flex-wrap items-center gap-2 text-sm">
-      <span className="text-apagado">Atuando como</span>
+    <nav aria-label="Área em que estou" className="mb-6 flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-apagado">Área em que estou</span>
       {perfis.map((p) => (
         <Link
           key={p.id}

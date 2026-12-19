@@ -9,7 +9,13 @@ export type AcaoAndamento =
   | "concluido_area"
   | "devolvido_diretoria"
   | "respondido"
-  | "redistribuido";
+  | "redistribuido"
+  | "recebido"
+  | "atribuido"
+  | "reaberto"
+  | "retorno_prorrogado"
+  | "retorno_cancelado"
+  | "rascunho_excluido";
 
 type Detalhe = Record<string, unknown>;
 
@@ -45,7 +51,15 @@ export function textoAndamento(acao: AcaoAndamento, detalhe: Detalhe = {}): stri
     }
     case "tramitado": {
       const destinos = juntar(lista(detalhe.destinos));
-      return `Tramitado para ${destinos}${detalhe.manteve_aberto ? ", mantido aberto na área de origem" : ""}.`;
+      const retorno = texto(detalhe.retorno);
+      const devolvido = lista(detalhe.devolvido_para);
+      return [
+        `Tramitado para ${destinos}${detalhe.manteve_aberto ? ", mantido aberto na área de origem" : ""}.`,
+        retorno ? `Retorno programado até ${formatarDia(retorno)}.` : null,
+        devolvido.length ? `Retorno devolvido para ${juntar(devolvido)}.` : null,
+      ]
+        .filter(Boolean)
+        .join(" ");
     }
     case "despacho": {
       // Sem trecho do texto: o conteúdo só é lido abrindo o documento (acesso registrado).
@@ -66,5 +80,22 @@ export function textoAndamento(acao: AcaoAndamento, detalhe: Detalhe = {}): stri
     }
     case "redistribuido":
       return `Redistribuído de ${texto(detalhe.origem) ?? "?"} para ${texto(detalhe.destino) ?? "?"} (reorganização da estrutura).`;
+    case "recebido":
+      return "Processo recebido na área.";
+    case "atribuido": {
+      const para = texto(detalhe.para);
+      return para ? `Atribuído a ${para}.` : "Atribuição removida.";
+    }
+    case "reaberto":
+      return "Processo reaberto na área.";
+    case "retorno_prorrogado": {
+      const de = texto(detalhe.de);
+      const para = texto(detalhe.para);
+      return `Retorno programado de ${texto(detalhe.destino) ?? "?"} prorrogado${de ? ` de ${formatarDia(de)}` : ""}${para ? ` para ${formatarDia(para)}` : ""}.`;
+    }
+    case "retorno_cancelado":
+      return `Retorno programado de ${texto(detalhe.destino) ?? "?"} cancelado.`;
+    case "rascunho_excluido":
+      return detalhe.tipo === "oficio_resposta" ? "Minuta de ofício de resposta excluída." : "Minuta de despacho excluída.";
   }
 }

@@ -38,8 +38,9 @@ Saúde) e as **entidades gestoras** (OS, fundações) que administram **unidades
 - `legacy/demo/` — MVP estático anterior (numeração `PR-NNNN`, sem hierarquia de áreas). Fica como
   demo legada até a Fase 4; não evoluir.
 - **Tramitação segue a lógica do SEI** (processo com número próprio, árvore de documentos,
-  despacho, envio para várias unidades, manter aberto na área, concluir na área, ciência).
-  Na dúvida sobre um fluxo, consultar o [manual público do SEI](https://manuais.processoeletronico.gov.br/pt-br/latest/SEI/index.html).
+  despacho, envio para várias unidades, manter aberto na área, concluir na área, ciência,
+  recebimento, atribuição, retorno programado, minuta). Resumo das regras do manual em
+  `docs/sei-referencia.md`; na dúvida, consultar o [manual público do SEI](https://manuais.processoeletronico.gov.br/pt-br/latest/SEI/index.html).
 - **Visual é padrão próprio do Liame** (tokens em `src/app/globals.css`, componentes em
   `src/components/ui.tsx`). O protótipo define fluxo e vocabulário, não pixel a pixel.
 
@@ -74,8 +75,8 @@ Saúde) e as **entidades gestoras** (OS, fundações) que administram **unidades
 | Build | `npm run build` |
 | Testes de fluxo | `npm run build && npm run e2e` (com `E2E_SUPABASE=1` e Supabase rodando, roda todos) |
 
-Usuários do seed (FICTÍCIOS, só local): `marta@hmtj.liame.test` (admin HMTJ),
-`carlos@hmtj.liame.test` (diretor HEAL), `juliana@hmtj.liame.test` (área HMTJ/HEAL/GEMOD),
+Usuários do seed (FICTÍCIOS, só local): `marta@hmtj.liame.test` (admin HMTJ, e também na área HMTJ/DIREX),
+`carlos@hmtj.liame.test` (diretor HEAL, na diretoria HMTJ/HEAL/DIR), `juliana@hmtj.liame.test` (área HMTJ/HEAL/GEMOD),
 `roberto@hmtj.liame.test` (área HMTJ/HEAL/GEFIN), `bianca@liame.test` (monitora),
 `cofin@ses.liame.test` (Ente Público SES/COFIN), `helena@faur.liame.test` (admin de outra entidade).
 Senha de todos: `LiameDemo2026`.
@@ -102,7 +103,8 @@ Senha de todos: `LiameDemo2026`.
 - Caminho `ENTIDADE/UNIDADE/AREA`: fonte oficial é a view `vw_area`.
 - Tramitação (Fase 2): leitura pelo RLS (`privado.pode_ver_processo`); **toda escrita** de
   processo, documento, andamento e áreas passa pelas funções `public.autuar`, `tramitar`,
-  `despachar`, `concluir_na_area`, `responder` e `redistribuir_processos`, que validam o
+  `despachar`, `concluir_na_area`, `responder`, `redistribuir_processos` e, na Fase 2.1,
+  `receber`, `atribuir`, `reabrir`, `prorrogar_retorno`, `cancelar_retorno` e as de rascunho, que validam o
   perfil atuante e gravam o andamento na mesma transação. `authenticated` não tem
   INSERT/UPDATE nessas tabelas.
 - Listas e contagens: filtrar, ordenar, paginar e contar **no banco** (PostgREST `range`,
@@ -114,10 +116,30 @@ Senha de todos: `LiameDemo2026`.
 - Quem vê um processo: admin da entidade (todos); diretor (a sua unidade; sem unidade = toda a
   entidade); diretor/área (onde a sua área participa ou participou, inclusive a área que autuou);
   monitor (unidades que acompanha). Ente público: nada, por enquanto.
-- Quem tramita e responde: admin, diretor da unidade, ou área com providências abertas. Concluir
-  na área fecha a linha; sem providências abertas, volta para a diretoria da unidade, que conclui
-  respondendo. Área com conhecimento "registra ciência".
-- Autuação: a diretoria ativa da unidade sempre recebe para conhecimento (com ou sem
+- Lógica do SEI (Fase 2.1): quem age é a **área em que o usuário está** (perfil escolhido em
+  "Área em que estou", parâmetro `?como=`), nunca o papel. Admin/diretor sem área só consultam.
+  - Controle de Processos (`/processos`) = processos abertos na área, em Recebidos e Gerados;
+    em vermelho os não visualizados. Abrir o processo na área = `receber` (fica no andamento).
+    Ninguém tem "caixa de tudo": a visão da entidade é a Pesquisa (`/pesquisa`).
+  - Enviar (`tramitar`) e despacho: só com o processo aberto na área (enviar exige
+    providências). Sem "manter aberto", enviar conclui na área de origem.
+  - Atribuição: uma pessoa da área por vez, só depois de recebido; cai quando o processo sai da
+    área (volta em vermelho).
+  - Retorno programado (`retorno_programado`): quem envia dá uma data; o destino só conclui ou
+    envia a terceiros se devolver a quem pediu ou mantiver aberto. Quem deu o prazo prorroga ou
+    cancela (`/retornos`).
+  - Concluir na área fecha a linha; sem providências abertas, volta para a diretoria da unidade.
+    **Só a diretoria da unidade responde ao órgão** (`responder`), o que cancela os retornos
+    pendentes. Área com conhecimento "registra ciência". Área por onde o processo passou pode
+    `reabrir`.
+  - Conteúdo dos documentos: só para quem está numa área por onde o processo passou
+    (`ler_documento` recusa com `conteudo_restrito`, sem registrar acesso). Os demais que veem o
+    processo veem metadados e andamento.
+  - Rascunho (minuta) é o único texto editável: da área autora, até ser finalizado (vira
+    documento imutável) ou excluído (a exclusão fica no andamento, sem o texto). Escrita só
+    pelas funções `salvar_rascunho`, `finalizar_rascunho`, `excluir_rascunho`, `responder`.
+- Autuação (iniciar processo): exige área; sem área marcada, o processo fica na própria área
+  (gerado, recebido e atribuído a quem iniciou). A diretoria ativa da unidade sempre recebe para conhecimento (com ou sem
   `recebe_ciencia`), salvo se já recebe para providências; demais áreas, só com `recebe_ciencia`.
 - Ordem do histórico e dos documentos: `criado_em` e, no empate (mesma transação), `ordem`.
 - Página do processo filtra pela entidade da sessão: endereço de outra entidade = não encontrado.

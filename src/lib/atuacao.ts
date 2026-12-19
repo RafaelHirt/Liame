@@ -1,20 +1,17 @@
 import type { Perfil, Sessao } from "@/lib/sessao";
 
-/** Perfis que tramitam processos (o monitor e o ente público só acompanham ou enviam). */
+/**
+ * Áreas em que o usuário pode estar (como a unidade do SEI): perfis de administração, diretoria
+ * ou área técnica que têm área. Sem área, o perfil só consulta pela Pesquisa.
+ */
 export function perfisAtuantes(s: Sessao): Perfil[] {
-  return s.perfisNaEntidade.filter((p) => p.papel === "admin_entidade" || p.papel === "diretor" || p.papel === "area");
+  return s.perfisNaEntidade.filter(
+    (p) => (p.papel === "admin_entidade" || p.papel === "diretor" || p.papel === "area") && p.area_id !== null,
+  );
 }
 
-/**
- * Perfil com que o usuário está agindo. Vem do parâmetro `como` (quando ele tem mais de um);
- * por padrão, o primeiro perfil com área (diretoria ou área técnica), depois a administração.
- */
+/** Área em que o usuário está: a do parâmetro `como` (quando tem mais de uma) ou a primeira. */
 export function perfilEmUso(s: Sessao, como?: string | null): Perfil | null {
   const atuantes = perfisAtuantes(s);
-  return (
-    atuantes.find((p) => p.id === como) ??
-    atuantes.find((p) => p.area_id) ??
-    atuantes[0] ??
-    null
-  );
+  return atuantes.find((p) => p.id === como) ?? atuantes[0] ?? null;
 }

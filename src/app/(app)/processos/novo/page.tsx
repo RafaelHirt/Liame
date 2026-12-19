@@ -6,10 +6,10 @@ import { perfilEmUso } from "@/lib/atuacao";
 import { carregarEstrutura } from "@/lib/estrutura";
 import { hojeISO } from "@/lib/prazo";
 import { obterSessao } from "@/lib/sessao";
-import { autuarDemanda } from "../actions";
-import { FormNovaDemanda } from "./form-nova";
+import { autuarProcesso } from "../actions";
+import { FormNovoProcesso } from "./form-nova";
 
-export const metadata: Metadata = { title: "Nova demanda" };
+export const metadata: Metadata = { title: "Iniciar processo" };
 
 async function Conteudo({ busca }: { busca: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await busca;
@@ -21,26 +21,29 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
   if (!perfil) {
     return (
       <>
-        <Cabecalho titulo="Nova demanda" />
+        <Cabecalho titulo="Iniciar processo" />
         <p className="rounded-lg bg-info-suave px-4 py-3 text-sm text-info">
-          Seu perfil acompanha os processos, mas não autua demandas.
+          Para iniciar um processo é preciso estar numa área. Seu perfil consulta os processos pela{" "}
+          <Link href="/pesquisa" className="underline">Pesquisa</Link>.
         </p>
       </>
     );
   }
+  const caminhoAtual = areas.find((a) => a.id === perfil.area_id)?.caminho ?? s.entidade.sigla;
   const unidadesPermitidas = unidades.filter((u) => u.ativa && (!perfil.unidade_id || u.id === perfil.unidade_id));
 
   return (
     <>
-      <Link href="/demandas" className="text-sm text-marca hover:underline">← Demandas</Link>
+      <Link href="/processos" className="text-sm text-marca hover:underline">← Controle de Processos</Link>
       <Cabecalho
-        contexto={s.entidade.sigla}
-        titulo="Nova demanda"
+        contexto={caminhoAtual}
+        titulo="Iniciar processo"
         descricao="Registre o documento recebido do órgão. O Liame gera o número do processo (NUP), calcula o prazo e abre o processo nas áreas."
       />
-      <FormNovaDemanda
-        acao={autuarDemanda}
+      <FormNovoProcesso
+        acao={autuarProcesso}
         perfilId={perfil.id}
+        minhaArea={caminhoAtual}
         hoje={hojeISO()}
         unidades={unidadesPermitidas.map((u) => ({ id: u.id, rotulo: `${s.entidade.sigla}/${u.sigla} · ${u.nome}` }))}
         orgaos={orgaos.filter((o) => o.ativo).map((o) => ({ id: o.id, rotulo: `${o.sigla} · ${o.nome}` }))}
@@ -52,7 +55,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
   );
 }
 
-export default function PaginaNovaDemanda({ searchParams }: PageProps<"/demandas/nova">) {
+export default function PaginaNovoProcesso({ searchParams }: PageProps<"/processos/novo">) {
   return (
     <Suspense fallback={<Carregando />}>
       <Conteudo busca={searchParams} />

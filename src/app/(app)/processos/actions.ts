@@ -39,8 +39,8 @@ const esquema = z
       ctx.addIssue({ code: "custom", message: "Prazo em dias: de 1 a 365." });
   });
 
-/** Autua manualmente o documento recebido e abre o processo nas áreas escolhidas (ou na diretoria). */
-export async function autuarDemanda(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
+/** Inicia o processo a partir do documento recebido e abre nas áreas escolhidas (ou fica na própria área). */
+export async function autuarProcesso(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
   const s = await obterSessao();
   const r = esquema.safeParse({
     perfil_id: dados.get("perfil_id"),
@@ -59,7 +59,7 @@ export async function autuarDemanda(_: EstadoForm, dados: FormData): Promise<Est
     risco: dados.get("risco") ?? "",
   });
   if (!r.success) return { mensagem: r.error.issues[0]?.message ?? "Confira os campos." };
-  if (!perfisAtuantes(s).some((p) => p.id === r.data.perfil_id)) return { mensagem: "Seu perfil não autua processos." };
+  if (!perfisAtuantes(s).some((p) => p.id === r.data.perfil_id)) return { mensagem: "Escolha a área em que está para iniciar o processo." };
 
   const v = r.data;
   const supabase = await criarClienteServidor();
@@ -80,5 +80,5 @@ export async function autuarDemanda(_: EstadoForm, dados: FormData): Promise<Est
     p_risco: v.risco,
   });
   if (error) return { mensagem: mensagemDeErro(error) };
-  redirect(`/demandas/${data as string}?como=${v.perfil_id}&novo=1`);
+  redirect(`/processos/${data as string}?como=${v.perfil_id}&novo=1`);
 }

@@ -22,6 +22,18 @@ const POR_MOTIVO: Record<string, string> = {
   prazo_invalido: "Confira o prazo: entre 1 e 365 dias, ou uma data final depois do recebimento.",
   documento_vazio: "Cole o texto do documento recebido.",
   texto_vazio: "Escreva o texto antes de registrar.",
+  sem_area: "Escolha a área em que está. Sem área, você só consulta os dados na Pesquisa.",
+  nao_recebido: "Abra o processo na sua área (receber) antes de atribuí-lo.",
+  usuario_fora_da_area: "Essa pessoa não está lotada na sua área.",
+  retorno_invalido: "O retorno programado precisa ser uma data futura.",
+  retorno_pendente:
+    "Há retorno programado pendente: devolva o processo para a área que pediu ou mantenha-o aberto na sua área.",
+  retorno_encerrado: "Este retorno programado já foi encerrado.",
+  nao_participou: "O processo não passou pela sua área.",
+  ja_aberto: "O processo já está aberto na sua área.",
+  so_diretoria_responde: "Só a diretoria da unidade do processo responde ao órgão.",
+  tipo_invalido: "Tipo de minuta inválido.",
+  conteudo_restrito: "O conteúdo dos documentos é só das áreas por onde o processo passou.",
   historico_imutavel: "O histórico e os documentos não podem ser alterados, só complementados.",
 };
 

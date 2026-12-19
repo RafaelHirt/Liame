@@ -91,7 +91,7 @@ Dentro do modelo aprovado; nada foi enviado para fora do Liame.
    `feriado.ativo`; numeração em `privado.sequencia`; uma linha por processo e área em
    `processo_area` (reabre a mesma linha).
 
-## Fase 2.1 · Lógica do SEI (precisa de OK antes de implementar)
+## Fase 2.1 · Lógica do SEI (aprovada em 19/12/2026; implementada no PR #3)
 
 Pedido do Rafael: "a lógica tem que ser a mesma do SEI". Referência: `docs/sei-referencia.md`,
 tirada do Manual do Usuário do SEI. Decidido em 19/12/2026: PR novo, seguindo o SEI nos três
