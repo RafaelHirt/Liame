@@ -45,7 +45,8 @@ Saúde) e as **entidades gestoras** (OS, fundações) que administram **unidades
 
 ## Stack
 
-- Next.js (App Router) + TypeScript estrito + Tailwind. Deploy no Netlify.
+- Next.js (App Router) + TypeScript estrito + Tailwind. Deploy no Netlify (`netlify.toml`: build
+  `npm run build`, publish `.next`, Node 22; variáveis `NEXT_PUBLIC_SUPABASE_*` no painel).
 - Supabase: Postgres, Auth, Storage (PDFs originais), pgvector. **RLS em TODAS as tabelas.**
   Multi-tenant por entidade: toda tabela de negócio tem `entidade_id` e política RLS.
 - IA: API da Anthropic (Claude) para leitura, classificação e rascunho, com saída JSON validada
