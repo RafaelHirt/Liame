@@ -90,3 +90,93 @@ Dentro do modelo aprovado; nada foi enviado para fora do Liame.
    (retrato do autor na data, para o histórico não mudar se a área for renomeada);
    `feriado.ativo`; numeração em `privado.sequencia`; uma linha por processo e área em
    `processo_area` (reabre a mesma linha).
+
+## Fase 2.1 · Lógica do SEI (precisa de OK antes de implementar)
+
+Pedido do Rafael: "a lógica tem que ser a mesma do SEI". Referência: `docs/sei-referencia.md`,
+tirada do Manual do Usuário do SEI. Decidido em 19/12/2026: PR novo, seguindo o SEI nos três
+pontos abaixo (a, b, c). O visual continua com padrão próprio do Liame.
+
+### Decisões aprovadas
+
+- **a) Conteúdo só para quem participou.** Texto de documento só para perfis cuja área teve o
+  processo aberto (como o processo restrito do SEI). Os outros veem o número, os metadados e os
+  títulos.
+- **b) Rascunho pode ser excluído.** Enquanto é rascunho, a área autora pode editá-lo ou excluí-lo,
+  e a exclusão fica no histórico. Documento finalizado continua imutável, como hoje.
+- **c) Ninguém tem um "caixa de tudo".** A visão da entidade inteira vira a tela **Pesquisa**
+  (admin e diretoria). O dia a dia é o Controle de Processos da área.
+
+### O que muda para o usuário
+
+1. **"Demandas" vira "Processos"** em todas as telas. A rota `/demandas` passa a ser `/processos`,
+   e a antiga redireciona para a nova.
+2. **Área em que estou:** caixa de seleção no topo com as áreas dos perfis do usuário. Tudo o que
+   ele faz fica registrado em nome dessa área (no SEI, a unidade).
+3. **Controle de Processos** da área: o que está aberto nela, em **Recebidos** e **Gerados**.
+   - Em vermelho até alguém da área abrir. O primeiro que abre registra "Recebido por <nome>" no
+     histórico.
+   - Coluna "Atribuído para", filtro **Atribuídos a mim** e alertas de retorno programado.
+4. **Atribuir** o processo a uma pessoa da área, com redistribuição.
+   - Automático para quem autua e para quem reabre.
+   - Bloqueado enquanto o processo não foi recebido.
+   - Cai quando o processo sai da área.
+   - Não impede os colegas da área de trabalhar no processo.
+5. **Enviar** (nome do SEI para tramitar) **conclui na área de origem**, salvo "Manter aberto na
+   minha área". Pode levar um **retorno programado** (data em que o destino deve devolver).
+6. **Retorno programado** (os prazos internos):
+   - A área com prazo pendente só pode **devolver** para quem pediu, ou enviar a terceiros
+     **mantendo o processo aberto**. Neste caso pode dar o seu próprio prazo, em cascata.
+   - Não pode concluir antes de devolver.
+   - Tela com **Para devolver** e **Aguardando retorno**. Quem deu o prazo pode prorrogá-lo ou
+     cancelá-lo, sempre com registro no histórico.
+   - O prazo do órgão externo (o prazo do ofício) continua no processo, como hoje.
+7. **Reabrir na área:** qualquer área por onde o processo passou, enquanto ele não foi respondido
+   ao órgão.
+8. **Resposta institucional:** só a **diretoria** responde ao órgão (registra o ofício de
+   resposta), como o signatário no SEI. As áreas devolvem o processo para ela.
+9. **Rascunho** (despacho ou minuta de resposta): editável e excluível pela área autora. Ao
+   **finalizar**, vira documento imutável. Quando a IA chegar (Fase 3), as minutas dela também
+   entram como rascunho, porque a IA nunca envia nada sozinha.
+10. **Pesquisa** (admin e diretoria): número, assunto, órgão, situação e com quem está, na
+    entidade toda, inclusive processos concluídos. O conteúdo dos documentos segue a regra (a).
+
+Fica para depois: anotação, marcadores, acompanhamento especial, sobrestar, relacionar, anexar,
+blocos, ciência em documento e cancelamento de documento finalizado.
+
+### Mudanças no modelo de dados (ponto difícil de desfazer)
+
+```
+processo_area  + origem ('gerado'|'recebido')          -- coluna Gerados/Recebidos da área
+               + recebida_em, recebida_por             -- null = vermelho (não visualizado)
+               + atribuida_a (user), atribuida_em      -- uma pessoa por processo e área; zera ao fechar
+retorno_programado (id, entidade_id, processo_id, area_origem_id, area_destino_id,
+                    data, situacao ['pendente'|'devolvido'|'cancelado'], criado_em, criado_por,
+                    encerrado_em)                      -- prorrogação = nova data + andamento
+rascunho (id, entidade_id, processo_id, area_id, tipo, titulo, texto, criado_por,
+          atualizado_em)                               -- única tabela editável; finalizar = insert em documento + delete aqui
+acao_andamento + 'recebido', 'atribuido', 'retorno_definido', 'retorno_prorrogado',
+                 'retorno_cancelado', 'reaberto', 'rascunho_excluido', 'documento_finalizado'
+```
+
+- **Funções (RPC) novas ou alteradas:**
+  - `receber`, `atribuir`, `reabrir`, `salvar_rascunho`, `excluir_rascunho`,
+    `finalizar_rascunho`, `prorrogar_retorno`, `cancelar_retorno`;
+  - `tramitar` passa a receber `manter_aberto` e `retorno`;
+  - `responder` só pela diretoria.
+  - Todas recebem a **área em que estou** e conferem se o perfil é daquela área.
+- **Visibilidade:**
+  - A regra (a) entra em `ler_documento`: o texto só sai se o perfil tiver área com linha em
+    `processo_area` daquele processo.
+  - Admin e diretor sem área passam a ver só os metadados pela Pesquisa. **Consequência:** quem
+    autua ou age num processo precisa de um perfil de área (o admin que hoje autua ganha um perfil
+    na área de protocolo ou na diretoria).
+- **Migração dos dados existentes:**
+  - Linhas abertas hoje viram "recebidas". A área que autuou vira "gerado". Ninguém fica em
+    vermelho.
+  - A atribuição fica vazia.
+  - Prazos internos ainda não existem, então não há o que migrar.
+- **Seed fictício:** passa a ter processos em vermelho, atribuídos e com retorno programado
+  (vencendo e vencido), para a demonstração.
+- **Testes:** cada regra acima ganha teste de banco (inclusive as recusas) e o fluxo ponta a ponta
+  ganha E2E: receber, atribuir, enviar com retorno, devolver, concluir e reabrir.
