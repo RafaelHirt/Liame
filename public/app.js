@@ -67,6 +67,13 @@ function seed() {
   ].map(([title, u, a, d, next, done], i) => ({
     title,
     id: 181 - i,
+    docs: [
+      "Ofício SES nº " + (181 - i) + " · " + title,
+      ...(i === 1
+        ? ["Nota técnica · Custos e metas consolidados pela GEMOD."]
+        : []),
+      ...(done ? ["Protocolo DEMO-176"] : []),
+    ],
     block:
       i === 1
         ? "Autorizar o orçamento para enviar o plano até o fim do dia."
@@ -78,8 +85,15 @@ function seed() {
     next,
     done,
     log: [
-      "SES enviou o ofício.",
+      "Protocolo recebeu o ofício da SES.",
+      "Protocolo → " + units[u] + " / " + areas[a],
       "Direção informada. " + people[a] + " assumiu a demanda.",
+      ...(i === 1
+        ? [
+            "Ana Lima incluiu Nota técnica.",
+            "Monitor da Liame solicitou decisão da direção.",
+          ]
+        : []),
       ...(done ? ["Protocolo DEMO-176 registrado."] : []),
     ],
   }));
@@ -94,8 +108,33 @@ function go(p) {
   q = "";
   render();
 }
+function stage(x) {
+  return x.done
+    ? "Concluído"
+    : x.block
+      ? "Na diretoria"
+      : x.pending
+        ? "A receber"
+        : x.support
+          ? "Em consulta"
+          : "Em análise";
+}
+function ref(x) {
+  return "PR-" + String(x.id).padStart(4, "0");
+}
+function address(x) {
+  return x.unit + " / " + x.area;
+}
+function stamp() {
+  return new Date().toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 function render() {
-  $("nav").innerHTML = ["Visão geral", "Huddle diária", "Diretoria"]
+  $("nav").innerHTML = ["Processos", "Huddle diária", "Diretoria"]
     .map(
       (x, i) =>
         `<button class="${page === i ? "active" : ""}" onclick="go(${i})">${x}</button>`,
@@ -104,20 +143,24 @@ function render() {
   let rows = data.filter((x) => !unit || x.unit === unit),
     open = rows.filter((x) => !x.done),
     late = open.filter((x) => x.due < iso(0)),
-    soon = open.filter((x) => x.due >= iso(0) && x.due <= iso(2)),
     closed = rows.filter((x) => x.done),
-    sets = [open, late, soon, closed];
+    sets = [
+      page === 2 ? rows : open,
+      late,
+      open.filter((x) => x.block),
+      closed,
+    ];
   $("app").innerHTML =
-    `<div class=row><div><small>REDE HORIZONTE &nbsp; / &nbsp; ${unit || "2 UNIDADES"} &nbsp; · &nbsp; ${fmt(iso(0))}</small><h1>${["Painel de ofícios", "Huddle diária", "Visão da diretoria"][page]}</h1></div><select aria-label="Unidade" class=push onchange="unit=this.selectedIndex?this.value:'';go(page)">${opts(["Todas as unidades", ...units], unit)}</select><button onclick="manual()">＋ Novo ofício</button><button class=cta onclick="receive()">Simular recebimento</button></div>
+    `<div class=row><div><small>REDE HORIZONTE &nbsp; / &nbsp; ${unit || "2 UNIDADES"} &nbsp; · &nbsp; ${fmt(iso(0))}</small><h1>${["Gestão de processos", "Huddle diária", "Relatório da diretoria"][page]}</h1></div><select aria-label="Unidade" class=push onchange="unit=this.selectedIndex?this.value:'';go(page)">${opts(["Todas as unidades", ...units], unit)}</select><button onclick="manual()">＋ Novo processo</button><button class=cta onclick="receive()">Simular recebimento</button></div>
 ${
   page === 1
-    ? `<div class=note><b>Reunião de 10 minutos</b> · ${units
+    ? `<div class=note><b>Monitores da Liame · 10 minutos</b> · ${units
         .filter((u) => !unit || u === unit)
         .map((u) => u + " com " + mon[units.indexOf(u)])
         .join(
           " · ",
         )}<br>Comece pelos atrasos. Abra cada pendência e registre quem vai resolver o bloqueio e até quando.</div>`
-    : `<div class=stats>${["Em aberto", "Em atraso", "Hoje e próximos 2 dias", "Respondidos"].map((s, i) => `<button class="${i === filter ? "sel" : ""}" onclick="filter=${i};render()">${s}<b class="${["", "red", "amber", "green"][i]}">${sets[i].length}</b></button>`).join("")}</div>`
+    : `<div class=stats>${[page === 2 ? "Total de processos" : "Em andamento", "Em atraso", "Aguardando decisão", "Concluídos"].map((s, i) => `<button class="${i === filter ? "sel" : ""}" onclick="filter=${i};render()">${s}<b class="${["", "red", "amber", "green"][i]}">${sets[i].length}</b></button>`).join("")}</div>`
 }
 ${
   page === 2
@@ -125,12 +168,12 @@ ${
         .filter((u) => !unit || u === unit)
         .map(
           (u) =>
-            `<p class=note><b>${u}</b> · ${open.filter((x) => x.unit === u).length} em aberto · ${late.filter((x) => x.unit === u).length} em atraso · ${open.filter((x) => x.unit === u && x.block).length} aguardando decisão · Monitor responsável — ${mon[units.indexOf(u)]}</p>`,
+            `<p class=note><b>${u}</b> · ${open.filter((x) => x.unit === u).length} em aberto · ${late.filter((x) => x.unit === u).length} em atraso · ${open.filter((x) => x.unit === u && x.block).length} aguardando decisão · Monitor da Liame — ${mon[units.indexOf(u)]}</p>`,
         )
         .join("")
     : ""
 }
-<section><div class="row pad"><h2>${page === 1 ? "Pauta por prazo" : ["Ofícios em aberto", "Ofícios em atraso", "Prazos próximos", "Respostas registradas"][filter]}</h2><input id=query class=push type=search placeholder="Buscar ofício ou responsável" value="${esc(q)}" oninput="q=this.value;list()"></div><div class="line head"><span>Assunto / Origem</span><span>Unidade</span><span>Responsável</span><span>Prazo</span><span>Situação</span></div><div id=rows></div></section>
+<section><div class="row pad"><h2>${page === 1 ? "Pauta por prazo" : [page === 2 ? "Todos os processos" : "Processos em andamento", "Processos em atraso", "Decisão pendente", "Processos concluídos"][filter]}</h2>${page === 2 ? '<button onclick="window.print()">Imprimir / PDF</button>' : ""}<input id=query class=push type=search placeholder="Buscar processo ou pessoa" value="${esc(q)}" oninput="q=this.value;list()"></div><div class="line head"><span>Processo / Origem</span><span>Unidade</span><span>Responsável</span><span>Prazo</span><span>Etapa</span></div><div id=rows></div></section>
 <footer class=row>Dados fictícios · Simulação local, sem envio externo. <button class=push onclick="if(confirm('Restaurar os exemplos e apagar suas alterações locais?')){data=seed();unit='';save()}">Reiniciar demo</button></footer>`;
   window.current = sets[filter];
   list();
@@ -139,7 +182,16 @@ function list() {
   $("rows").innerHTML =
     current
       .filter((x) =>
-        [x.title, x.owner, x.area, x.number || x.id, x.unit, x.source || "SES"]
+        [
+          ref(x),
+          stage(x),
+          x.title,
+          x.owner,
+          x.area,
+          x.number || x.id,
+          x.unit,
+          x.source || "SES",
+        ]
           .join(" ")
           .toLowerCase()
           .includes(q.toLowerCase()),
@@ -151,9 +203,9 @@ function list() {
       )
       .map(
         (x) =>
-          `<button class=line onclick="detail(${x.id})"><span><b>${esc(x.title)}</b><small>${esc(x.source || "SES")} · Ofício nº ${esc(x.number || x.id)}</small></span><span>${x.unit}<small>${x.area}</small></span><span>${x.owner}</span><span>${fmt(x.due)}<small>${x.due === iso(0) ? "Hoje" : x.due === iso(1) ? "Amanhã" : x.due.slice(0, 4)}</small></span><span class="tag ${x.done ? "green" : x.due < iso(0) ? "red" : x.due <= iso(2) ? "amber" : ""}">${x.done ? "Respondido" : x.due < iso(0) ? "Em atraso" : x.due <= iso(2) ? "Prioritário" : "Em análise"}</span><span class=arrow>›</span>${x.block ? '<span class=red style="grid-column:1/-1">Decisão pendente · ' + esc(x.block) + "</span>" : ""}${page ? ' <span style="grid-column:1/-1" class=muted>' + esc(x.next) + "</span>" : ""}</button>`,
+          `<button class=line onclick="detail(${x.id})"><span><b>${esc(x.title)}</b><small>${ref(x)} · ${esc(x.source || "SES")} · ${esc(x.number || x.id)}</small></span><span>${x.unit}<small>${x.area}</small></span><span>${x.owner}</span><span class="${!x.done && x.due < iso(0) ? "red" : ""}">${fmt(x.due)}<small>${x.done ? "Encerrado" : x.due < iso(0) ? "Em atraso" : x.due === iso(0) ? "Hoje" : x.due === iso(1) ? "Amanhã" : x.due.slice(0, 4)}</small></span><span class="tag ${x.done ? "green" : x.block ? "amber" : ""}">${stage(x)}</span><span class=arrow>›</span>${x.block ? '<span class=red style="grid-column:1/-1">Decisão pendente · ' + esc(x.block) + "</span>" : ""}${page ? ' <span style="grid-column:1/-1" class=muted>' + esc(x.next) + "</span>" : ""}</button>`,
       )
-      .join("") || "<p class=pad>Nenhum ofício nesta seleção.</p>";
+      .join("") || "<p class=pad>Nenhum processo nesta seleção.</p>";
 }
 function show(title, html) {
   $("modal").innerHTML =
@@ -177,15 +229,15 @@ function save() {
 }
 function manual() {
   show(
-    "Novo ofício · Use apenas exemplos fictícios",
+    "Novo processo · Use apenas exemplos fictícios",
     `<form id="register">
-<label>Órgão de origem<input required id="source" value="SES" maxlength="60"></label>
-<label>Número do ofício<input required id="num" placeholder="182/2026" maxlength="24"></label>
+<label>Órgão ou área de origem<input required id="source" value="SES" maxlength="60"></label>
+<label>Referência de origem (ofício, pedido interno ou outro)<input required id="num" placeholder="182/2026" maxlength="24"></label>
 <label>Assunto<input required id="title" maxlength="100"></label>
 <div class="row"><label>Unidade<select id="u">${opts(units, unit)}</select></label>
 <label>Área técnica<select id="a" onchange="$('o').selectedIndex=this.selectedIndex">${opts(areas)}</select></label>
 <label>Responsável<select id="o">${opts(people)}</select></label></div>
-<label>Prazo oficial<input type="date" id="due" required value="${iso(1)}"></label>
+<label>Prazo do processo<input type="date" id="due" required value="${iso(1)}"></label>
 <label>Próximo passo<input required maxlength="160" id="next"></label>
 <p class="red" role="alert" id="warn"></p><button class="cta">Registrar e informar a direção</button></form>`,
   );
@@ -228,7 +280,14 @@ function manual() {
       next,
       log: [
         source + " · Registro manual em " + fmt(iso(0)),
-        owner + " assumiu a demanda. Direção informada.",
+        stamp() +
+          " · " +
+          unitName +
+          " / " +
+          area +
+          " · " +
+          owner +
+          " assumiu o processo.",
       ],
     });
     unit = unitName;
@@ -253,9 +312,17 @@ function receive() {
       owner: $("o").value,
       due: $("d").value,
       next: "Preparar plano, custos e metas de atendimento.",
+      docs: [
+        "Ofício SES " +
+          id +
+          " · Plano de ampliação de leitos, custos e metas de atendimento.",
+      ],
       log: [
         "Ofício recebido da SES.",
-        "Direção informada. Encaminhado para " +
+        stamp() +
+          " · " +
+          $("u").value +
+          " · Encaminhado para " +
           $("o").value +
           " em " +
           $("a").value +
@@ -268,15 +335,49 @@ function receive() {
     detail(id);
   };
 }
+function documentRef(x) {
+  return (x.source || "SES") + " · " + (x.number || x.id) + " · " + x.title;
+}
 function detail(id) {
   let x = data.find((v) => v.id === id);
+  const docs = x.docs || [documentRef(x)];
   show(
-    esc(x.source || "SES") + " · Ofício nº " + esc(x.number || id),
-    `<h2>${esc(x.title)}</h2><p>Horizonte / ${x.unit} / ${x.area} · ${x.owner} · Prazo ${fmt(x.due)}</p>${x.block ? '<p class="note red">Decisão pendente · ' + esc(x.block) + "</p>" : ""}<div class=note><b>${x.done ? "Respondido" : "Próximo passo"}</b><br>${esc(x.next)}</div><h3>Histórico compartilhado</h3><ol>${x.log.map((t) => "<li>" + esc(t) + "</li>").join("")}</ol>${x.done ? "" : `<label>Ação<select id=act onchange="actionFields()"><option>Registrar compromisso da huddle</option><option>Solicitar apoio à unidade ${units.find((u) => u !== x.unit)}</option><option>Registrar resposta ao órgão</option><option>Levar bloqueio à diretoria</option><option>Registrar decisão da diretoria</option></select></label><div id=fields></div><button class=cta id=commit>Salvar registro</button>`}`,
+    ref(x) + " &nbsp; / &nbsp; " + stage(x),
+    `
+    <h2>${esc(x.title)}</h2><p>Rede Horizonte / ${address(x)} · ${x.owner} · Prazo ${fmt(x.due)}</p>
+    <div class=note><b>${x.done ? "Conclusão" : x.block ? "Decisão pendente" : "Próximo passo"}</b><br>${esc(x.block || x.next)}</div>
+    <div class=columns><div><h3>Documentos · ${docs.length}</h3>${docs.map((d) => "<div class=doc>" + esc(d) + "</div>").join("")}</div>
+    <div><h3>Histórico de tramitação</h3><ol>${x.log
+      .slice()
+      .reverse()
+      .map((t) => "<li>" + esc(t) + "</li>")
+      .join("")}</ol></div></div>
+    ${x.done ? "" : x.pending ? "<button class=cta id=accept>Receber processo em " + address(x) + "</button>" : `<label>Ação<select id=act onchange="actionFields()"><option>Registrar compromisso da huddle</option><option>Solicitar apoio à unidade ${units.find((u) => u !== x.unit)}</option><option>Registrar protocolo e concluir</option><option>Levar bloqueio à diretoria</option><option>Registrar decisão da diretoria</option><option>Tramitar processo</option><option>Incluir documento</option></select></label><div id=fields></div><button class=cta id=commit>Salvar registro</button>`}`,
   );
+  if (x.pending) {
+    $("accept").onclick = () => {
+      x.pending = false;
+      x.log.push(stamp() + " · " + x.owner + " recebeu em " + address(x));
+      save();
+      detail(id);
+    };
+    return;
+  }
   if (x.done) return;
   window.actionFields = () => {
     let i = $("act").selectedIndex;
+    if (i === 5) {
+      $("fields").innerHTML =
+        `<div class=row><label>Unidade de destino<select id=dest>${opts(units, x.unit)}</select></label><label>Área de destino<select id=area onchange="$('person').selectedIndex=this.selectedIndex"> ${opts(areas, x.area)}</select></label><label>Responsável<select id=person>${opts(people, x.owner)}</select></label></div><label>Despacho<textarea id=msg maxlength=600 placeholder="Indique o que a área deve fazer"></textarea></label>`;
+      return;
+    }
+    if (i === 6) {
+      $("fields").innerHTML =
+        "<label>Tipo<select id=kind>" +
+        opts(["Parecer", "Ofício", "Nota técnica", "Memorando", "Resposta"]) +
+        "</select></label><label>Texto do documento fictício<textarea id=msg maxlength=1500></textarea></label>";
+      return;
+    }
     $("fields").innerHTML =
       (i === 0
         ? "<label>Responsável<select id=who>" +
@@ -306,11 +407,51 @@ function detail(id) {
     let i = $("act").selectedIndex,
       m = $("msg").value.trim();
     if (!m) return $("msg").focus();
+    const at = stamp() + " · ";
+    if ([2, 5].includes(i) && (x.block || x.support))
+      return alert(
+        "Registre a decisão ou o retorno pendente antes de prosseguir.",
+      );
+    if (i === 6) {
+      x.docs ??= [documentRef(x)];
+      const doc = $("kind").value + " · " + m;
+      x.docs.push(doc);
+      x.log.push(
+        at + x.owner + " incluiu " + $("kind").value + " em " + address(x),
+      );
+    }
+    if (i === 5) {
+      const from = address(x),
+        author = x.owner;
+      if (from === $("dest").value + " / " + $("area").value)
+        return alert("Escolha outra área ou unidade.");
+      x.unit = $("dest").value;
+      x.area = $("area").value;
+      x.owner = $("person").value;
+      x.pending = true;
+      x.next = m;
+      x.log.push(
+        at +
+          author +
+          " · " +
+          from +
+          " → " +
+          address(x) +
+          " · " +
+          x.owner +
+          " — " +
+          m,
+      );
+      x.docs ??= [documentRef(x)];
+      x.docs.push("Despacho de " + author + " · " + m);
+      unit = x.unit;
+    }
     if (!i) {
       x.owner = $("who").value;
       x.next = m;
       x.log.push(
-        "Huddle com " +
+        at +
+          "Huddle com monitor da Liame · " +
           mon[units.indexOf(x.unit)] +
           " · " +
           x.owner +
@@ -319,25 +460,28 @@ function detail(id) {
       );
     }
     if (i === 1) {
+      if (x.support) return alert("Aguarde o retorno da unidade.");
       x.support = units.find((u) => u !== x.unit);
       x.next = "Aguardando " + x.support + " — " + m;
-      x.log.push("Pedido de apoio a " + x.support + " — " + m);
+      x.log.push(at + "Pedido de apoio a " + x.support + " — " + m);
     }
     if (i === 3) {
       x.block = m;
-      x.log.push("Monitor solicitou decisão da direção — " + m);
+      x.log.push(at + "Monitor da Liame solicitou decisão da direção — " + m);
     }
     if (i === 4) {
       delete x.block;
       x.next = m;
-      x.log.push("Decisão da direção — " + m);
+      x.log.push(at + "Decisão da direção — " + m);
     }
     if (i === 2) {
       delete x.block;
       x.done = true;
+      x.docs ??= [documentRef(x)];
+      x.docs.push("Protocolo · " + m);
       x.next = "Protocolo " + m;
       x.log.push(
-        x.owner + " registrou a resposta em " + fmt(iso(0)) + " · " + m,
+        at + x.owner + " registrou a resposta em " + fmt(iso(0)) + " · " + m,
       );
     }
     save();
@@ -349,7 +493,7 @@ function detail(id) {
     b.onclick = () => {
       let m = prompt("Resposta de " + x.support);
       if (m?.trim()) {
-        x.log.push(x.support + " respondeu — " + m);
+        x.log.push(stamp() + " · " + x.support + " respondeu — " + m);
         x.next = "Revisar retorno de " + x.support + " — " + m;
         delete x.support;
         save();
