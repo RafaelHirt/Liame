@@ -28,13 +28,14 @@ const primeiro = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Texto do documento aberto. O acesso é registrado (LGPD) antes de mostrar o conteúdo. */
-async function Documento({ processoId, doc }: { processoId: string; doc: DocumentoItem }) {
-  const aberto = await abrirDocumento(processoId, doc.id);
+async function Documento({ processoId, doc, perfilId }: { processoId: string; doc: DocumentoItem; perfilId: string | null }) {
+  const aberto = await abrirDocumento(processoId, doc.id, perfilId);
   if (aberto === null) return <p className="p-5 text-sm text-apagado">Documento não encontrado.</p>;
   if ("restrito" in aberto) {
     return (
       <p className="p-5 text-sm text-apagado" data-testid="conteudo-restrito">
-        Como no SEI, o conteúdo dos documentos é só das áreas por onde o processo passou. Daqui você vê os dados e o andamento.
+        Como no SEI, o conteúdo dos documentos é só das áreas por onde o processo passou, e vale a área em que você está.
+        Daqui você vê os dados e o andamento.
       </p>
     );
   }
@@ -59,7 +60,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
   const perfil = perfilEmUso(s, como);
   // Abrir o processo na área em que se está é recebê-lo (tira o vermelho do Controle, como no SEI).
   if (perfil?.area_id) await receberNaArea(perfil.id, id);
-  const [dados, { areas }] = await Promise.all([carregarProcesso(id, s.entidade.id), carregarEstrutura(s.entidade.id)]);
+  const [dados, { areas }] = await Promise.all([carregarProcesso(id, s.entidade.id, perfil?.id ?? null), carregarEstrutura(s.entidade.id)]);
   if (!dados) notFound();
   const { processo: p, documentos, andamento, linhas, retornos, rascunhos } = dados;
 
@@ -93,10 +94,22 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
     const grupo = a.caminho.split("/").slice(0, -1).join("/");
     grupos.set(grupo, [...(grupos.get(grupo) ?? []), { id: a.id, caminho: a.caminho, nome: a.nome, devolver: pedidos.has(a.id) }]);
   }
-  const minuta = (tipo: "despacho" | "oficio_resposta") => {
-    const r = rascunhos.find((x) => x.tipo === tipo && x.area_id === perfil?.area_id);
-    return r ? { id: r.id, texto: r.texto, autor_nome: r.autor_nome, atualizado_em: r.atualizado_em } : null;
-  };
+  const minuta = (tipo: "despacho" | "oficio_resposta") => rascunhos.find((x) => x.tipo === tipo) ?? null;
+  // Pendências que a resposta encerraria (o banco exige justificativa se houver alguma).
+  const caminhoArea = (id: string) => areas.find((a) => a.id === id)?.caminho ?? "?";
+  const pendencias = podeResponder
+    ? [
+        ...linhas
+          .filter((l) => l.aberta && l.papel === "providencias" && l.area_id !== perfil?.area_id)
+          .map((l) => `Providências abertas em ${caminhoArea(l.area_id)}`)
+          .sort(),
+        ...retornos.map((r) => `Retorno de ${r.destino_caminho} para ${r.origem_caminho} até ${formatarDia(r.data)}`),
+      ]
+    : [];
+  const comQuem = linhas
+    .filter((l) => l.aberta)
+    .map((l) => ({ ...l, caminho: caminhoArea(l.area_id) }))
+    .sort((a, b) => (a.papel === b.papel ? a.caminho.localeCompare(b.caminho) : a.papel === "providencias" ? -1 : 1));
   const pessoas = linha?.recebida_em && perfil ? await pessoasDaArea(perfil.id) : null;
   const caminhoAtual = perfil ? caminhoDe(perfil) : s.entidade.sigla;
   const respostaPadrao = `Senhor(a),\n\nEm atenção ao ${p.numero_documento ?? "documento recebido"}, encaminhamos as informações solicitadas referentes a: ${p.assunto.toLowerCase()}.\n\nColocamo-nos à disposição.\n\n${perfil?.nome_exibicao ?? s.nome} · ${caminhoAtual}`;
@@ -182,6 +195,20 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
               ))}
             </ul>
           </Cartao>
+          {comQuem.length > 0 && (
+            <Cartao titulo="Com quem está">
+              <ul className="space-y-2 text-sm" data-testid="com-quem-esta">
+                {comQuem.map((l) => (
+                  <li key={l.area_id} className="flex flex-wrap items-center gap-2" data-area={l.caminho}>
+                    <Caminho>{l.caminho}</Caminho>
+                    {l.papel === "conhecimento" && <Selo>Conhecimento</Selo>}
+                    {l.recebida_em ? null : <Selo tom="perigo">Não visualizado</Selo>}
+                    <span className="text-xs text-apagado">{l.atribuida_nome ? `atribuído a ${l.atribuida_nome}` : "sem atribuição"}</span>
+                  </li>
+                ))}
+              </ul>
+            </Cartao>
+          )}
           {retornos.length > 0 && (
             <Cartao titulo="Retorno programado">
               <ul className="space-y-2 text-sm" data-testid="retornos">
@@ -242,12 +269,13 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
                 respostaPadrao={respostaPadrao}
                 minutaDespacho={podeComandar || linha ? minuta("despacho") : null}
                 minutaResposta={podeResponder ? minuta("oficio_resposta") : null}
+                pendencias={pendencias}
                 atribuicao={pessoas ? { pessoas, atual: linha?.atribuida_a ?? null } : null}
               />
             )}
             {docAtual ? (
               <Suspense key={docAtual.id} fallback={<div className="p-6"><Carregando texto="Abrindo documento…" /></div>}>
-                <Documento processoId={p.id} doc={docAtual} />
+                <Documento processoId={p.id} doc={docAtual} perfilId={perfil?.id ?? null} />
               </Suspense>
             ) : (
               <p className="p-5 text-sm text-apagado">Sem documentos.</p>

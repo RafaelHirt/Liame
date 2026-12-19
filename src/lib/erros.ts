@@ -34,6 +34,14 @@ const POR_MOTIVO: Record<string, string> = {
   so_diretoria_responde: "Só a diretoria da unidade do processo responde ao órgão.",
   tipo_invalido: "Tipo de minuta inválido.",
   conteudo_restrito: "O conteúdo dos documentos é só das áreas por onde o processo passou.",
+  area_com_retornos:
+    "Há retorno programado pendente com esta área (devendo ou esperando). Redistribua os processos dela antes de desativá-la.",
+  unidade_com_retornos:
+    "Há retorno programado pendente com áreas desta unidade. Redistribua os processos delas antes de desativá-la.",
+  minuta_alterada: "Outra pessoa da área alterou ou excluiu esta minuta depois que você a abriu. Recarregue a página e confira.",
+  pendencias_abertas:
+    "Há providências ou retornos pendentes em outras áreas. Aguarde a conclusão ou justifique a conclusão excepcional.",
+  retorno_circular: "Essa área já espera um retorno da sua. Devolva o processo a ela, sem novo retorno programado.",
   historico_imutavel: "O histórico e os documentos não podem ser alterados, só complementados.",
 };
 

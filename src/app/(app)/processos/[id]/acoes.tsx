@@ -14,7 +14,7 @@ import {
 
 type AreaDestino = { id: string; caminho: string; nome: string; devolver: boolean };
 type Grupo = { grupo: string; areas: AreaDestino[] };
-type Minuta = { id: string; texto: string; autor_nome: string; atualizado_em: string } | null;
+type Minuta = { id: string; texto: string; autor_nome: string; atualizado_em: string; versao: number } | null;
 type Painel = "enviar" | "despacho" | "responder" | "atribuir" | null;
 
 function Retorno({ estado }: { estado: EstadoForm }) {
@@ -68,6 +68,7 @@ export function AcoesProcesso(props: {
   minutaDespacho: Minuta;
   minutaResposta: Minuta;
   atribuicao: { pessoas: { user_id: string; nome: string }[]; atual: string | null } | null;
+  pendencias: string[];
 }) {
   const [painel, setPainel] = useState<Painel>(null);
   const [mensagem, setMensagem] = useState<EstadoForm>(null);
@@ -195,6 +196,7 @@ export function AcoesProcesso(props: {
           <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
           <input type="hidden" name="tipo" value="despacho" />
           <input type="hidden" name="rascunho_id" value={props.minutaDespacho?.id ?? ""} />
+          <input type="hidden" name="versao" value={props.minutaDespacho?.versao ?? ""} />
           <label className="block">
             <span className="mb-1 block text-xs text-apagado">Registre o que foi feito ou o que falta</span>
             <textarea
@@ -249,6 +251,7 @@ export function AcoesProcesso(props: {
           <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
           <input type="hidden" name="tipo" value="oficio_resposta" />
           <input type="hidden" name="rascunho_id" value={props.minutaResposta?.id ?? ""} />
+          <input type="hidden" name="versao" value={props.minutaResposta?.versao ?? ""} />
           <p className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-mono text-xs">{props.caminhoAtual}</span>→<span className="font-mono text-xs">{props.orgao}</span>
           </p>
@@ -264,6 +267,22 @@ export function AcoesProcesso(props: {
             />
           </label>
           <AvisoMinuta minuta={props.minutaResposta} />
+          {props.pendencias.length > 0 && (
+            <div className="space-y-2 rounded-lg bg-alerta-suave px-3 py-3 text-sm text-alerta" data-testid="pendencias">
+              <p className="font-medium">Ainda há pendências. Responder agora as encerra:</p>
+              <ul className="list-disc pl-5">
+                {props.pendencias.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+              <label className="block text-tinta">
+                <span className="mb-1 block text-xs text-apagado">
+                  Justificativa da conclusão excepcional (vai para os autos como despacho; as pendências ficam no andamento)
+                </span>
+                <textarea name="justificativa" rows={3} maxLength={5000} aria-label="Justificativa da conclusão excepcional" className={estiloCampo} />
+              </label>
+            </div>
+          )}
           <p className="text-xs text-apagado">
             O Liame registra a resposta, numera o ofício e conclui o processo. O envio ao órgão continua pelo canal oficial da
             entidade: nada sai do Liame automaticamente.

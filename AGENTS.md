@@ -123,21 +123,41 @@ Senha de todos: `LiameDemo2026`.
     Ninguém tem "caixa de tudo": a visão da entidade é a Pesquisa (`/pesquisa`).
   - Enviar (`tramitar`) e despacho: só com o processo aberto na área (enviar exige
     providências). Sem "manter aberto", enviar conclui na área de origem.
+  - Recebimento ≠ ciência: abrir o processo na área só tira o vermelho (`recebido`); ciência é
+    ato formal da área com conhecimento. Nova passagem (reabrir, chegar de novo, conhecimento que
+    vira providências) volta em vermelho e sem atribuição.
   - Atribuição: uma pessoa da área por vez, só depois de recebido; cai quando o processo sai da
-    área (volta em vermelho).
+    área e quando a pessoa deixa a área (perfil desativado ou transferido), com registro.
+  - Histórico de passagens: `processo_area` é o estado atual; cada entrada, recebimento,
+    atribuição e saída fica em `evento_area` (imutável, por trigger, com `ciclo`). Não
+    sobrescrever passagens anteriores.
   - Retorno programado (`retorno_programado`): quem envia dá uma data; o destino só conclui ou
     envia a terceiros se devolver a quem pediu ou mantiver aberto. Quem deu o prazo prorroga ou
-    cancela (`/retornos`).
+    cancela (`/retornos`). Cada retorno é independente (devolver cumpre só o próprio); sem
+    ciclos (`retorno_circular`); nunca sobrescrito. Área/unidade com retorno pendente não é
+    desativada; a redistribuição transfere ou cancela cada retorno com registro no andamento.
+    O prazo do órgão não muda com os prazos internos.
   - Concluir na área fecha a linha; sem providências abertas, volta para a diretoria da unidade.
-    **Só a diretoria da unidade responde ao órgão** (`responder`), o que cancela os retornos
-    pendentes. Área com conhecimento "registra ciência". Área por onde o processo passou pode
+    **Só a diretoria da unidade responde ao órgão** (`responder`). Com providências abertas em
+    outras áreas ou retornos pendentes, só com justificativa (conclusão excepcional): a
+    justificativa vira despacho nos autos e as pendências encerradas ficam no andamento. Área com conhecimento "registra ciência". Área por onde o processo passou pode
     `reabrir`.
-  - Conteúdo dos documentos: só para quem está numa área por onde o processo passou
-    (`ler_documento` recusa com `conteudo_restrito`, sem registrar acesso). Os demais que veem o
-    processo veem metadados e andamento.
+  - Conteúdo dos documentos: só pela área em que se está (`ler_documento(processo, documento,
+    perfil)`), se o processo passou por ela; não soma as áreas da pessoa. Recusa com
+    `conteudo_restrito`, sem registrar acesso. Os demais que veem o processo veem metadados e
+    andamento.
+  - Monitor da Liame: consulta (unidades atribuídas) responsáveis, prazos, andamento,
+    passagens, não visualizados e retornos; não lê o conteúdo nem age. Acesso ao texto só com
+    autorização específica (a definir).
   - Rascunho (minuta) é o único texto editável: da área autora, até ser finalizado (vira
-    documento imutável) ou excluído (a exclusão fica no andamento, sem o texto). Escrita só
-    pelas funções `salvar_rascunho`, `finalizar_rascunho`, `excluir_rascunho`, `responder`.
+    documento imutável) ou excluído (a exclusão fica no andamento, sem o texto). Leitura só por
+    `minutas(perfil, processo)`; escrita só por `salvar_rascunho`, `finalizar_rascunho`,
+    `excluir_rascunho`, `responder`. `versao` evita sobrescrever o trabalho de outra pessoa
+    (`minuta_alterada`).
+  - Migração de dados existentes: nunca inventar autor ou data (ex.: recebimento sem registro
+    fica nulo).
+  - Metadados (assunto, objeto, título) podem conter dados pessoais: não usar para dados
+    sensíveis além do necessário; cuidado ao exibir na Pesquisa e em exportações.
 - Autuação (iniciar processo): exige área; sem área marcada, o processo fica na própria área
   (gerado, recebido e atribuído a quem iniciou). A diretoria ativa da unidade sempre recebe para conhecimento (com ou sem
   `recebe_ciencia`), salvo se já recebe para providências; demais áreas, só com `recebe_ciencia`.

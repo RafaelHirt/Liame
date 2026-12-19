@@ -169,6 +169,11 @@ export async function redistribuirProcessos(_: EstadoForm, dados: FormData): Pro
   });
   if (error) return { mensagem: mensagemDeErro(error) };
   refresh();
-  const n = data as number;
-  return { ok: true, mensagem: n === 1 ? "1 processo redistribuído." : `${n} processos redistribuídos.` };
+  const r2 = data as { processos: number; retornos_transferidos: number; retornos_cancelados: number };
+  const partes = [
+    r2.processos === 1 ? "1 processo redistribuído" : `${r2.processos} processos redistribuídos`,
+    r2.retornos_transferidos ? `${r2.retornos_transferidos} retorno(s) programado(s) transferido(s)` : null,
+    r2.retornos_cancelados ? `${r2.retornos_cancelados} retorno(s) programado(s) cancelado(s), com registro no andamento` : null,
+  ].filter(Boolean);
+  return { ok: true, mensagem: `${partes.join("; ")}.` };
 }

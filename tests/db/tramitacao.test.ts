@@ -322,7 +322,7 @@ describe("tramitar", () => {
       expect(await abertas(P.METAS)).toEqual(["HMTJ/HEAL/GAS:conhecimento", "HMTJ/HEAL/GEFIN:providencias"]);
       const doc = await c.query("select id, titulo, autor_caminho from documento where processo_id = $1 and tipo = 'despacho' order by criado_em desc limit 1", [P.METAS]);
       expect(doc.rows[0]).toMatchObject({ titulo: "Despacho de encaminhamento", autor_caminho: "HMTJ/HEAL/GEMOD" });
-      const texto = await c.query("select public.ler_documento($1, $2) as t", [P.METAS, doc.rows[0].id]);
+      const texto = await c.query("select public.ler_documento($1, $2, $3) as t", [P.METAS, doc.rows[0].id, ID.perfil.juliana]);
       expect(texto.rows[0].t).toContain("Levantar dados do faturamento");
       const and = await c.query("select detalhe from andamento where processo_id = $1 and acao = 'tramitado'", [P.METAS]);
       expect(and.rows[0].detalhe).toMatchObject({ destinos: ["HMTJ/HEAL/GEFIN"], manteve_aberto: false });
@@ -435,7 +435,13 @@ describe("despacho e resposta", () => {
   });
 
   it("diretor registra a resposta: numera o ofício, fecha todas as áreas e conclui o processo", async () => {
-    await como(c, U.carlos, async () => {
+    await c.query("begin");
+    try {
+      await c.query("set local role authenticated");
+      // A GEFIN devolve à diretoria (cumpre o retorno programado): sem pendências, a diretoria responde.
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U.roberto, role: "authenticated" })]);
+      await c.query("select public.tramitar($1, $2, $3, null, false)", [ID.perfil.roberto, P.MANUTENCAO, [ID.area.HEAL_DIR]]);
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U.carlos, role: "authenticated" })]);
       const { rows } = await c.query("select public.responder($1, $2, $3) as id", [
         ID.perfil.carlos, P.MANUTENCAO, "Senhores, encaminhamos as notas fiscais solicitadas.",
       ]);
@@ -447,9 +453,12 @@ describe("despacho e resposta", () => {
       expect(p.rows[0].concluido).toBe(true);
       const and = await c.query("select detalhe from andamento where processo_id = $1 and acao = 'respondido'", [P.MANUTENCAO]);
       expect(and.rows[0].detalhe).toMatchObject({ orgao: "SES/COFIN", no_prazo: true, atraso_dias: 0 });
+      expect((await c.query("select count(*)::int as n from andamento where processo_id = $1 and acao = 'conclusao_excepcional'", [P.MANUTENCAO])).rows[0].n).toBe(0);
       // Concluído: nada mais se faz nele.
       await recusa("select public.despachar($1, $2, 'Depois')", [ID.perfil.carlos, P.MANUTENCAO], "processo_concluido");
-    });
+    } finally {
+      await c.query("rollback");
+    }
   });
 
   it("numeração do ofício não trunca depois do 999", async () => {
@@ -461,10 +470,11 @@ describe("despacho e resposta", () => {
       );
       await c.query("set local role authenticated");
       await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U.carlos, role: "authenticated" })]);
-      const { rows } = await c.query("select public.responder($1, $2, $3) as id", [
+      const { rows } = await c.query("select public.responder($1, $2, $3, null, null, $4) as id", [
         ID.perfil.carlos, P.MANUTENCAO, "Senhores, encaminhamos as notas fiscais solicitadas.",
+        "Conclusão excepcional para o teste de numeração.",
       ]);
-      const doc = await c.query("select titulo from documento where id = $1", [rows[0].id]);
+      const doc = await c.query("select titulo from documento where id = $1 and tipo = 'oficio_resposta'", [rows[0].id]);
       expect(doc.rows[0].titulo).toMatch(/^Ofício nº 1000\/\d{4} · HMTJ\/HEAL$/);
     } finally {
       await c.query("rollback");
@@ -507,7 +517,8 @@ describe("reorganização da estrutura", () => {
       const { rows } = await c.query("select public.redistribuir_processos($1, $2, $3) as n", [
         ID.perfil.marta, ID.area.HCRI_GEMOD, ID.area.HCRI_DIR,
       ]);
-      expect(rows[0].n).toBe(1);
+      // O retorno que a GEMOD devia à própria diretoria perde o sentido: é cancelado, com registro.
+      expect(rows[0].n).toEqual({ processos: 1, retornos_transferidos: 0, retornos_cancelados: 1 });
       // A diretoria tinha conhecimento; recebendo providências, providências prevalece.
       expect(await abertas(P.REGULACAO)).toEqual(["HMTJ/HCRI/DIR:providencias", "HMTJ/HCRI/GAS:conhecimento"]);
       const and = await c.query("select detalhe from andamento where processo_id = $1 and acao = 'redistribuido'", [P.REGULACAO]);
@@ -577,13 +588,13 @@ describe("reorganização da estrutura", () => {
 describe("registro de acesso a documentos (LGPD)", () => {
   it("o texto só sai por ler_documento, que registra o acesso na mesma operação", async () => {
     await como(c, U.juliana, async () => {
-      const { rows } = await c.query("select public.ler_documento($1, $2) as t", [P.METAS, ID.documento.OFICIO_METAS]);
+      const { rows } = await c.query("select public.ler_documento($1, $2, $3) as t", [P.METAS, ID.documento.OFICIO_METAS, ID.perfil.juliana]);
       expect(rows[0].t.length).toBeGreaterThan(10);
       const r = await c.query("select documento_id, user_id from acesso_documento");
       expect(r.rows).toEqual([{ documento_id: ID.documento.OFICIO_METAS, user_id: U.juliana }]);
       // Processo que não vê, ou documento de outro processo: nada sai e nada se registra.
-      await recusa("select public.ler_documento($1, $2)", [P.MANUTENCAO, ID.documento.OFICIO_MANUTENCAO], "sem_permissao");
-      await recusa("select public.ler_documento($1, $2)", [P.METAS, ID.documento.OFICIO_MANUTENCAO], "sem_permissao");
+      await recusa("select public.ler_documento($1, $2, $3)", [P.MANUTENCAO, ID.documento.OFICIO_MANUTENCAO, ID.perfil.juliana], "sem_permissao");
+      await recusa("select public.ler_documento($1, $2, $3)", [P.METAS, ID.documento.OFICIO_MANUTENCAO, ID.perfil.juliana], "sem_permissao");
     });
   });
 

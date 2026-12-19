@@ -15,6 +15,11 @@ const dataOpcional = z
   .refine((v) => v === "" || DIA.test(v), "Data inválida.")
   .transform((v) => v || null);
 
+const versaoOpcional = z
+  .string()
+  .regex(/^\d*$/)
+  .transform((v) => (v ? Number(v) : null));
+
 const base = z.object({ perfil_id: z.uuid(), processo_id: z.uuid() });
 
 /** Valida o perfil atuante (o banco revalida tudo) e devolve o cliente Supabase da sessão. */
@@ -72,13 +77,21 @@ export async function responderProcesso(_: EstadoForm, dados: FormData): Promise
   if (!ids) return erro;
   const texto = z.string().trim().min(10, "Escreva o ofício de resposta.").max(100000).safeParse(dados.get("texto") ?? "");
   if (!texto.success) return { mensagem: texto.error.issues[0]?.message };
-  const rascunho = z.uuid().nullable().safeParse(dados.get("rascunho_id") || null);
-  if (!rascunho.success) return { mensagem: "Pedido inválido." };
+  const extras = z
+    .object({ rascunho: z.uuid().nullable(), versao: versaoOpcional, justificativa: z.string().trim().max(5000) })
+    .safeParse({
+      rascunho: dados.get("rascunho_id") || null,
+      versao: dados.get("versao") ?? "",
+      justificativa: dados.get("justificativa") ?? "",
+    });
+  if (!extras.success) return { mensagem: "Pedido inválido." };
   const { error } = await supabase.rpc("responder", {
     p_perfil: ids.perfil_id,
     p_processo: ids.processo_id,
     p_texto: texto.data,
-    p_rascunho: rascunho.data,
+    p_rascunho: extras.data.rascunho,
+    p_versao: extras.data.versao,
+    p_justificativa: extras.data.justificativa || null,
   });
   if (error) return { mensagem: mensagemDeErro(error) };
   refresh();
@@ -117,20 +130,23 @@ export async function minutaProcesso(_: EstadoForm, dados: FormData): Promise<Es
       tipo: z.enum(["despacho", "oficio_resposta"]),
       operacao: z.enum(["salvar", "finalizar", "excluir"]),
       rascunho_id: z.uuid().nullable(),
+      versao: versaoOpcional,
       texto: z.string().trim().max(100000),
     })
     .safeParse({
       tipo: dados.get("tipo"),
       operacao: dados.get("operacao"),
       rascunho_id: dados.get("rascunho_id") || null,
+      versao: dados.get("versao") ?? "",
       texto: dados.get("texto") ?? "",
     });
   if (!r.success) return { mensagem: "Pedido inválido." };
-  const { tipo, operacao, rascunho_id, texto } = r.data;
+  // versao: a que estava na tela; o banco recusa se outra pessoa gravou ou excluiu depois.
+  const { tipo, operacao, rascunho_id, versao, texto } = r.data;
 
   if (operacao === "excluir") {
     if (!rascunho_id) return { mensagem: "Não há minuta salva para excluir." };
-    const { error } = await supabase.rpc("excluir_rascunho", { p_perfil: ids.perfil_id, p_rascunho: rascunho_id });
+    const { error } = await supabase.rpc("excluir_rascunho", { p_perfil: ids.perfil_id, p_rascunho: rascunho_id, p_versao: versao });
     if (error) return { mensagem: mensagemDeErro(error) };
     refresh();
     return { ok: true, mensagem: "Minuta excluída. A exclusão ficou registrada no andamento." };
@@ -142,6 +158,7 @@ export async function minutaProcesso(_: EstadoForm, dados: FormData): Promise<Es
     p_processo: ids.processo_id,
     p_tipo: tipo,
     p_texto: texto,
+    p_versao: versao,
   });
   if (salvo.error) return { mensagem: mensagemDeErro(salvo.error) };
   if (operacao === "salvar" || tipo !== "despacho") {

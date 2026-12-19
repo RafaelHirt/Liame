@@ -87,13 +87,14 @@ export type RetornoItem = {
   data: string;
 };
 
+/** Minuta da área em que se está (public.minutas). `versao` avisa de gravação concorrente. */
 export type RascunhoItem = {
   id: string;
   tipo: "despacho" | "oficio_resposta";
   texto: string;
-  area_id: string;
   autor_nome: string;
   atualizado_em: string;
+  versao: number;
 };
 
 export const ROTULO_DOCUMENTO: Record<DocumentoItem["tipo"], string> = {
@@ -165,7 +166,7 @@ export async function contarAlertas(entidadeId: string, hoje: string): Promise<{
  * Processo com documentos, andamento e áreas. Null se não existe, se o usuário não pode ver ou
  * se é de outra entidade que não a da sessão (endereço aberto direto com outra entidade em uso).
  */
-export async function carregarProcesso(id: string, entidadeId: string) {
+export async function carregarProcesso(id: string, entidadeId: string, perfilId: string | null) {
   const supabase = await criarClienteServidor();
   const [proc, docs, andamento, linhas, retornos, rascunhos] = await Promise.all([
     supabase.from("vw_processo").select(CAMPOS).eq("id", id).eq("entidade_id", entidadeId).maybeSingle(),
@@ -186,8 +187,10 @@ export async function carregarProcesso(id: string, entidadeId: string) {
       .select("area_id, papel, aberta, origem, recebida_em, atribuida_a, atribuida_nome")
       .eq("processo_id", id),
     supabase.from("vw_retorno").select(CAMPOS_RETORNO).eq("processo_id", id).order("data"),
-    // Só as minutas das áreas do usuário (o RLS garante).
-    supabase.from("rascunho").select("id, tipo, texto, area_id, autor_nome, atualizado_em").eq("processo_id", id),
+    // Só as minutas da área em que se está (não a soma das áreas da pessoa).
+    perfilId
+      ? supabase.rpc("minutas", { p_perfil: perfilId, p_processo: id })
+      : Promise.resolve({ data: [], error: null }),
   ]);
   if (proc.error || docs.error || andamento.error || linhas.error || retornos.error || rascunhos.error) {
     throw new Error("Não foi possível carregar o processo.");
@@ -210,9 +213,16 @@ export async function carregarProcesso(id: string, entidadeId: string) {
 export async function abrirDocumento(
   processoId: string,
   documentoId: string,
+  perfilId: string | null,
 ): Promise<{ texto: string } | { restrito: true } | null> {
+  // Sem área em uso (admin sem área, monitora): só metadados, nada a registrar.
+  if (!perfilId) return { restrito: true };
   const supabase = await criarClienteServidor();
-  const { data, error } = await supabase.rpc("ler_documento", { p_processo: processoId, p_documento: documentoId });
+  const { data, error } = await supabase.rpc("ler_documento", {
+    p_processo: processoId,
+    p_documento: documentoId,
+    p_perfil: perfilId,
+  });
   if (error?.hint === "sem_permissao") return null;
   // Decisão a (SEI): o texto é só das áreas por onde o processo passou. Nada é registrado.
   if (error?.hint === "conteudo_restrito") return { restrito: true };

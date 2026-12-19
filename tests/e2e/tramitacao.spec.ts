@@ -158,6 +158,8 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     await page.getByRole("form", { name: "Atribuir processo" }).getByRole("button", { name: "Atribuir" }).click();
     await expect(page.getByRole("status")).toHaveText("Processo atribuído.");
     await expect(page.getByTestId("atribuido")).toHaveText("Carlos Mendes");
+    // Quem acompanha (inclusive a monitora) vê com quem está e quem não visualizou.
+    await expect(page.getByTestId("com-quem-esta").locator('[data-area="HMTJ/HEAL/GEPES"]')).toContainText("Não visualizado");
 
     await page.getByRole("button", { name: "Responder ao órgão" }).click();
     let form = page.getByRole("form", { name: "Responder ao órgão" });
@@ -168,10 +170,18 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
 
     await page.getByRole("button", { name: "Responder ao órgão (minuta salva)" }).click();
     form = page.getByRole("form", { name: "Responder ao órgão" });
+    // GEPES e HCRI/GEMOD ainda têm providências (e a GEPES deve um retorno): sem justificativa, não conclui.
+    await expect(form.getByTestId("pendencias")).toContainText("Providências abertas em HMTJ/HEAL/GEPES");
+    await expect(form.getByTestId("pendencias")).toContainText("Retorno de HMTJ/HEAL/GEPES para HMTJ/HEAL/GEMOD");
+    await form.getByRole("button", { name: "Registrar resposta e concluir" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "justifique a conclusão excepcional" })).toBeVisible();
+    await form.getByLabel("Justificativa da conclusão excepcional").fill("O órgão aceitou a resposta só com os dados da GEMOD (fictício).");
     await form.getByRole("button", { name: "Registrar resposta e concluir" }).click();
     await expect(page.getByTestId("resumo-processo")).toContainText("Processo concluído.");
     await expect(page.getByText("Respondido no prazo")).toBeVisible();
     await expect(andamento(page)).toContainText("Resposta registrada para SES/COFIN. Processo concluído dentro do prazo.");
+    await expect(andamento(page)).toContainText("Conclusão excepcional pela diretoria, com justificativa nos autos.");
+    await expect(page.getByRole("link").filter({ hasText: "Despacho" }).filter({ hasText: /DR\d+/ })).toBeVisible();
     await expect(page.getByRole("link").filter({ hasText: "Ofício de resposta" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Responder ao órgão/ })).toHaveCount(0);
     await tela(page, "09-processo-respondido");

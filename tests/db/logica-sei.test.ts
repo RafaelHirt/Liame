@@ -284,8 +284,22 @@ describe("agir exige estar numa área com o processo aberto", () => {
       await quem(U.juliana);
       await recusa("select public.responder($1, $2, 'Resposta qualquer longa')", [PF.juliana, P.METAS], "so_diretoria_responde");
       await quem(U.carlos);
-      await c.query("select public.responder($1, $2, 'Encaminhamos as notas fiscais solicitadas.')", [PF.carlos, P.MANUTENCAO]);
+      // A GEFIN ainda tem providências e deve o retorno: sem justificativa, a resposta é recusada.
+      await recusa("select public.responder($1, $2, 'Encaminhamos as notas fiscais solicitadas.')", [PF.carlos, P.MANUTENCAO], "pendencias_abertas");
+      await recusa("select public.responder($1, $2, 'Encaminhamos as notas fiscais solicitadas.', null, null, 'curta')", [PF.carlos, P.MANUTENCAO], "pendencias_abertas");
+      await c.query("select public.responder($1, $2, 'Encaminhamos as notas fiscais solicitadas.', null, null, $3)", [
+        PF.carlos, P.MANUTENCAO, "Órgão concedeu dispensa da manifestação da GEFIN (fictício).",
+      ]);
       expect((await retornos(P.MANUTENCAO))[0].situacao).toBe("cancelado");
+      // Conclusão excepcional auditável: justificativa nos autos, pendências encerradas no andamento.
+      const exc = (await c.query("select detalhe from andamento where processo_id = $1 and acao = 'conclusao_excepcional'", [P.MANUTENCAO])).rows[0].detalhe;
+      expect(exc).toMatchObject({
+        providencias: ["HMTJ/HEAL/GEFIN"],
+        retornos: [{ origem: "HMTJ/HEAL/DIR", destino: "HMTJ/HEAL/GEFIN" }],
+      });
+      expect(JSON.stringify(exc)).not.toContain("dispensa");
+      const just = (await c.query("select titulo, tipo from documento where id = $1", [exc.documento_id])).rows[0];
+      expect(just).toEqual({ titulo: "Justificativa de conclusão com pendências", tipo: "despacho" });
     });
   });
 });
@@ -296,14 +310,18 @@ describe("rascunho (minuta da área)", () => {
       await quem(U.roberto);
       const antes = (await c.query("select count(*)::int as n from andamento where processo_id = $1", [P.MANUTENCAO])).rows[0].n;
       const id1 = (await c.query("select public.salvar_rascunho($1, $2, 'despacho', 'Primeira versão') as id", [PF.roberto, P.MANUTENCAO])).rows[0].id;
-      const id2 = (await c.query("select public.salvar_rascunho($1, $2, 'despacho', 'Segunda versão') as id", [PF.roberto, P.MANUTENCAO])).rows[0].id;
+      const id2 = (await c.query("select public.salvar_rascunho($1, $2, 'despacho', 'Segunda versão', 1) as id", [PF.roberto, P.MANUTENCAO])).rows[0].id;
       expect(id2).toBe(id1);
-      expect((await c.query("select texto, autor_nome from rascunho")).rows).toEqual([{ texto: "Segunda versão", autor_nome: "Roberto Lima" }]);
+      expect((await c.query("select texto, autor_nome, versao from public.minutas($1, $2)", [PF.roberto, P.MANUTENCAO])).rows).toEqual([
+        { texto: "Segunda versão", autor_nome: "Roberto Lima", versao: 2 },
+      ]);
+      // Sem leitura direta da tabela: as minutas saem só pela área em que se está.
+      await expect(tenta("select * from rascunho")).rejects.toThrow(/permission denied/);
       expect((await c.query("select count(*)::int as n from andamento where processo_id = $1", [P.MANUTENCAO])).rows[0].n).toBe(antes);
       await recusa("select public.salvar_rascunho($1, $2, 'oficio_resposta', 'Minuta')", [PF.roberto, P.MANUTENCAO], "so_diretoria_responde");
       await recusa("select public.salvar_rascunho($1, $2, 'despacho', 'Minuta')", [PF.roberto, P.CUSTEIO], "processo_concluido");
       await quem(U.carlos); // diretoria vê o processo, mas não a minuta da GEFIN
-      expect((await c.query("select count(*)::int as n from rascunho")).rows[0].n).toBe(0);
+      expect((await c.query("select count(*)::int as n from public.minutas($1, $2)", [PF.carlos, P.MANUTENCAO])).rows[0].n).toBe(0);
       await recusa("select public.excluir_rascunho($1, $2)", [PF.carlos, id1], "sem_permissao");
       await recusa("select public.finalizar_rascunho($1, $2)", [PF.carlos, id1], "sem_permissao");
     });
@@ -315,8 +333,8 @@ describe("rascunho (minuta da área)", () => {
       const r = (await c.query("select public.salvar_rascunho($1, $2, 'despacho', 'Notas fiscais anexadas.') as id", [PF.roberto, P.MANUTENCAO])).rows[0].id;
       const doc = (await c.query("select public.finalizar_rascunho($1, $2) as id", [PF.roberto, r])).rows[0].id;
       expect((await c.query("select tipo, autor_caminho from documento where id = $1", [doc])).rows).toEqual([{ tipo: "despacho", autor_caminho: "HMTJ/HEAL/GEFIN" }]);
-      expect((await c.query("select public.ler_documento($1, $2) as t", [P.MANUTENCAO, doc])).rows[0].t).toBe("Notas fiscais anexadas.");
-      expect((await c.query("select count(*)::int as n from rascunho")).rows[0].n).toBe(0);
+      expect((await c.query("select public.ler_documento($1, $2, $3) as t", [P.MANUTENCAO, doc, PF.roberto])).rows[0].t).toBe("Notas fiscais anexadas.");
+      expect((await c.query("select count(*)::int as n from public.minutas($1, $2)", [PF.roberto, P.MANUTENCAO])).rows[0].n).toBe(0);
 
       const r2 = (await c.query("select public.salvar_rascunho($1, $2, 'despacho', 'Rascunho descartado com dado sensível') as id", [PF.roberto, P.MANUTENCAO])).rows[0].id;
       await c.query("select public.excluir_rascunho($1, $2)", [PF.roberto, r2]);
@@ -331,8 +349,8 @@ describe("rascunho (minuta da área)", () => {
       await quem(U.carlos);
       const r = (await c.query("select public.salvar_rascunho($1, $2, 'oficio_resposta', 'Senhores, segue o inventário solicitado.') as id", [PF.carlos, P.INVENTARIO])).rows[0].id;
       await recusa("select public.finalizar_rascunho($1, $2)", [PF.carlos, r], "tipo_invalido");
-      await c.query("select public.responder($1, $2, 'Senhores, segue o inventário solicitado.', $3)", [PF.carlos, P.INVENTARIO, r]);
-      expect((await c.query("select count(*)::int as n from rascunho")).rows[0].n).toBe(0);
+      await c.query("select public.responder($1, $2, 'Senhores, segue o inventário solicitado.', $3, 1)", [PF.carlos, P.INVENTARIO, r]);
+      expect((await c.query("select count(*)::int as n from public.minutas($1, $2)", [PF.carlos, P.INVENTARIO])).rows[0].n).toBe(0);
     });
   });
 });
@@ -340,16 +358,234 @@ describe("rascunho (minuta da área)", () => {
 describe("conteúdo só para áreas por onde o processo passou (decisão a)", () => {
   it("admin sem área e monitora veem os metadados, não o texto; nada é registrado", async () => {
     await cenario(async (quem) => {
-      for (const usuario of [U.marta, U.bianca]) {
+      for (const [usuario, perfil] of [[U.marta, PF.marta], [U.marta, PF.marta_direx], [U.bianca, PF.bianca]] as const) {
         await quem(usuario);
         expect((await c.query("select count(*)::int as n from documento where id = $1", [ID.documento.OFICIO_METAS])).rows[0].n).toBe(1);
-        await recusa("select public.ler_documento($1, $2)", [P.METAS, ID.documento.OFICIO_METAS], "conteudo_restrito");
+        await recusa("select public.ler_documento($1, $2, $3)", [P.METAS, ID.documento.OFICIO_METAS, perfil], "conteudo_restrito");
       }
+      // Perfil de outra pessoa não serve.
+      await recusa("select public.ler_documento($1, $2, $3)", [P.METAS, ID.documento.OFICIO_METAS, PF.carlos], "sem_permissao");
       await quem(U.carlos); // a diretoria participou (ciência)
-      expect((await c.query("select public.ler_documento($1, $2) as t", [P.METAS, ID.documento.OFICIO_METAS])).rows[0].t.length).toBeGreaterThan(10);
+      expect((await c.query("select public.ler_documento($1, $2, $3) as t", [P.METAS, ID.documento.OFICIO_METAS, PF.carlos])).rows[0].t.length).toBeGreaterThan(10);
       await quem(U.marta);
       const acessos = await c.query("select user_id from acesso_documento");
       expect(acessos.rows).toEqual([{ user_id: U.carlos }]);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Revisão do PR #3 (Codex) e ajustes do plano aprovado: um teste de regressão por apontamento.
+
+const eventos = async (processo: string, area: string) =>
+  (
+    await c.query(
+      `select ciclo, evento, papel, usuario_nome from evento_area
+       where processo_id = $1 and area_id = $2 order by ordem`,
+      [processo, area],
+    )
+  ).rows;
+
+describe("revisão: nenhum prazo fica sem quem o cumpra ou cobre", () => {
+  it("área que espera retorno não é desativada antes da redistribuição (IMPORTANTE 1)", async () => {
+    await cenario(async (quem) => {
+      await quem(U.juliana);
+      // A GEMOD envia à GEFIN com retorno e sai do processo: fica só esperando.
+      await c.query(TRAMITAR, [PF.juliana, P.METAS, [A.HEAL_GEFIN], false, dia(5)]);
+      await quem(U.marta);
+      await c.query("update perfil set ativo = false where id = $1", [PF.juliana]);
+      await recusa("update area set ativa = false where id = $1", [A.HEAL_GEMOD], "area_com_retornos");
+      // Redistribuída, quem espera passa a ser a GEPES; aí a GEMOD pode ser desativada.
+      const r = (await c.query("select public.redistribuir_processos($1, $2, $3) as r", [PF.marta, A.HEAL_GEMOD, A.HEAL_GEPES])).rows[0].r;
+      expect(r).toEqual({ processos: 0, retornos_transferidos: 1, retornos_cancelados: 0 });
+      expect(await retornos(P.METAS)).toEqual([
+        { origem: "HMTJ/HEAL/GEPES", destino: "HMTJ/HEAL/GEFIN", data: dia(5), situacao: "pendente" },
+      ]);
+      await c.query("update area set ativa = false where id = $1", [A.HEAL_GEMOD]);
+      // A GEFIN consegue devolver.
+      await quem(U.roberto);
+      await c.query(TRAMITAR, [PF.roberto, P.METAS, [A.HEAL_GEPES], false, null]);
+      expect((await retornos(P.METAS))[0].situacao).toBe("devolvido");
+    });
+  });
+
+  it("unidade com retorno pendente nas suas áreas não é desativada", async () => {
+    await cenario(async (quem) => {
+      await quem(U.juliana);
+      await c.query(TRAMITAR, [PF.juliana, P.METAS, [A.UPAS_DIR], true, dia(5)]);
+      // Isola a regra: a UPAS fica sem processo aberto, mas a UPAS/DIR ainda deve o retorno.
+      await c.query("reset role");
+      await c.query("update processo_area set aberta = false, fechada_em = now() where processo_id = $1 and area_id = $2", [P.METAS, A.UPAS_DIR]);
+      await c.query("set local role authenticated");
+      await quem(U.marta);
+      await recusa("update unidade set ativa = false where id = $1", [ID.unidade.UPAS], "unidade_com_retornos");
+    });
+  });
+
+  it("redistribuição registra cada retorno cancelado ou transferido (IMPORTANTE 2)", async () => {
+    await cenario(async (quem) => {
+      await quem(U.marta);
+      // REGULACAO: a HCRI/DIR espera retorno da HCRI/GEMOD; redistribuir a GEMOD para a própria DIR cancela.
+      await c.query("select public.redistribuir_processos($1, $2, $3)", [PF.marta, A.HCRI_GEMOD, A.HCRI_DIR]);
+      const cancelado = (await c.query("select usuario_nome, detalhe from andamento where processo_id = $1 and acao = 'retorno_cancelado'", [P.REGULACAO])).rows;
+      expect(cancelado).toEqual([{
+        usuario_nome: "Marta Ribeiro",
+        detalhe: {
+          destino: "HMTJ/HCRI/GEMOD", origem: "HMTJ/HCRI/DIR", data: dia(-1), motivo: "redistribuicao",
+          de: "HMTJ/HCRI/GEMOD", para: "HMTJ/HCRI/DIR",
+        },
+      }]);
+      // MANUTENCAO: a GEFIN deve à DIR; redistribuir a GEFIN para a GEPES transfere, com registro.
+      await c.query("select public.redistribuir_processos($1, $2, $3)", [PF.marta, A.HEAL_GEFIN, A.HEAL_GEPES]);
+      const transf = (await c.query("select detalhe from andamento where processo_id = $1 and acao = 'retorno_redistribuido'", [P.MANUTENCAO])).rows;
+      expect(transf).toEqual([{ detalhe: { papel: "destino", de: "HMTJ/HEAL/GEFIN", para: "HMTJ/HEAL/GEPES", outra: "HMTJ/HEAL/DIR", data: dia(1) } }]);
+    });
+  });
+
+  it("nova responsabilidade chega em vermelho: conhecimento que vira providências (IMPORTANTE 3)", async () => {
+    await cenario(async (quem) => {
+      // Pela tramitação: a GAS tinha conhecimento (já visualizado) no INVENTARIO.
+      await quem(U.carlos);
+      expect((await linha(P.INVENTARIO, A.HEAL_GAS)).recebida).toBe(true);
+      await c.query(TRAMITAR, [PF.carlos, P.INVENTARIO, [A.HEAL_GAS], true, null]);
+      expect(await linha(P.INVENTARIO, A.HEAL_GAS)).toMatchObject({ aberta: true, papel: "providencias", recebida: false, atribuida_a: null });
+      expect((await eventos(P.INVENTARIO, A.HEAL_GAS)).slice(-2)).toEqual([
+        { ciclo: 1, evento: "saida", papel: "conhecimento", usuario_nome: null },
+        { ciclo: 2, evento: "entrada", papel: "providencias", usuario_nome: null },
+      ]);
+      // Pela redistribuição: a HCRI/DIR tinha conhecimento (visualizado) na REGULACAO.
+      await quem(U.marta);
+      expect((await linha(P.REGULACAO, A.HCRI_DIR)).recebida).toBe(true);
+      await c.query("select public.redistribuir_processos($1, $2, $3)", [PF.marta, A.HCRI_GEMOD, A.HCRI_DIR]);
+      expect(await linha(P.REGULACAO, A.HCRI_DIR)).toMatchObject({ papel: "providencias", recebida: false });
+    });
+  });
+
+  it("perfil desativado ou transferido solta as atribuições dele, com registro (IMPORTANTE 4)", async () => {
+    await cenario(async (quem) => {
+      await quem(U.marta);
+      expect((await linha(P.METAS, A.HEAL_GEMOD)).atribuida_nome).toBe("Juliana Costa");
+      await c.query("update perfil set ativo = false where id = $1", [PF.juliana]);
+      expect(await linha(P.METAS, A.HEAL_GEMOD)).toMatchObject({ aberta: true, atribuida_a: null, atribuida_nome: null });
+      const [ult] = await ultimas(P.METAS);
+      expect(ult).toEqual({
+        acao: "atribuido", usuario_nome: "Marta Ribeiro",
+        detalhe: { para: null, de: "Juliana Costa", area: "HMTJ/HEAL/GEMOD", motivo: "perfil_inativo" },
+      });
+      expect((await eventos(P.METAS, A.HEAL_GEMOD)).at(-1)).toMatchObject({ evento: "atribuicao", usuario_nome: null });
+      // Transferência para outra área: o mesmo.
+      expect((await linha(P.MANUTENCAO, A.HEAL_GEFIN)).atribuida_nome).toBe("Roberto Lima");
+      await c.query("update perfil set area_id = $1 where id = $2", [A.HEAL_GEPES, PF.roberto]);
+      expect((await linha(P.MANUTENCAO, A.HEAL_GEFIN)).atribuida_a).toBeNull();
+      // Outro perfil que não mexe em lotação não solta nada.
+      const antes = (await linha(P.INVENTARIO, A.HEAL_DIR)).atribuida_nome;
+      await c.query("update perfil set nome_exibicao = nome_exibicao where id = $1", [PF.carlos]);
+      expect((await linha(P.INVENTARIO, A.HEAL_DIR)).atribuida_nome).toBe(antes);
+    });
+  });
+
+  it("minuta com versão: quem abriu uma versão antiga ou excluída é avisado (SUGESTÃO 5)", async () => {
+    await cenario(async (quem) => {
+      await quem(U.roberto);
+      const id = (await c.query("select public.salvar_rascunho($1, $2, 'despacho', 'Versão 1') as id", [PF.roberto, P.MANUTENCAO])).rows[0].id;
+      await c.query("select public.salvar_rascunho($1, $2, 'despacho', 'Versão 2', 1)", [PF.roberto, P.MANUTENCAO]);
+      // Alguém com a tela aberta na versão 1 (ou sem saber que já existe) não sobrescreve.
+      await recusa("select public.salvar_rascunho($1, $2, 'despacho', 'Antiga', 1)", [PF.roberto, P.MANUTENCAO], "minuta_alterada");
+      await recusa("select public.salvar_rascunho($1, $2, 'despacho', 'Nova')", [PF.roberto, P.MANUTENCAO], "minuta_alterada");
+      await recusa("select public.excluir_rascunho($1, $2, 1)", [PF.roberto, id], "minuta_alterada");
+      await recusa("select public.finalizar_rascunho($1, $2, 1)", [PF.roberto, id], "minuta_alterada");
+      await c.query("select public.excluir_rascunho($1, $2, 2)", [PF.roberto, id]);
+      await recusa("select public.salvar_rascunho($1, $2, 'despacho', 'Depois de excluída', 2)", [PF.roberto, P.MANUTENCAO], "minuta_alterada");
+      await recusa("select public.excluir_rascunho($1, $2, 2)", [PF.roberto, id], "minuta_alterada");
+
+      // Resposta citando uma minuta que outra pessoa da diretoria já excluiu ou alterou.
+      await quem(U.carlos);
+      const r = (await c.query("select public.salvar_rascunho($1, $2, 'oficio_resposta', 'Senhores, segue o inventário.') as id", [PF.carlos, P.INVENTARIO])).rows[0].id;
+      await c.query("select public.salvar_rascunho($1, $2, 'oficio_resposta', 'Senhores, segue o inventário revisto.', 1)", [PF.carlos, P.INVENTARIO]);
+      await recusa("select public.responder($1, $2, 'Senhores, segue o inventário.', $3, 1)", [PF.carlos, P.INVENTARIO, r], "minuta_alterada");
+      await c.query("select public.excluir_rascunho($1, $2, 2)", [PF.carlos, r]);
+      await recusa("select public.responder($1, $2, 'Senhores, segue o inventário.', $3, 2)", [PF.carlos, P.INVENTARIO, r], "minuta_alterada");
+    });
+  });
+});
+
+describe("ajustes do plano", () => {
+  it("cada passagem pela mesma área fica registrada, sem sobrescrever a anterior; o registro é imutável", async () => {
+    await cenario(async (quem) => {
+      await quem(U.juliana);
+      await c.query(TRAMITAR, [PF.juliana, P.METAS, [A.HEAL_GEFIN], false, null]);
+      await quem(U.roberto);
+      await c.query("select public.receber($1, $2)", [PF.roberto, P.METAS]);
+      await c.query(TRAMITAR, [PF.roberto, P.METAS, [A.HEAL_GEMOD], false, null]);
+      await quem(U.juliana);
+      await c.query("select public.receber($1, $2)", [PF.juliana, P.METAS]);
+      expect(await eventos(P.METAS, A.HEAL_GEMOD)).toEqual([
+        { ciclo: 1, evento: "entrada", papel: "providencias", usuario_nome: null },
+        { ciclo: 1, evento: "recebimento", papel: "providencias", usuario_nome: "Juliana Costa" },
+        { ciclo: 1, evento: "atribuicao", papel: "providencias", usuario_nome: "Juliana Costa" },
+        { ciclo: 1, evento: "saida", papel: "providencias", usuario_nome: null },
+        { ciclo: 2, evento: "entrada", papel: "providencias", usuario_nome: null },
+        { ciclo: 2, evento: "recebimento", papel: "providencias", usuario_nome: "Juliana Costa" },
+      ]);
+      expect((await eventos(P.METAS, A.HEAL_GEFIN)).map((e) => `${e.ciclo}:${e.evento}`)).toEqual([
+        "1:entrada", "1:recebimento", "1:saida",
+      ]);
+      await expect(tenta("update evento_area set em = now()")).rejects.toThrow(/permission denied/);
+      await c.query("reset role");
+      await recusa("update evento_area set em = now() where processo_id = $1", [P.METAS], "historico_imutavel");
+      await recusa("delete from evento_area where processo_id = $1", [P.METAS], "historico_imutavel");
+      await c.query("set local role authenticated");
+    });
+  });
+
+  it("abrir o processo (recebimento) não registra ciência", async () => {
+    await cenario(async (quem) => {
+      await c.query("reset role");
+      await c.query("update processo_area set recebida_em = null, recebida_por = null where processo_id = $1 and area_id = $2", [P.ESCALA, A.HEAL_DIR]);
+      await c.query("set local role authenticated");
+      await quem(U.carlos);
+      expect((await c.query("select public.receber($1, $2) as r", [PF.carlos, P.ESCALA])).rows[0].r).toBe(true);
+      expect(await linha(P.ESCALA, A.HEAL_DIR)).toMatchObject({ aberta: true, papel: "conhecimento", recebida: true });
+      expect((await ultimas(P.ESCALA))[0].acao).toBe("recebido");
+      expect((await c.query("select count(*)::int as n from andamento where processo_id = $1 and acao = 'ciencia'", [P.ESCALA])).rows[0].n).toBe(0);
+    });
+  });
+
+  it("retornos em cascata são independentes e não formam ciclo", async () => {
+    await cenario(async (quem) => {
+      await quem(U.carlos);
+      const prazoOrgao = (await c.query("select prazo::text as p from processo where id = $1", [P.INVENTARIO])).rows[0].p;
+      await c.query(TRAMITAR, [PF.carlos, P.INVENTARIO, [A.HEAL_GEMOD], false, dia(5)]);
+      await quem(U.juliana);
+      await c.query(TRAMITAR, [PF.juliana, P.INVENTARIO, [A.HEAL_GEFIN], true, dia(3)]);
+      // A GEFIN não pode dar retorno à DIR, que espera (pela GEMOD) por ela.
+      await quem(U.roberto);
+      await recusa(TRAMITAR, [PF.roberto, P.INVENTARIO, [A.HEAL_DIR], true, dia(2)], "retorno_circular");
+      // Devolver à GEMOD cumpre só o retorno da GEFIN; o da GEMOD com a DIR continua.
+      await c.query(TRAMITAR, [PF.roberto, P.INVENTARIO, [A.HEAL_GEMOD], false, null]);
+      expect(await retornos(P.INVENTARIO)).toEqual([
+        { origem: "HMTJ/HEAL/GEMOD", destino: "HMTJ/HEAL/GEFIN", data: dia(3), situacao: "devolvido" },
+        { origem: "HMTJ/HEAL/DIR", destino: "HMTJ/HEAL/GEMOD", data: dia(5), situacao: "pendente" },
+      ]);
+      // O prazo do órgão não muda com os prazos internos.
+      expect((await c.query("select prazo::text as p from processo where id = $1", [P.INVENTARIO])).rows[0].p).toBe(prazoOrgao);
+    });
+  });
+
+  it("monitora acompanha responsáveis, prazos, passagens e retornos das suas unidades, sem agir", async () => {
+    await cenario(async (quem) => {
+      await quem(U.bianca);
+      const pa = (await c.query("select recebida_em is not null as r, atribuida_nome from processo_area where processo_id = $1 and area_id = $2", [P.METAS, A.HEAL_GEMOD])).rows;
+      expect(pa).toEqual([{ r: true, atribuida_nome: "Juliana Costa" }]);
+      expect((await c.query("select count(*)::int as n from vw_controle where area_id = $1", [A.HEAL_GEMOD])).rows[0].n).toBeGreaterThan(0);
+      expect((await c.query("select count(*)::int as n from vw_retorno")).rows[0].n).toBe(2);
+      expect((await c.query("select count(*)::int as n from evento_area where processo_id = $1", [P.METAS])).rows[0].n).toBeGreaterThan(0);
+      // UPAS não é acompanhada por ela: nada.
+      expect((await c.query("select count(*)::int as n from evento_area e join processo p on p.id = e.processo_id where p.unidade_id = $1", [ID.unidade.UPAS])).rows[0].n).toBe(0);
+      await recusa(TRAMITAR, [PF.bianca, P.METAS, [A.HEAL_GEFIN], false, null], "sem_permissao");
+      await recusa("select public.concluir_na_area($1, $2)", [PF.bianca, P.METAS], "sem_permissao");
+      await recusa("select public.responder($1, $2, 'Resposta qualquer longa')", [PF.bianca, P.METAS], "sem_permissao");
+      expect((await c.query("select public.receber($1, $2) as r", [PF.bianca, P.METAS])).rows[0].r).toBe(false);
     });
   });
 });

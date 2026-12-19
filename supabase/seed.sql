@@ -251,11 +251,15 @@ insert into public.andamento (entidade_id, processo_id, ator, area_id, ator_rotu
    'FAUR/UPAN/DIR', 'autuado', '{"orgao":"SMS/CONT"}', pg_temp.em(-5));
 
 -- ---------------------------------------------------------------- lógica do SEI (Fase 2.1)
--- Recebimento: tudo recebido, menos a ESCALA nas áreas que ainda não abriram (vermelho).
-update public.processo_area set recebida_em = aberta_em;
-update public.processo_area set recebida_em = null
-where processo_id = '70000000-0000-4000-8000-000000000003'
-  and area_id in ('30000000-0000-4000-8000-000000000003', '30000000-0000-4000-8000-000000000006', '30000000-0000-4000-8000-000000000007');
+-- Recebimento (fictício): as linhas abertas foram vistas por alguém da área na hora em que
+-- chegaram (a pessoa lotada nela, se houver), menos a ESCALA nas áreas que ainda não abriram
+-- (vermelho). Um único update, para o histórico de passagens (evento_area) sair coerente.
+update public.processo_area pa
+set recebida_em = pa.aberta_em,
+    recebida_por = (select p.user_id from public.perfil p where p.area_id = pa.area_id and p.ativo order by p.criado_em limit 1)
+where pa.aberta
+  and not (pa.processo_id = '70000000-0000-4000-8000-000000000003'
+           and pa.area_id in ('30000000-0000-4000-8000-000000000003', '30000000-0000-4000-8000-000000000006', '30000000-0000-4000-8000-000000000007'));
 -- Gerados: a diretoria que autuou.
 update public.processo_area pa set origem = 'gerado'
 where exists (select 1 from public.andamento a where a.processo_id = pa.processo_id and a.acao = 'autuado' and a.area_id = pa.area_id);

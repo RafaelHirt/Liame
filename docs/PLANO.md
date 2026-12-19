@@ -93,6 +93,23 @@ Dentro do modelo aprovado; nada foi enviado para fora do Liame.
 
 ## Fase 2.1 · Lógica do SEI (aprovada em 19/12/2026; implementada no PR #3)
 
+### Ajustes aprovados na revisão do plano (incorporados)
+
+1. Histórico de cada passagem pela mesma área (`evento_area`, com `ciclo`): entrada,
+   recebimento, atribuição e saída, sem sobrescrever a anterior.
+2. Recebimento automático (abrir) separado da ciência formal.
+3. Retornos programados independentes, em cascata, sem ciclos e sem pendências órfãs em
+   redistribuições (transferidos ou cancelados com registro; desativação bloqueada).
+4. Resposta só pela diretoria da unidade; com pendências, conclusão excepcional justificada e
+   auditável.
+5. Monitor da Liame consulta responsáveis, prazos, movimentações e pendências, sem o texto.
+6. Leitura e atuação pela área selecionada (perfil em uso), sem somar as áreas da pessoa.
+7. Migração sem inventar autores ou datas de recebimento.
+8. AGENTS.md e CLAUDE.md atualizados; testes de regressão no banco e na interface.
+
+Sugestão do revisor, para decisão do Rafael (não incluída): Fase 2.2 com modelos de
+documentos, marcadores, relacionamento entre processos e acompanhamento especial, antes da IA.
+
 Pedido do Rafael: "a lógica tem que ser a mesma do SEI". Referência: `docs/sei-referencia.md`,
 tirada do Manual do Usuário do SEI. Decidido em 19/12/2026: PR novo, seguindo o SEI nos três
 pontos abaixo (a, b, c). O visual continua com padrão próprio do Liame.
