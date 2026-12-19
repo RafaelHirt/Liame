@@ -100,17 +100,28 @@ const alternar = z.object({
 });
 
 /** Ativa ou desativa um item da estrutura. Nada é apagado: o histórico continua apontando para ele. */
-export async function alternarAtivo(dados: FormData): Promise<void> {
-  const { sessao } = await exigirAdmin();
-  if (!sessao) return;
+export async function alternarAtivo(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
+  const { sessao, erro } = await exigirAdmin();
+  if (!sessao) return erro;
   const r = alternar.safeParse({ tabela: dados.get("tabela"), id: dados.get("id"), ativo: dados.get("ativo") });
-  if (!r.success) return;
+  if (!r.success) return { mensagem: "Pedido inválido." };
   const coluna = r.data.tabela === "orgao_externo" ? "ativo" : "ativa";
   const supabase = await criarClienteServidor();
-  await supabase
+  const { data, error } = await supabase
     .from(r.data.tabela)
     .update({ [coluna]: r.data.ativo })
     .eq("id", r.data.id)
-    .eq("entidade_id", sessao.entidade.id);
+    .eq("entidade_id", sessao.entidade.id)
+    .select("id");
+  if (error) {
+    return {
+      mensagem:
+        error.code === "23505" && r.data.tabela === "area"
+          ? "A unidade já tem outra diretoria ativa. Desative-a antes de reativar esta."
+          : mensagemDeErro(error),
+    };
+  }
+  if (!data?.length) return { mensagem: "Item não encontrado ou sem permissão." };
   refresh();
+  return { ok: true };
 }

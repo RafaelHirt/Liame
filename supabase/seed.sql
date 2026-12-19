@@ -48,7 +48,9 @@ with u (id, email, nome) as (values
   ('50000000-0000-4000-8000-000000000004'::uuid, 'roberto@hmtj.liame.test',  'Roberto Lima'),
   ('50000000-0000-4000-8000-000000000005'::uuid, 'bianca@liame.test',        'Bianca (monitora Liame)'),
   ('50000000-0000-4000-8000-000000000006'::uuid, 'cofin@ses.liame.test',     'Atendimento SES/COFIN'),
-  ('50000000-0000-4000-8000-000000000007'::uuid, 'helena@faur.liame.test',   'Helena Duarte')
+  ('50000000-0000-4000-8000-000000000007'::uuid, 'helena@faur.liame.test',   'Helena Duarte'),
+  -- Usuário sem perfil ativo (testa o aviso de "sem perfil" no login).
+  ('50000000-0000-4000-8000-000000000008'::uuid, 'semperfil@liame.test',     'Usuário sem perfil')
 ), ins as (
   insert into auth.users (
     instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,

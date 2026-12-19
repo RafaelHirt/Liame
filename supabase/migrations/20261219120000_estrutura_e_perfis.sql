@@ -55,7 +55,8 @@ create table public.area (
 comment on table public.area is 'Área (gerência, coordenação). unidade_id nulo = área do nível da entidade. Caminho: ENTIDADE/UNIDADE/AREA.';
 comment on column public.area.e_diretoria is 'Diretoria da unidade: recebe o processo de volta quando nenhuma área o mantém aberto.';
 comment on column public.area.recebe_ciencia is 'Recebe automaticamente para conhecimento as demandas da unidade (ex.: diretoria, GAS).';
-create unique index area_uma_diretoria_por_unidade on public.area (unidade_id) where e_diretoria;
+-- Uma diretoria ATIVA por unidade: a anterior pode ser desativada e substituída sem perder o registro.
+create unique index area_uma_diretoria_ativa_por_unidade on public.area (unidade_id) where e_diretoria and ativa;
 
 create table public.orgao_externo (
   id          uuid primary key default gen_random_uuid(),

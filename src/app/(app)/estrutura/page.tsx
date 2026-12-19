@@ -1,25 +1,13 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Formulario } from "@/components/formulario";
-import { Cabecalho, Caminho, Carregando, Cartao, estiloBotaoSecundario, estiloCampo, Selo } from "@/components/ui";
+import { Cabecalho, Caminho, Carregando, Cartao, estiloCampo, Selo } from "@/components/ui";
 import { type Area, carregarEstrutura } from "@/lib/estrutura";
 import { obterSessao } from "@/lib/sessao";
-import { alternarAtivo, criarArea, criarOrgao, criarUnidade } from "./actions";
+import { criarArea, criarOrgao, criarUnidade } from "./actions";
+import { BotaoAtivo } from "./botao-ativo";
 
 export const metadata: Metadata = { title: "Unidades e áreas" };
-
-function BotaoAtivo({ tabela, id, ativo, rotulo }: { tabela: string; id: string; ativo: boolean; rotulo: string }) {
-  return (
-    <form action={alternarAtivo}>
-      <input type="hidden" name="tabela" value={tabela} />
-      <input type="hidden" name="id" value={id} />
-      <input type="hidden" name="ativo" value={String(!ativo)} />
-      <button type="submit" className={estiloBotaoSecundario} aria-label={`${ativo ? "Desativar" : "Reativar"} ${rotulo}`}>
-        {ativo ? "Desativar" : "Reativar"}
-      </button>
-    </form>
-  );
-}
 
 function ListaAreas({ areas, eAdmin }: { areas: Area[]; eAdmin: boolean }) {
   if (!areas.length) return <p className="text-sm text-apagado">Nenhuma área cadastrada.</p>;

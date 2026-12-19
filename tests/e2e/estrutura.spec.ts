@@ -90,6 +90,19 @@ test("usuário de área lê a estrutura sem poder alterar", async ({ page }) => 
   await expect(page.getByText("Só a administração da entidade vê os perfis de todos.")).toBeVisible();
 });
 
+test("usuário sem perfil vê o aviso no login, sem ciclo de redirecionamento", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("E-mail").fill("semperfil@liame.test");
+  await page.getByLabel("Senha").fill(SENHA);
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await expect(page).toHaveURL(/\/login\?erro=sem-perfil/);
+  await expect(page.getByText("Seu usuário ainda não tem perfil ativo")).toBeVisible();
+  await page.getByRole("button", { name: "Sair desta conta" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/login$/);
+});
+
 test("sair encerra a sessão", async ({ page }) => {
   await entrar(page, "bianca@liame.test");
   await expect(page.getByTestId("perfis")).toContainText("Monitor da Liame");

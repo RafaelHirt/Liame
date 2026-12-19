@@ -42,7 +42,8 @@ export async function proxy(request: NextRequest) {
     if (pathname !== "/") destino.searchParams.set("volta", pathname + search);
     return redirecionar(destino);
   }
-  if (logado && pathname === "/login") {
+  // Logado sem perfil ativo: obterSessao manda para /login?erro=…; deixar o aviso aparecer (sem ciclo).
+  if (logado && pathname === "/login" && !request.nextUrl.searchParams.has("erro")) {
     return redirecionar(new URL("/", request.url));
   }
   return response;

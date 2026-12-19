@@ -3,27 +3,36 @@
 import { useSearchParams } from "next/navigation";
 import { Formulario } from "@/components/formulario";
 import { estiloCampo } from "@/components/ui";
-import { entrar } from "./actions";
+import { entrar, sair } from "./actions";
 
 export function FormLogin() {
   const params = useSearchParams();
   const semPerfil = params.get("erro") === "sem-perfil";
   return (
-    <Formulario acao={entrar} rotulo="Entrar" aoEnviar="Entrando…" className="space-y-4">
+    <>
+      <Formulario acao={entrar} rotulo="Entrar" aoEnviar="Entrando…" className="space-y-4">
+        {semPerfil && (
+          <p role="alert" className="rounded-lg bg-alerta-suave px-3 py-2 text-sm text-alerta">
+            Seu usuário ainda não tem perfil ativo em nenhuma entidade. Fale com a administração.
+          </p>
+        )}
+        <input type="hidden" name="volta" value={params.get("volta") ?? "/"} />
+        <label className="block">
+          <span className="mb-1 block text-sm font-medium">E-mail</span>
+          <input name="email" type="email" autoComplete="username" required className={estiloCampo} />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-sm font-medium">Senha</span>
+          <input name="senha" type="password" autoComplete="current-password" required className={estiloCampo} />
+        </label>
+      </Formulario>
       {semPerfil && (
-        <p role="alert" className="rounded-lg bg-alerta-suave px-3 py-2 text-sm text-alerta">
-          Seu usuário ainda não tem perfil ativo em nenhuma entidade. Fale com a administração.
-        </p>
+        <form action={sair} className="mt-4">
+          <button type="submit" className="text-sm text-apagado underline hover:text-perigo">
+            Sair desta conta
+          </button>
+        </form>
       )}
-      <input type="hidden" name="volta" value={params.get("volta") ?? "/"} />
-      <label className="block">
-        <span className="mb-1 block text-sm font-medium">E-mail</span>
-        <input name="email" type="email" autoComplete="username" required className={estiloCampo} />
-      </label>
-      <label className="block">
-        <span className="mb-1 block text-sm font-medium">Senha</span>
-        <input name="senha" type="password" autoComplete="current-password" required className={estiloCampo} />
-      </label>
-    </Formulario>
+    </>
   );
 }

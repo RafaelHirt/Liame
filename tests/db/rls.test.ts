@@ -103,6 +103,30 @@ describe("papéis dentro da entidade", () => {
     });
   });
 
+  it("diretoria desativada pode ser substituída, mas não reativada com outra ativa", async () => {
+    await como(c, ID.usuario.marta, async () => {
+      await c.query("update area set ativa = false where unidade_id = $1 and e_diretoria", [ID.unidade.HEAL]);
+      await c.query(
+        "insert into area (entidade_id, unidade_id, sigla, nome, e_diretoria) values ($1, $2, 'DIRG', 'Nova diretoria', true)",
+        [ID.entidade.HMTJ, ID.unidade.HEAL],
+      );
+      await expect(
+        c.query("update area set ativa = true where unidade_id = $1 and sigla = 'DIR'", [ID.unidade.HEAL]),
+      ).rejects.toThrow(/duplicate key/);
+    });
+  });
+
+  it("não há duas diretorias ativas na mesma unidade", async () => {
+    await como(c, ID.usuario.marta, async () => {
+      await expect(
+        c.query(
+          "insert into area (entidade_id, unidade_id, sigla, nome, e_diretoria) values ($1, $2, 'DIR2', 'Segunda diretoria', true)",
+          [ID.entidade.HMTJ, ID.unidade.HEAL],
+        ),
+      ).rejects.toThrow(/duplicate key/);
+    });
+  });
+
   it("área não muda de unidade", async () => {
     await como(c, ID.usuario.marta, async () => {
       await expect(
