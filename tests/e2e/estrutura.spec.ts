@@ -36,7 +36,8 @@ test("admin da HMTJ vê a estrutura, cria e desativa uma área", async ({ page }
   await tela(page, "01-inicio-admin");
 
   await page.getByRole("link", { name: "Unidades e áreas" }).click();
-  await expect(page.getByText("HMTJ/HEAL/GEMOD")).toBeVisible();
+  // Linha da área (o caminho também aparece nas opções de redistribuição).
+  await expect(page.locator('[data-caminho="HMTJ/HEAL/GEMOD"]')).toBeVisible();
   await expect(page.getByText("FAUR/UPAN/DIR")).toHaveCount(0);
   await tela(page, "02-estrutura-admin");
 
@@ -71,7 +72,7 @@ test("sigla repetida é recusada com mensagem clara", async ({ page }) => {
 test("admin de outra entidade não enxerga nada da HMTJ", async ({ page }) => {
   await entrar(page, "helena@faur.liame.test");
   await page.goto("/estrutura");
-  await expect(page.getByText("FAUR/UPAN/DIR")).toBeVisible();
+  await expect(page.locator('[data-caminho="FAUR/UPAN/DIR"]')).toBeVisible();
   await expect(page.getByText("HMTJ/HEAL/GEMOD")).toHaveCount(0);
   await page.goto("/usuarios");
   await expect(page.getByRole("cell", { name: "Helena Duarte", exact: true })).toBeVisible();
