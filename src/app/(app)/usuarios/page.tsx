@@ -5,6 +5,7 @@ import { carregarEstrutura } from "@/lib/estrutura";
 import { formatarData, ROTULO_PAPEL, type Papel } from "@/lib/formato";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
+import { AcoesPerfil } from "./acoes-perfil";
 
 export const metadata: Metadata = { title: "Usuários e perfis" };
 
@@ -42,6 +43,7 @@ async function Conteudo() {
   ]);
   if (error) throw new Error("Não foi possível carregar os perfis.");
   const linhas = (data ?? []) as Linha[];
+  const disponiveis = areas.filter((a) => a.disponivel).map((a) => ({ id: a.id, caminho: a.caminho }));
   const lotacao = (l: Linha) =>
     areas.find((a) => a.id === l.area_id)?.caminho ??
     (l.unidade_id ? `${s.entidade.sigla}/${unidades.find((u) => u.id === l.unidade_id)?.sigla}` : null) ??
@@ -65,6 +67,7 @@ async function Conteudo() {
                 <th className="px-5 py-3 font-medium">Lotação</th>
                 <th className="px-5 py-3 font-medium">Desde</th>
                 <th className="px-5 py-3 font-medium">Situação</th>
+                <th className="px-5 py-3 font-medium text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-linha-2">
@@ -75,6 +78,21 @@ async function Conteudo() {
                   <td className="px-5 py-3"><Caminho>{lotacao(l)}</Caminho></td>
                   <td className="px-5 py-3 text-apagado">{formatarData(l.criado_em)}</td>
                   <td className="px-5 py-3">{l.ativo ? <Selo tom="marca">Ativo</Selo> : <Selo tom="alerta">Inativo</Selo>}</td>
+                  <td className="px-5 py-3 text-right">
+                    {l.papel === "monitor_liame" ? (
+                      <span className="text-xs text-apagado">Gerido pela Liame</span>
+                    ) : (
+                      <AcoesPerfil
+                        perfilId={l.id}
+                        nome={l.nome_exibicao}
+                        areaAtual={l.area_id}
+                        ativo={l.ativo}
+                        areas={disponiveis}
+                        permiteSemArea={l.papel === "admin_entidade" || l.papel === "diretor"}
+                        mostraLotacao={l.papel !== "ente_publico"}
+                      />
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -82,7 +100,8 @@ async function Conteudo() {
         </div>
       </Cartao>
       <p className="mt-4 text-sm text-apagado">
-        Convite de novos usuários por e-mail fica para depois: envolve envio de e-mail e será decidido junto com você.
+        Para trocar uma diretoria: crie a nova área, transfira o perfil do diretor para ela, desative a área antiga e
+        marque a nova como diretoria. Convite de novos usuários por e-mail fica para depois (envolve envio de e-mail).
       </p>
     </>
   );

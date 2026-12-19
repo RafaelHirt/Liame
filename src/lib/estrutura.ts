@@ -10,6 +10,8 @@ export type Area = {
   e_diretoria: boolean;
   recebe_ciencia: boolean;
   ativa: boolean;
+  /** Área e unidade ativas: pode receber processos. */
+  disponivel: boolean;
   caminho: string;
 };
 export type Orgao = { id: string; sigla: string; nome: string; ativo: boolean };
@@ -21,7 +23,7 @@ export async function carregarEstrutura(entidadeId: string) {
     supabase.from("unidade").select("id, sigla, nome, ativa").eq("entidade_id", entidadeId).order("sigla"),
     supabase
       .from("vw_area")
-      .select("id, unidade_id, sigla, nome, e_diretoria, recebe_ciencia, ativa, caminho")
+      .select("id, unidade_id, sigla, nome, e_diretoria, recebe_ciencia, ativa, disponivel, caminho")
       .eq("entidade_id", entidadeId)
       .order("e_diretoria", { ascending: false })
       .order("sigla"),

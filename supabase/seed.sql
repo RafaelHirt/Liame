@@ -10,7 +10,9 @@ insert into public.entidade (id, sigla, nome) values
 insert into public.unidade (id, entidade_id, sigla, nome) values
   ('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'HEAL', 'Hospital Estadual Alto Lago'),
   ('20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'HCRI', 'Hospital Cristal'),
-  ('20000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000002', 'UPAN', 'UPA Norte');
+  ('20000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000002', 'UPAN', 'UPA Norte'),
+  -- Unidade da HMTJ que a monitora NÃO acompanha (testa o escopo do monitor).
+  ('20000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000001', 'UPAS', 'UPA Sul');
 
 -- ---------------------------------------------------------------- áreas
 insert into public.area (id, entidade_id, unidade_id, sigla, nome, e_diretoria, recebe_ciencia) values
@@ -30,7 +32,9 @@ insert into public.area (id, entidade_id, unidade_id, sigla, nome, e_diretoria, 
   ('30000000-0000-4000-8000-000000000011', '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000002', 'GAS',   'Gerência de Apoio e Suporte', false, true),
   -- FAUR/UPAN
   ('30000000-0000-4000-8000-000000000012', '10000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000003', 'DIR',   'Diretoria da UPA', true, true),
-  ('30000000-0000-4000-8000-000000000013', '10000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000003', 'GEFIN', 'Gerência Financeira', false, false);
+  ('30000000-0000-4000-8000-000000000013', '10000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000003', 'GEFIN', 'Gerência Financeira', false, false),
+  -- HMTJ/UPAS
+  ('30000000-0000-4000-8000-000000000014', '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000004', 'DIR',   'Diretoria da UPA', true, true);
 
 -- ---------------------------------------------------------------- órgãos externos
 insert into public.orgao_externo (id, entidade_id, sigla, nome) values

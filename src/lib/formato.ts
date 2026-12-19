@@ -12,11 +12,6 @@ export function formatarData(valor: string | Date): string {
   return fmtData.format(typeof valor === "string" ? new Date(valor) : valor);
 }
 
-/** Caminho no padrão SEI: ENTIDADE/UNIDADE/AREA (sem unidade = área do nível da entidade). */
-export function caminhoArea(entidade: string, unidade: string | null, area: string): string {
-  return [entidade, unidade, area].filter(Boolean).join("/");
-}
-
 export const SIGLA_REGEX = /^[A-Z0-9]{2,12}$/;
 
 /** Normaliza uma sigla digitada: sem espaços nas pontas, maiúscula, sem acento. */

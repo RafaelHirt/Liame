@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { caminhoArea, formatarData, iniciais, normalizarSigla, ROTULO_PAPEL, SIGLA_REGEX } from "./formato";
+import { formatarData, iniciais, normalizarSigla, ROTULO_PAPEL, SIGLA_REGEX } from "./formato";
 
 describe("formatarData", () => {
   it("usa dd/mm/aaaa", () => {
@@ -8,16 +8,6 @@ describe("formatarData", () => {
 
   it("converte para o fuso de São Paulo (02:00 UTC ainda é o dia anterior)", () => {
     expect(formatarData("2026-12-20T02:00:00Z")).toBe("19/12/2026");
-  });
-});
-
-describe("caminhoArea", () => {
-  it("monta ENTIDADE/UNIDADE/AREA", () => {
-    expect(caminhoArea("HMTJ", "HEAL", "GEMOD")).toBe("HMTJ/HEAL/GEMOD");
-  });
-
-  it("omite a unidade nas áreas do nível da entidade", () => {
-    expect(caminhoArea("HMTJ", null, "DIREX")).toBe("HMTJ/DIREX");
   });
 });
 

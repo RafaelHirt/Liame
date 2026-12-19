@@ -90,6 +90,46 @@ test("usuário de área lê a estrutura sem poder alterar", async ({ page }) => 
   await expect(page.getByText("Só a administração da entidade vê os perfis de todos.")).toBeVisible();
 });
 
+test("troca de diretoria pela interface: transfere o diretor antes de desativar a antiga", async ({ page }) => {
+  await entrar(page, "marta@hmtj.liame.test");
+  await page.goto("/estrutura");
+  const heal = page.locator('[data-unidade="HEAL"]');
+  const antiga = page.locator('[data-caminho="HMTJ/HEAL/DIR"]');
+
+  // Com o diretor lotado nela, a diretoria não pode ser desativada.
+  await antiga.getByRole("button", { name: "Desativar HMTJ/HEAL/DIR" }).click();
+  await expect(antiga.getByRole("alert")).toContainText("Há pessoas lotadas nesta área");
+
+  const sigla = `DR${Date.now() % 100000}`;
+  await heal.getByText("Nova área em HEAL").click();
+  await heal.getByLabel("Sigla da nova área").fill(sigla);
+  await heal.getByLabel("Nome da nova área").fill("Nova diretoria (teste)");
+  await heal.getByRole("button", { name: "Criar área" }).click();
+  await expect(heal.getByRole("status")).toHaveText(`Área ${sigla} criada.`);
+
+  await page.goto("/usuarios");
+  const carlos = page.getByRole("row", { name: /Carlos Mendes/ });
+  await carlos.getByLabel("Nova lotação de Carlos Mendes").selectOption({ label: `HMTJ/HEAL/${sigla}` });
+  await carlos.getByRole("button", { name: "Transferir Carlos Mendes" }).click();
+  await expect(carlos.getByRole("status")).toHaveText("Lotação transferida.");
+  await expect(carlos.getByText(`HMTJ/HEAL/${sigla}`).first()).toBeVisible();
+
+  await page.goto("/estrutura");
+  await antiga.getByRole("button", { name: "Desativar HMTJ/HEAL/DIR" }).click();
+  await expect(antiga.getByText("Inativa")).toBeVisible();
+  const nova = page.locator(`[data-caminho="HMTJ/HEAL/${sigla}"]`);
+  await nova.getByRole("button", { name: `Marcar HMTJ/HEAL/${sigla} como diretoria` }).click();
+  await expect(nova.getByText("Diretoria")).toBeVisible();
+});
+
+test("monitora da Liame vê só as unidades que acompanha", async ({ page }) => {
+  await entrar(page, "bianca@liame.test");
+  await page.goto("/estrutura");
+  await expect(page.getByText("HMTJ/HEAL/GEMOD")).toBeVisible();
+  await expect(page.getByText("HMTJ/HCRI/GEMOD")).toBeVisible();
+  await expect(page.getByText("HMTJ/UPAS/DIR")).toHaveCount(0);
+});
+
 test("usuário sem perfil vê o aviso no login, sem ciclo de redirecionamento", async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("E-mail").fill("semperfil@liame.test");

@@ -92,6 +92,13 @@ Senha de todos: `LiameDemo2026`.
   "toda tabela do schema public tem RLS" falha se esquecer.
 - Funções auxiliares de acesso ficam no schema `privado` (não exposto pela API).
 - Nada é apagado na estrutura: desativa-se (`ativa`/`ativo`).
+- Acesso do monitor da Liame: só às unidades atribuídas em `monitor_unidade` (e às áreas do nível
+  da entidade), e só com perfil ativo. Toda tabela nova que tiver `unidade_id` deve seguir essa
+  regra (`privado.entidades_acesso_pleno()` / `privado.unidades_monitoradas()`).
+- Perfil coerente: a área do perfil pertence à unidade do perfil; perfil ativo só em área e
+  unidade ativas. Área/unidade com perfis ativos não é desativada: transfere-se antes (é assim
+  que se troca uma diretoria). `vw_area.disponivel` = área e unidade ativas.
+- Caminho `ENTIDADE/UNIDADE/AREA`: fonte oficial é a view `vw_area`.
 - Uma fase = uma branch `claude/fase-N-<tema>` = um Pull Request com: o que mudou, como testar,
   prints das telas, testes passando.
 

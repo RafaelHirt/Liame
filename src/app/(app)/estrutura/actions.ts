@@ -116,12 +116,36 @@ export async function alternarAtivo(_: EstadoForm, dados: FormData): Promise<Est
   if (error) {
     return {
       mensagem:
-        error.code === "23505" && r.data.tabela === "area"
+        error.code === "23505" && r.data.tabela === "area" && r.data.ativo
           ? "A unidade já tem outra diretoria ativa. Desative-a antes de reativar esta."
           : mensagemDeErro(error),
     };
   }
   if (!data?.length) return { mensagem: "Item não encontrado ou sem permissão." };
+  refresh();
+  return { ok: true };
+}
+
+/** Marca uma área ativa como diretoria da unidade (usada na troca de diretoria). */
+export async function marcarDiretoria(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
+  const { sessao, erro } = await exigirAdmin();
+  if (!sessao) return erro;
+  const id = z.uuid().safeParse(dados.get("id"));
+  if (!id.success) return { mensagem: "Pedido inválido." };
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase
+    .from("area")
+    .update({ e_diretoria: true })
+    .eq("id", id.data)
+    .eq("entidade_id", sessao.entidade.id)
+    .select("id");
+  if (error) {
+    return {
+      mensagem:
+        error.code === "23505" ? "A unidade já tem uma diretoria ativa. Desative-a antes." : mensagemDeErro(error),
+    };
+  }
+  if (!data?.length) return { mensagem: "Área não encontrada ou sem permissão." };
   refresh();
   return { ok: true };
 }

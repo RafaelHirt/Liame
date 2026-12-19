@@ -6,11 +6,15 @@ import { type Area, carregarEstrutura } from "@/lib/estrutura";
 import { obterSessao } from "@/lib/sessao";
 import { criarArea, criarOrgao, criarUnidade } from "./actions";
 import { BotaoAtivo } from "./botao-ativo";
+import { BotaoDiretoria } from "./botao-diretoria";
 
 export const metadata: Metadata = { title: "Unidades e áreas" };
 
-function ListaAreas({ areas, eAdmin }: { areas: Area[]; eAdmin: boolean }) {
+function ListaAreas({ areas, eAdmin, unidadeAtiva = true }: { areas: Area[]; eAdmin: boolean; unidadeAtiva?: boolean }) {
   if (!areas.length) return <p className="text-sm text-apagado">Nenhuma área cadastrada.</p>;
+  const temDiretoriaAtiva = areas.some((a) => a.e_diretoria && a.ativa);
+  const podeTornarDiretoria = (a: Area) =>
+    unidadeAtiva && a.unidade_id !== null && a.ativa && !a.e_diretoria && !temDiretoriaAtiva;
   return (
     <ul className="divide-y divide-linha-2">
       {areas.map((a) => (
@@ -21,9 +25,11 @@ function ListaAreas({ areas, eAdmin }: { areas: Area[]; eAdmin: boolean }) {
             {a.e_diretoria && <Selo tom="marca">Diretoria</Selo>}
             {a.recebe_ciencia && <Selo tom="info">Recebe ciência</Selo>}
             {!a.ativa && <Selo tom="alerta">Inativa</Selo>}
+            {a.ativa && !a.disponivel && <Selo tom="alerta">Indisponível · unidade inativa</Selo>}
           </span>
-          {eAdmin && (
-            <span className="ml-auto">
+          {eAdmin && (a.ativa || unidadeAtiva) && (
+            <span className="ml-auto flex items-center gap-2">
+              {podeTornarDiretoria(a) && <BotaoDiretoria id={a.id} rotulo={a.caminho} />}
               <BotaoAtivo tabela="area" id={a.id} ativo={a.ativa} rotulo={a.caminho} />
             </span>
           )}
@@ -99,8 +105,11 @@ async function Conteudo() {
             acao={s.eAdmin ? <BotaoAtivo tabela="unidade" id={u.id} ativo={u.ativa} rotulo={u.sigla} /> : undefined}
           >
             <div data-unidade={u.sigla}>
-              <ListaAreas areas={areas.filter((a) => a.unidade_id === u.id)} eAdmin={s.eAdmin} />
-              {s.eAdmin && (
+              <ListaAreas areas={areas.filter((a) => a.unidade_id === u.id)} eAdmin={s.eAdmin} unidadeAtiva={u.ativa} />
+              {s.eAdmin && !u.ativa && (
+                <p className="mt-4 text-sm text-apagado">Unidade inativa: reative-a para criar ou reativar áreas.</p>
+              )}
+              {s.eAdmin && u.ativa && (
                 <details className="mt-4 rounded-lg border border-dashed border-linha p-4">
                   <summary className="cursor-pointer text-sm font-medium text-marca">Nova área em {u.sigla}</summary>
                   <Formulario acao={criarArea} rotulo="Criar área" className="mt-3">

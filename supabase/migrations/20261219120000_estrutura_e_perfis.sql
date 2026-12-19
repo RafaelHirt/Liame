@@ -50,7 +50,8 @@ create table public.area (
   criado_em      timestamptz not null default now(),
   foreign key (unidade_id, entidade_id) references public.unidade (id, entidade_id),
   unique nulls not distinct (entidade_id, unidade_id, sigla),
-  unique (id, entidade_id)
+  unique (id, entidade_id),
+  constraint area_diretoria_exige_unidade check (not e_diretoria or unidade_id is not null)
 );
 comment on table public.area is 'Área (gerência, coordenação). unidade_id nulo = área do nível da entidade. Caminho: ENTIDADE/UNIDADE/AREA.';
 comment on column public.area.e_diretoria is 'Diretoria da unidade: recebe o processo de volta quando nenhuma área o mantém aberto.';
@@ -123,6 +124,8 @@ create trigger orgao_entidade_fixa before update on public.orgao_externo
   for each row execute function privado.impede_troca_de_entidade();
 create trigger perfil_entidade_fixa before update on public.perfil
   for each row execute function privado.impede_troca_de_entidade();
+create trigger monitor_unidade_entidade_fixa before update on public.monitor_unidade
+  for each row execute function privado.impede_troca_de_entidade();
 
 -- Área não muda de unidade (o caminho faz parte da identidade usada na tramitação).
 create function privado.impede_troca_de_unidade() returns trigger
@@ -151,6 +154,71 @@ end $$;
 create trigger monitor_unidade_valida before insert or update on public.monitor_unidade
   for each row execute function privado.valida_monitor_unidade();
 
+-- Área ativa só em unidade ativa (não se cria nem se reativa área em unidade desativada).
+-- Área não é desativada enquanto houver perfil ativo lotado nela: a transferência é explícita.
+create function privado.valida_area() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.ativa and new.unidade_id is not null
+     and not exists (select 1 from public.unidade u where u.id = new.unidade_id and u.ativa) then
+    raise exception 'A unidade está inativa: não é possível criar ou reativar áreas nela'
+      using errcode = 'check_violation', hint = 'unidade_inativa';
+  end if;
+  if tg_op = 'UPDATE' and old.ativa and not new.ativa
+     and exists (select 1 from public.perfil p where p.area_id = new.id and p.ativo) then
+    raise exception 'Há perfis ativos lotados nesta área: transfira-os antes de desativá-la'
+      using errcode = 'check_violation', hint = 'area_com_perfis';
+  end if;
+  return new;
+end $$;
+create trigger area_valida before insert or update on public.area
+  for each row execute function privado.valida_area();
+
+-- Unidade não é desativada enquanto houver perfil ativo lotado nela ou em suas áreas.
+create function privado.valida_unidade() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if old.ativa and not new.ativa and exists (
+    select 1 from public.perfil p
+    left join public.area a on a.id = p.area_id
+    where p.ativo and (p.unidade_id = new.id or a.unidade_id = new.id)
+  ) then
+    raise exception 'Há perfis ativos lotados nesta unidade: transfira-os antes de desativá-la'
+      using errcode = 'check_violation', hint = 'unidade_com_perfis';
+  end if;
+  return new;
+end $$;
+create trigger unidade_valida before update on public.unidade
+  for each row execute function privado.valida_unidade();
+
+-- Perfil coerente: a área pertence à unidade do perfil (área da entidade => sem unidade),
+-- e perfil ativo só em área e unidade ativas.
+create function privado.valida_perfil() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_area public.area%rowtype;
+begin
+  if new.area_id is not null then
+    select * into v_area from public.area where id = new.area_id;
+    if new.unidade_id is distinct from v_area.unidade_id then
+      raise exception 'A área do perfil não pertence à unidade informada'
+        using errcode = 'check_violation', hint = 'perfil_incoerente';
+    end if;
+    if new.ativo and not v_area.ativa then
+      raise exception 'Não é possível lotar um perfil ativo em área inativa'
+        using errcode = 'check_violation', hint = 'area_inativa';
+    end if;
+  end if;
+  if new.ativo and new.unidade_id is not null
+     and not exists (select 1 from public.unidade u where u.id = new.unidade_id and u.ativa) then
+    raise exception 'Não é possível lotar um perfil ativo em unidade inativa'
+      using errcode = 'check_violation', hint = 'unidade_inativa';
+  end if;
+  return new;
+end $$;
+create trigger perfil_valida before insert or update on public.perfil
+  for each row execute function privado.valida_perfil();
+
 -- ---------------------------------------------------------------- funções de acesso
 
 create function privado.entidades_do_usuario() returns setof uuid
@@ -168,17 +236,38 @@ language sql stable security definer set search_path = '' as $$
   )
 $$;
 
-create function privado.perfis_do_usuario() returns setof uuid
+-- Entidades em que o usuário tem algum papel além de monitor (acesso a toda a estrutura).
+create function privado.entidades_acesso_pleno() returns setof uuid
 language sql stable security definer set search_path = '' as $$
-  select p.id from public.perfil p where p.user_id = (select auth.uid())
+  select p.entidade_id from public.perfil p
+  where p.user_id = (select auth.uid()) and p.ativo and p.papel <> 'monitor_liame'
+$$;
+
+-- Perfis de monitor ATIVOS do usuário (perfil desativado perde o acesso operacional).
+create function privado.perfis_monitor_ativos() returns setof uuid
+language sql stable security definer set search_path = '' as $$
+  select p.id from public.perfil p
+  where p.user_id = (select auth.uid()) and p.ativo and p.papel = 'monitor_liame'
+$$;
+
+-- Unidades acompanhadas pelo usuário como monitor ativo.
+create function privado.unidades_monitoradas() returns setof uuid
+language sql stable security definer set search_path = '' as $$
+  select mu.unidade_id from public.monitor_unidade mu
+  join public.perfil p on p.id = mu.perfil_id
+  where p.user_id = (select auth.uid()) and p.ativo and p.papel = 'monitor_liame'
 $$;
 
 revoke all on function privado.entidades_do_usuario() from public;
 revoke all on function privado.tem_papel(uuid, public.papel[]) from public;
-revoke all on function privado.perfis_do_usuario() from public;
+revoke all on function privado.entidades_acesso_pleno() from public;
+revoke all on function privado.perfis_monitor_ativos() from public;
+revoke all on function privado.unidades_monitoradas() from public;
 grant execute on function privado.entidades_do_usuario() to authenticated;
 grant execute on function privado.tem_papel(uuid, public.papel[]) to authenticated;
-grant execute on function privado.perfis_do_usuario() to authenticated;
+grant execute on function privado.entidades_acesso_pleno() to authenticated;
+grant execute on function privado.perfis_monitor_ativos() to authenticated;
+grant execute on function privado.unidades_monitoradas() to authenticated;
 
 -- ---------------------------------------------------------------- RLS
 
@@ -197,16 +286,25 @@ create policy entidade_admin_altera on public.entidade for update to authenticat
   with check (privado.tem_papel(id, '{admin_entidade}'));
 
 -- unidade, área, órgão externo: membros leem; admin cria e altera. Nunca se apaga.
+-- Monitor da Liame (sem outro papel na entidade) lê só as unidades que acompanha.
 create policy unidade_ler on public.unidade for select to authenticated
-  using (entidade_id in (select privado.entidades_do_usuario()));
+  using (
+    entidade_id in (select privado.entidades_acesso_pleno())
+    or id in (select privado.unidades_monitoradas())
+  );
 create policy unidade_admin_cria on public.unidade for insert to authenticated
   with check (privado.tem_papel(entidade_id, '{admin_entidade}'));
 create policy unidade_admin_altera on public.unidade for update to authenticated
   using (privado.tem_papel(entidade_id, '{admin_entidade}'))
   with check (privado.tem_papel(entidade_id, '{admin_entidade}'));
 
+-- Monitor: áreas das unidades que acompanha e as do nível da entidade (que não são de unidade).
 create policy area_ler on public.area for select to authenticated
-  using (entidade_id in (select privado.entidades_do_usuario()));
+  using (
+    entidade_id in (select privado.entidades_acesso_pleno())
+    or unidade_id in (select privado.unidades_monitoradas())
+    or (unidade_id is null and privado.tem_papel(entidade_id, '{monitor_liame}'))
+  );
 create policy area_admin_cria on public.area for insert to authenticated
   with check (privado.tem_papel(entidade_id, '{admin_entidade}'));
 create policy area_admin_altera on public.area for update to authenticated
@@ -233,7 +331,7 @@ create policy perfil_admin_altera on public.perfil for update to authenticated
 -- monitor_unidade: o próprio monitor e o admin da entidade leem. Escrita só pela equipe Liame.
 create policy monitor_unidade_ler on public.monitor_unidade for select to authenticated
   using (
-    perfil_id in (select privado.perfis_do_usuario())
+    perfil_id in (select privado.perfis_monitor_ativos())
     or privado.tem_papel(entidade_id, '{admin_entidade}')
   );
 
@@ -262,11 +360,12 @@ select
   a.e_diretoria,
   a.recebe_ciencia,
   a.ativa,
+  a.ativa and coalesce(u.ativa, true) as disponivel,
   e.sigla || coalesce('/' || u.sigla, '') || '/' || a.sigla as caminho
 from public.area a
 join public.entidade e on e.id = a.entidade_id
 left join public.unidade u on u.id = a.unidade_id;
-comment on view public.vw_area is 'Área com o caminho ENTIDADE/UNIDADE/AREA. Respeita o RLS de quem consulta.';
+comment on view public.vw_area is 'Área com o caminho ENTIDADE/UNIDADE/AREA (fonte oficial do caminho) e disponibilidade operacional (área e unidade ativas). Respeita o RLS de quem consulta.';
 
 revoke all on table public.vw_area from anon, authenticated;
 grant select on table public.vw_area to authenticated;
