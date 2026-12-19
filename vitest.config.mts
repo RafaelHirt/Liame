@@ -11,7 +11,7 @@ export default defineConfig({
         resolve: { alias: { "@": src } },
         test: {
           name: "unidade",
-          include: ["src/**/*.test.ts"],
+          include: ["src/**/*.test.ts", "tests/scripts/**/*.test.ts"],
           environment: "node",
         },
       },

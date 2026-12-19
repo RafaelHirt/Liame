@@ -82,7 +82,13 @@ export async function alternarPerfil(_: EstadoForm, dados: FormData): Promise<Es
     .eq("id", r.data.perfil_id)
     .eq("entidade_id", sessao.entidade.id)
     .select("id");
-  if (error) return { mensagem: mensagemDeErro(error) };
+  if (error) {
+    // Reativar com a lotação antiga desativada: orienta a transferir antes.
+    if (r.data.ativo && (error.hint === "area_inativa" || error.hint === "unidade_inativa")) {
+      return { mensagem: "A lotação deste perfil está inativa. Transfira para uma área ativa antes de reativar." };
+    }
+    return { mensagem: mensagemDeErro(error) };
+  }
   if (!data?.length) return { mensagem: "Perfil não encontrado ou sem permissão." };
   refresh();
   return { ok: true };

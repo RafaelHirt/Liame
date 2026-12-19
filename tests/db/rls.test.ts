@@ -326,6 +326,28 @@ describe("integridade da estrutura", () => {
     });
   });
 
+  it("diretor desativado após troca de diretoria: reativação exige transferir para a nova diretoria", async () => {
+    await como(c, ID.usuario.marta, async () => {
+      await c.query("update perfil set ativo = false where id = $1", [ID.perfil.carlos]);
+      await c.query("update area set ativa = false where id = $1", [ID.area.HEAL_DIR]);
+      await c.query(
+        "insert into area (id, entidade_id, unidade_id, sigla, nome, e_diretoria) values ($1, $2, $3, 'DIRG', 'Nova diretoria', true)",
+        [ID.area.NOVA, ID.entidade.HMTJ, ID.unidade.HEAL],
+      );
+      await expect(tenta("update perfil set ativo = true where id = $1", [ID.perfil.carlos])).rejects.toThrow(
+        /área inativa/,
+      );
+      // A diretoria antiga não volta (índice de diretoria única): a saída é transferir.
+      await expect(tenta("update area set ativa = true where id = $1", [ID.area.HEAL_DIR])).rejects.toThrow(
+        /duplicate key/,
+      );
+      await c.query("update perfil set area_id = $1 where id = $2", [ID.area.NOVA, ID.perfil.carlos]);
+      await c.query("update perfil set ativo = true where id = $1", [ID.perfil.carlos]);
+      const r = await c.query("select ativo, area_id from perfil where id = $1", [ID.perfil.carlos]);
+      expect(r.rows[0]).toEqual({ ativo: true, area_id: ID.area.NOVA });
+    });
+  });
+
   it("unidade com perfis ativos não é desativada", async () => {
     await como(c, ID.usuario.marta, async () => {
       await expect(tenta("update unidade set ativa = false where id = $1", [ID.unidade.HEAL])).rejects.toThrow(

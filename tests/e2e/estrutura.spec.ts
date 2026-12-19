@@ -122,6 +122,31 @@ test("troca de diretoria pela interface: transfere o diretor antes de desativar 
   await expect(nova.getByText("Diretoria", { exact: true })).toBeVisible();
 });
 
+test("perfil inativo com área desativada: admin transfere e depois reativa", async ({ page }) => {
+  await entrar(page, "marta@hmtj.liame.test");
+  await page.goto("/usuarios");
+  const roberto = page.getByRole("row", { name: /Roberto Lima/ });
+  await roberto.getByRole("button", { name: "Desativar perfil de Roberto Lima" }).click();
+  await expect(roberto.getByText("Inativo", { exact: true })).toBeVisible();
+
+  await page.goto("/estrutura");
+  const gefin = page.locator('[data-caminho="HMTJ/HEAL/GEFIN"]');
+  await gefin.getByRole("button", { name: "Desativar HMTJ/HEAL/GEFIN" }).click();
+  await expect(gefin.getByText("Inativa")).toBeVisible();
+
+  await page.goto("/usuarios");
+  await roberto.getByRole("button", { name: "Reativar perfil de Roberto Lima" }).click();
+  await expect(roberto.getByRole("alert")).toHaveText(
+    "A lotação deste perfil está inativa. Transfira para uma área ativa antes de reativar.",
+  );
+  await roberto.getByLabel("Nova lotação de Roberto Lima").selectOption({ label: "HMTJ/HEAL/GEMOD" });
+  await roberto.getByRole("button", { name: "Transferir Roberto Lima" }).click();
+  await expect(roberto.getByRole("status")).toHaveText("Lotação transferida.");
+  await roberto.getByRole("button", { name: "Reativar perfil de Roberto Lima" }).click();
+  await expect(roberto.getByText("Ativo", { exact: true })).toBeVisible();
+  await tela(page, "05-perfil-reativado-apos-transferencia");
+});
+
 test("monitora da Liame vê só as unidades que acompanha", async ({ page }) => {
   await entrar(page, "bianca@liame.test");
   await page.goto("/estrutura");
