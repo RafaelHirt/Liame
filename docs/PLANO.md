@@ -1,4 +1,4 @@
-# Plano de fases do Liame (proposta para aprovação)
+# Plano de fases do Liame
 
 Estado em 19/12/2026, branch `claude/fase-0-planejamento`.
 
@@ -20,7 +20,7 @@ entidade (id, sigla, nome)
 unidade  (id, entidade_id, sigla, nome)                       -- HEAL, HCRI
 area     (id, entidade_id, unidade_id NULL, sigla, nome, caminho) -- HMTJ/HEAL/GEMOD; unidade NULL = nível da entidade (DIREX)
 orgao_externo (id, entidade_id, sigla, nome)                  -- SES/COFIN
-perfil   (user_id, entidade_id NULL, papel, area_id NULL)     -- admin_entidade | diretor | area | monitor_liame | ente_publico
+perfil   (user_id, entidade_id, papel, unidade_id NULL, area_id NULL, orgao_id NULL)  -- admin_entidade | diretor | area | monitor_liame | ente_publico
 monitor_unidade (user_id, unidade_id)
 processo (id, entidade_id, nup, tipo, assunto, objeto, orgao_id, unidade_id,
           recebido_em, prazo, prazo_tipo, risco, concluido_em)
@@ -50,7 +50,10 @@ acesso_documento (id, entidade_id, documento_id, user_id, criado_em)
 
 Depois (só arquitetura preparada): chat com monitores, agenda, integrações SGH/RH/Financeiro.
 
-## Decisões que preciso de você
+## Decisões (aprovadas em 19/12/2026)
+
+Plano e as 4 decisões abaixo aprovados pelo Rafael. Orientação adicional: tramitação segue a
+lógica do SEI; o visual tem padrão próprio do Liame.
 
 1. **CI e PRs no GitHub** (GitHub Actions + Pull Request) no lugar de GitLab CI/MR, já que o
    repositório está no GitHub.
@@ -58,4 +61,4 @@ Depois (só arquitetura preparada): chat com monitores, agenda, integrações SG
 3. **Contas externas** (você cria; eu nunca vejo as chaves): projeto Supabase, site Netlify e
    chave da API da Anthropic, salvos como segredos do ambiente/CI. Até lá, a Fase 1 roda com
    Supabase local (Docker) e testes, sem nada publicado.
-4. **Demo legada `public/`**: manter até a Fase 4 (proposta) ou remover já.
+4. **Demo legada**: mantida até a Fase 4, movida para `legacy/demo/` (o `public/` agora é do Next.js).

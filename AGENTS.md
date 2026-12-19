@@ -35,8 +35,13 @@ Saúde) e as **entidades gestoras** (OS, fundações) que administram **unidades
 - `docs/prototipo/index.html` — **protótipo aprovado** (HTML único, dados fictícios). Define telas,
   fluxos, vocabulário e visual. A versão real segue essa lógica. Prints em `docs/prototipo/telas/`.
   Abrir: `python3 -m http.server 3915 --directory docs/prototipo` → http://127.0.0.1:3915
-- `public/` + `tests/fluxo.py` — MVP estático anterior (numeração `PR-NNNN`, sem hierarquia de
-  áreas). Fica como demo legada até a versão real cobrir os mesmos fluxos; não evoluir.
+- `legacy/demo/` — MVP estático anterior (numeração `PR-NNNN`, sem hierarquia de áreas). Fica como
+  demo legada até a Fase 4; não evoluir.
+- **Tramitação segue a lógica do SEI** (processo com número próprio, árvore de documentos,
+  despacho, envio para várias unidades, manter aberto na área, concluir na área, ciência).
+  Na dúvida sobre um fluxo, consultar o [manual público do SEI](https://manuais.processoeletronico.gov.br/pt-br/latest/SEI/index.html).
+- **Visual é padrão próprio do Liame** (tokens em `src/app/globals.css`, componentes em
+  `src/components/ui.tsx`). O protótipo define fluxo e vocabulário, não pixel a pixel.
 
 ## Stack
 
@@ -47,22 +52,32 @@ Saúde) e as **entidades gestoras** (OS, fundações) que administram **unidades
   por schema (zod). Embeddings para busca semântica. **Chaves só no servidor.**
 - PDFs: extração de texto; se for imagem, OCR. Original sempre guardado no Storage.
 - Testes: Vitest (unidade) e Playwright (fluxos principais). Lint e typecheck no CI.
-- Repositório e CI: GitHub (`RafaelHirt/liame`), um Pull Request por fase.
+- Repositório e CI: GitHub (`RafaelHirt/liame`) + GitHub Actions (`.github/workflows/ci.yml`),
+  um Pull Request por fase.
+- Next.js 16: `middleware` virou `src/proxy.ts`; Cache Components ligado, então todo dado por
+  requisição (cookies, sessão, banco) fica dentro de `<Suspense>`. Antes de usar uma API do Next,
+  ler `node_modules/next/dist/docs/`.
 
 ## Comandos
-
-Valem a partir da Fase 1 (o projeto Next.js ainda não existe).
 
 | Ação | Comando |
 |---|---|
 | Instalar | `npm ci` |
-| Desenvolvimento | `npm run dev` |
+| Banco local (Docker) | `npx supabase start` (aplica `supabase/migrations/` e `supabase/seed.sql`) |
+| Banco local sem Docker | `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres npm run db:reset:local` (Postgres puro + dublê do Auth; cria o banco `liame_test`) |
+| Desenvolvimento | `cp .env.example .env.local` → preencher → `npm run dev` |
 | Lint | `npm run lint` |
 | Typecheck | `npm run typecheck` |
 | Testes de unidade | `npm test` |
-| Testes de fluxo | `npm run e2e` |
+| Testes de banco (RLS) | `DATABASE_URL=... npm run test:db` |
 | Build | `npm run build` |
-| Banco local | `npx supabase start` (Docker) · migrações em `supabase/migrations/` |
+| Testes de fluxo | `npm run build && npm run e2e` (com `E2E_SUPABASE=1` e Supabase rodando, roda todos) |
+
+Usuários do seed (FICTÍCIOS, só local): `marta@hmtj.liame.test` (admin HMTJ),
+`carlos@hmtj.liame.test` (diretor HEAL), `juliana@hmtj.liame.test` (área HMTJ/HEAL/GEMOD),
+`roberto@hmtj.liame.test` (área HMTJ/HEAL/GEFIN), `bianca@liame.test` (monitora),
+`cofin@ses.liame.test` (Ente Público SES/COFIN), `helena@faur.liame.test` (admin de outra entidade).
+Senha de todos: `LiameDemo2026`.
 
 ## Convenções
 
@@ -73,6 +88,10 @@ Valem a partir da Fase 1 (o projeto Next.js ainda não existe).
 - Código em inglês ou português de forma consistente por módulo; termos de domínio em português
   (`entidade`, `unidade`, `area`, `processo`, `tramitacao`, `andamento`).
 - Toda mudança de banco por migração versionada; nunca alterar migração já mergeada.
+- Toda tabela nova: `entidade_id`, RLS, políticas por papel e teste em `tests/db/`. O teste
+  "toda tabela do schema public tem RLS" falha se esquecer.
+- Funções auxiliares de acesso ficam no schema `privado` (não exposto pela API).
+- Nada é apagado na estrutura: desativa-se (`ativa`/`ativo`).
 - Uma fase = uma branch `claude/fase-N-<tema>` = um Pull Request com: o que mudou, como testar,
   prints das telas, testes passando.
 
@@ -95,3 +114,21 @@ Valem a partir da Fase 1 (o projeto Next.js ainda não existe).
 O revisor lê este arquivo, revisa o PR contra `main` e entrega apontamentos marcados como
 BLOQUEANTE, IMPORTANTE ou SUGESTÃO, na ordem: segurança/isolamento, LGPD, regras do produto,
 casos de borda, testes, clareza. Veredito: APROVAR, APROVAR COM AJUSTES ou PEDIR MUDANÇAS.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

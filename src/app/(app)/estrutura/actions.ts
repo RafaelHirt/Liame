@@ -1,0 +1,116 @@
+"use server";
+
+import { refresh } from "next/cache";
+import { z } from "zod";
+import type { EstadoForm } from "@/components/formulario";
+import { mensagemDeErro } from "@/lib/erros";
+import { normalizarSigla, SIGLA_REGEX } from "@/lib/formato";
+import { obterSessao } from "@/lib/sessao";
+import { criarClienteServidor } from "@/lib/supabase/server";
+
+const sigla = z
+  .string()
+  .transform(normalizarSigla)
+  .pipe(z.string().regex(SIGLA_REGEX, "Sigla: 2 a 12 letras ou números, sem espaços."));
+const siglaOrgao = z
+  .string()
+  .transform(normalizarSigla)
+  .pipe(z.string().regex(/^[A-Z0-9]{2,12}(\/[A-Z0-9]{2,12}){0,3}$/, "Use o formato ÓRGÃO/SETOR, ex.: SES/COFIN."));
+const nome = z.string().trim().min(2, "Informe o nome.").max(200);
+const marcado = z.preprocess((v) => v === "on", z.boolean());
+
+function primeiraMensagem(erro: z.ZodError): string {
+  return erro.issues[0]?.message ?? "Confira os campos.";
+}
+
+/** Garante que quem chama é admin da entidade em uso (o RLS também bloqueia; aqui damos uma mensagem clara). */
+async function exigirAdmin() {
+  const s = await obterSessao();
+  if (!s.eAdmin) return { erro: { mensagem: "Só a administração da entidade altera a estrutura." } as EstadoForm };
+  return { sessao: s };
+}
+
+export async function criarUnidade(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
+  const { sessao, erro } = await exigirAdmin();
+  if (!sessao) return erro;
+  const r = z.object({ sigla, nome }).safeParse({ sigla: dados.get("sigla"), nome: dados.get("nome") });
+  if (!r.success) return { mensagem: primeiraMensagem(r.error) };
+
+  const supabase = await criarClienteServidor();
+  const { error } = await supabase.from("unidade").insert({ entidade_id: sessao.entidade.id, ...r.data });
+  if (error) return { mensagem: mensagemDeErro(error) };
+  refresh();
+  return { ok: true, mensagem: `Unidade ${r.data.sigla} criada.` };
+}
+
+export async function criarArea(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
+  const { sessao, erro } = await exigirAdmin();
+  if (!sessao) return erro;
+  const r = z
+    .object({
+      unidade_id: z.union([z.uuid(), z.literal("")]).transform((v) => v || null),
+      sigla,
+      nome,
+      e_diretoria: marcado,
+      recebe_ciencia: marcado,
+    })
+    .safeParse({
+      unidade_id: dados.get("unidade_id") ?? "",
+      sigla: dados.get("sigla"),
+      nome: dados.get("nome"),
+      e_diretoria: dados.get("e_diretoria"),
+      recebe_ciencia: dados.get("recebe_ciencia"),
+    });
+  if (!r.success) return { mensagem: primeiraMensagem(r.error) };
+  if (r.data.e_diretoria && !r.data.unidade_id) {
+    return { mensagem: "Só áreas de uma unidade podem ser marcadas como diretoria da unidade." };
+  }
+
+  const supabase = await criarClienteServidor();
+  const { error } = await supabase.from("area").insert({ entidade_id: sessao.entidade.id, ...r.data });
+  if (error) {
+    return {
+      mensagem:
+        error.code === "23505" && r.data.e_diretoria
+          ? "Esta unidade já tem diretoria, ou a sigla já existe."
+          : mensagemDeErro(error),
+    };
+  }
+  refresh();
+  return { ok: true, mensagem: `Área ${r.data.sigla} criada.` };
+}
+
+export async function criarOrgao(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
+  const { sessao, erro } = await exigirAdmin();
+  if (!sessao) return erro;
+  const r = z.object({ sigla: siglaOrgao, nome }).safeParse({ sigla: dados.get("sigla"), nome: dados.get("nome") });
+  if (!r.success) return { mensagem: primeiraMensagem(r.error) };
+
+  const supabase = await criarClienteServidor();
+  const { error } = await supabase.from("orgao_externo").insert({ entidade_id: sessao.entidade.id, ...r.data });
+  if (error) return { mensagem: mensagemDeErro(error) };
+  refresh();
+  return { ok: true, mensagem: `Órgão ${r.data.sigla} cadastrado.` };
+}
+
+const alternar = z.object({
+  tabela: z.enum(["unidade", "area", "orgao_externo"]),
+  id: z.uuid(),
+  ativo: z.enum(["true", "false"]).transform((v) => v === "true"),
+});
+
+/** Ativa ou desativa um item da estrutura. Nada é apagado: o histórico continua apontando para ele. */
+export async function alternarAtivo(dados: FormData): Promise<void> {
+  const { sessao } = await exigirAdmin();
+  if (!sessao) return;
+  const r = alternar.safeParse({ tabela: dados.get("tabela"), id: dados.get("id"), ativo: dados.get("ativo") });
+  if (!r.success) return;
+  const coluna = r.data.tabela === "orgao_externo" ? "ativo" : "ativa";
+  const supabase = await criarClienteServidor();
+  await supabase
+    .from(r.data.tabela)
+    .update({ [coluna]: r.data.ativo })
+    .eq("id", r.data.id)
+    .eq("entidade_id", sessao.entidade.id);
+  refresh();
+}

@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+/* Padrão visual Liame: institucional, calmo, legível. Cores com nomes do domínio. */
+@theme {
+  --color-tinta: #13212b;
+  --color-tinta-2: #394854;
+  --color-apagado: #6b7680;
+  --color-linha: #e3dfd5;
+  --color-linha-2: #efece5;
+  --color-papel: #f5f3ee;
+  --color-cartao: #ffffff;
+  --color-lateral: #13212b;
+  --color-marca: #0d6b5b;
+  --color-marca-escura: #0a5547;
+  --color-marca-suave: #e2f0ec;
+  --color-alerta: #a8620b;
+  --color-alerta-suave: #fcefd9;
+  --color-perigo: #b42318;
+  --color-perigo-suave: #fde7e4;
+  --color-info: #1f4e8c;
+  --color-info-suave: #e7eef8;
+
+  --font-sans: "IBM Plex Sans", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --radius-cartao: 12px;
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-papel);
+  color: var(--color-tinta);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-marca);
+  outline-offset: 2px;
+}
+
+@media print {
+  .nao-imprimir {
+    display: none !important;
+  }
+}

@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  qualidade:
+    name: Lint, typecheck, unidade e build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - name: Build (chaves públicas fictícias, só para compilar)
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_build_only_placeholder
+
+  banco-e-fluxos:
+    name: RLS e fluxos (Supabase local)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Subir Supabase local (aplica migrações e seed)
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,storage-api,supavisor
+      - name: Exportar variáveis do Supabase local
+        run: |
+          supabase status -o env \
+            --override-name api.url=NEXT_PUBLIC_SUPABASE_URL,auth.publishable_key=NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,db.url=DATABASE_URL \
+            | grep -E '^(NEXT_PUBLIC_SUPABASE_URL|NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY|DATABASE_URL)=' \
+            | sed -E 's/="(.*)"$/=\1/' >> "$GITHUB_ENV"
+      - run: npm ci
+      - name: Testes de banco (RLS)
+        run: npm run test:db
+      - run: npm run build
+      - name: Navegador do Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Testes de fluxo
+        run: npm run e2e
+        env:
+          E2E_SUPABASE: "1"
+      - name: Prints das telas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: telas-e-relatorio
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 14
+      - name: Logs do Supabase em caso de falha
+        if: failure()
+        run: docker ps -a && for c in $(docker ps -aq --filter name=supabase); do echo "== $c"; docker logs --tail 80 "$c"; done

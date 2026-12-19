@@ -1,0 +1,99 @@
+import { expect, type Page, test } from "@playwright/test";
+
+// Estes fluxos precisam do Supabase local (Auth + API): `npx supabase start`.
+// No CI eles sempre rodam (E2E_SUPABASE=1 é definido no workflow).
+test.skip(!process.env.E2E_SUPABASE, "requer Supabase local em execução (npx supabase start)");
+
+const SENHA = "LiameDemo2026"; // senha FICTÍCIA do seed local
+
+/** Print da tela para o Pull Request (vai como artefato do CI). */
+async function tela(page: Page, nome: string) {
+  await page.screenshot({ path: `test-results/telas/${nome}.png`, fullPage: true });
+}
+
+async function entrar(page: Page, email: string) {
+  await page.goto("/login");
+  await page.getByLabel("E-mail").fill(email);
+  await page.getByLabel("Senha").fill(SENHA);
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await expect(page).toHaveURL(/\/$/);
+}
+
+test("senha errada mostra erro e não entra", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("E-mail").fill("marta@hmtj.liame.test");
+  await page.getByLabel("Senha").fill("senha-errada-123");
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await expect(page.getByRole("alert")).toHaveText("E-mail ou senha incorretos.");
+  await expect(page).toHaveURL(/\/login/);
+});
+
+test("admin da HMTJ vê a estrutura, cria e desativa uma área", async ({ page }) => {
+  await entrar(page, "marta@hmtj.liame.test");
+  await expect(page.getByTestId("usuario-nome")).toHaveText("Marta Ribeiro");
+  await expect(page.getByTestId("perfis")).toContainText("Administração da entidade");
+  await tela(page, "01-inicio-admin");
+
+  await page.getByRole("link", { name: "Unidades e áreas" }).click();
+  await expect(page.getByText("HMTJ/HEAL/GEMOD")).toBeVisible();
+  await expect(page.getByText("FAUR/UPAN/DIR")).toHaveCount(0);
+  await tela(page, "02-estrutura-admin");
+
+  const sigla = `QA${Date.now() % 100000}`;
+  const heal = page.locator('[data-unidade="HEAL"]');
+  await heal.getByText("Nova área em HEAL").click();
+  await heal.getByLabel("Sigla da nova área").fill(sigla.toLowerCase());
+  await heal.getByLabel("Nome da nova área").fill("Gerência de Qualidade (teste)");
+  await heal.getByRole("button", { name: "Criar área" }).click();
+  await expect(heal.getByRole("status")).toHaveText(`Área ${sigla} criada.`);
+
+  const linha = page.locator(`[data-caminho="HMTJ/HEAL/${sigla}"]`);
+  await expect(linha).toBeVisible();
+  await linha.getByRole("button", { name: `Desativar HMTJ/HEAL/${sigla}` }).click();
+  await expect(linha.getByText("Inativa")).toBeVisible();
+  await page.goto("/usuarios");
+  await expect(page.getByRole("cell", { name: "Juliana Costa" })).toBeVisible();
+  await tela(page, "03-usuarios-admin");
+});
+
+test("sigla repetida é recusada com mensagem clara", async ({ page }) => {
+  await entrar(page, "marta@hmtj.liame.test");
+  await page.goto("/estrutura");
+  const heal = page.locator('[data-unidade="HEAL"]');
+  await heal.getByText("Nova área em HEAL").click();
+  await heal.getByLabel("Sigla da nova área").fill("GEMOD");
+  await heal.getByLabel("Nome da nova área").fill("Duplicada");
+  await heal.getByRole("button", { name: "Criar área" }).click();
+  await expect(heal.getByRole("alert")).toHaveText("Já existe um cadastro com essa sigla.");
+});
+
+test("admin de outra entidade não enxerga nada da HMTJ", async ({ page }) => {
+  await entrar(page, "helena@faur.liame.test");
+  await page.goto("/estrutura");
+  await expect(page.getByText("FAUR/UPAN/DIR")).toBeVisible();
+  await expect(page.getByText("HMTJ/HEAL/GEMOD")).toHaveCount(0);
+  await page.goto("/usuarios");
+  await expect(page.getByRole("cell", { name: "Helena Duarte" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Marta Ribeiro" })).toHaveCount(0);
+});
+
+test("usuário de área lê a estrutura sem poder alterar", async ({ page }) => {
+  await entrar(page, "juliana@hmtj.liame.test");
+  await expect(page.getByTestId("perfis")).toContainText("HMTJ/HEAL/GEMOD");
+  await page.goto("/estrutura");
+  await expect(page.getByText("Só a administração da entidade pode alterá-la.")).toBeVisible();
+  await expect(page.getByText("Nova área em HEAL")).toHaveCount(0);
+  await tela(page, "04-estrutura-area-leitura");
+  await expect(page.getByRole("button", { name: /Desativar/ })).toHaveCount(0);
+  await page.goto("/usuarios");
+  await expect(page.getByText("Só a administração da entidade vê os perfis de todos.")).toBeVisible();
+});
+
+test("sair encerra a sessão", async ({ page }) => {
+  await entrar(page, "bianca@liame.test");
+  await expect(page.getByTestId("perfis")).toContainText("Monitor da Liame");
+  await page.getByRole("button", { name: "Sair" }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/login/);
+});
