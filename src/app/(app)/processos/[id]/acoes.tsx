@@ -89,6 +89,12 @@ export function AcoesProcesso(props: {
     setMensagem(null);
     setPainel((atual) => (atual === p ? null : p));
   };
+  // Botão com formAction de função: o React usa o "name" do botão para si, então a operação
+  // vai no FormData por aqui, não pelo name/value do botão.
+  const minutaCom = (operacao: "salvar" | "excluir") => (d: FormData) => {
+    d.set("operacao", operacao);
+    minuta(d);
+  };
   const pendente = pendenteE || pendenteM || pendenteC || pendenteR || pendenteA || pendenteT;
 
   return (
@@ -266,11 +272,11 @@ export function AcoesProcesso(props: {
             <button type="submit" className={estiloBotao} disabled={pendente}>
               {pendenteR ? "Registrando…" : "Registrar resposta e concluir"}
             </button>
-            <button type="submit" formAction={minuta} name="operacao" value="salvar" className={estiloBotaoSecundario} disabled={pendente}>
+            <button type="submit" formAction={minutaCom("salvar")} className={estiloBotaoSecundario} disabled={pendente}>
               Salvar minuta
             </button>
             {props.minutaResposta && (
-              <button type="submit" formAction={minuta} name="operacao" value="excluir" className={estiloBotaoSecundario} disabled={pendente}>
+              <button type="submit" formAction={minutaCom("excluir")} className={estiloBotaoSecundario} disabled={pendente}>
                 Excluir minuta
               </button>
             )}
