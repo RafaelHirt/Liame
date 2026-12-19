@@ -141,14 +141,18 @@ describe("escrita só pelas funções de tramitação", () => {
 });
 
 describe("autuar", () => {
-  it("área autua na própria unidade; sem área escolhida vai para a diretoria, com conhecimento padrão", async () => {
+  it("área autua na própria unidade; sem área escolhida o processo fica nela (SEI), com conhecimento padrão", async () => {
     await como(c, U.juliana, async () => {
       const [sql, params] = autuar({ perfil: ID.perfil.juliana });
       const { rows } = await c.query(sql, params);
       const p = await c.query("select nup, prazo_tipo, prazo_dias, criado_por from processo where id = $1", [rows[0].id]);
       expect(p.rows[0].nup).toMatch(/^LIA-\d{4}\.000453$/);
       expect(p.rows[0]).toMatchObject({ prazo_tipo: "corridos", prazo_dias: 10, criado_por: U.juliana });
-      expect(await abertas(rows[0].id)).toEqual(["HMTJ/HEAL/DIR:providencias", "HMTJ/HEAL/GAS:conhecimento"]);
+      expect(await abertas(rows[0].id)).toEqual([
+        "HMTJ/HEAL/DIR:conhecimento",
+        "HMTJ/HEAL/GAS:conhecimento",
+        "HMTJ/HEAL/GEMOD:providencias",
+      ]);
       // Mesma transação, mesmo criado_em: a coluna ordem desempata na sequência dos fatos.
       const and = await c.query("select acao, ator, ator_rotulo, usuario_nome from andamento where processo_id = $1 order by criado_em, ordem", [rows[0].id]);
       expect(and.rows).toEqual([
@@ -204,16 +208,29 @@ describe("autuar", () => {
 
   it("NUP é sequencial por entidade", async () => {
     await como(c, U.marta, async () => {
-      const [sql, params] = autuar({ perfil: ID.perfil.marta });
+      const [sql, params] = autuar({ perfil: ID.perfil.marta_direx });
       await c.query(sql, params);
       await c.query(sql, params);
       expect((await nups()).slice(-2)).toEqual(["000453", "000454"]);
     });
-    await como(c, U.helena, async () => {
-      const [sql, params] = autuar({ perfil: ID.perfil.helena, unidade: ID.unidade.UPAN, orgao: ID.orgao.SMS_CONT });
+    await c.query("begin");
+    try {
+      // Helena (admin da FAUR) também atua na FAUR/UPAN/GEFIN: para autuar é preciso estar numa área.
+      const { rows } = await c.query(
+        "insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'area', $3, $4, 'Helena Duarte') returning id",
+        [U.helena, ID.entidade.FAUR, ID.unidade.UPAN, ID.area.UPAN_GEFIN],
+      );
+      await c.query("set local role authenticated");
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U.helena, role: "authenticated" })]);
+      const [sql, params] = autuar({ perfil: rows[0].id, unidade: ID.unidade.UPAN, orgao: ID.orgao.SMS_CONT });
       await c.query(sql, params);
       expect(await nups()).toEqual(["000003", "000004"]);
-    });
+      // Sem área, o admin não autua (só consulta pela Pesquisa).
+      const [sql2, params2] = autuar({ perfil: ID.perfil.helena, unidade: ID.unidade.UPAN, orgao: ID.orgao.SMS_CONT });
+      await recusa(sql2, params2, "sem_area");
+    } finally {
+      await c.query("rollback");
+    }
   });
 
   it.each([
@@ -221,12 +238,12 @@ describe("autuar", () => {
     ["monitora não autua", U.bianca, { perfil: ID.perfil.bianca }, "sem_permissao"],
     ["ente público não autua", U.cofin, { perfil: ID.perfil.cofin }, "sem_permissao"],
     ["não se usa perfil de outra pessoa", U.juliana, { perfil: ID.perfil.carlos }, "sem_permissao"],
-    ["órgão de outra entidade", U.marta, { perfil: ID.perfil.marta, orgao: ID.orgao.SMS_CONT }, "orgao_invalido"],
-    ["unidade de outra entidade", U.marta, { perfil: ID.perfil.marta, unidade: ID.unidade.UPAN }, "unidade_inativa"],
-    ["área de outra entidade", U.marta, { perfil: ID.perfil.marta, areas: [ID.area.UPAN_GEFIN] }, "destino_invalido"],
-    ["recebimento no futuro", U.marta, { perfil: ID.perfil.marta, recebido: "2999-01-01" }, "recebimento_futuro"],
-    ["prazo em dias fora do limite", U.marta, { perfil: ID.perfil.marta, dias: 0 }, "prazo_invalido"],
-    ["data fixa antes do recebimento", U.marta, { perfil: ID.perfil.marta, tipo: "data_fixa" as const, recebido: "2026-12-10", data: "2026-12-01" }, "prazo_invalido"],
+    ["órgão de outra entidade", U.marta, { perfil: ID.perfil.marta_direx, orgao: ID.orgao.SMS_CONT }, "orgao_invalido"],
+    ["unidade de outra entidade", U.marta, { perfil: ID.perfil.marta_direx, unidade: ID.unidade.UPAN }, "unidade_inativa"],
+    ["área de outra entidade", U.marta, { perfil: ID.perfil.marta_direx, areas: [ID.area.UPAN_GEFIN] }, "destino_invalido"],
+    ["recebimento no futuro", U.marta, { perfil: ID.perfil.marta_direx, recebido: "2999-01-01" }, "recebimento_futuro"],
+    ["prazo em dias fora do limite", U.marta, { perfil: ID.perfil.marta_direx, dias: 0 }, "prazo_invalido"],
+    ["data fixa antes do recebimento", U.marta, { perfil: ID.perfil.marta_direx, tipo: "data_fixa" as const, recebido: "2026-12-10", data: "2026-12-01" }, "prazo_invalido"],
   ])("recusa: %s", async (_, usuario, opcoes, hint) => {
     await como(c, usuario, async () => {
       const [sql, params] = autuar(opcoes);
@@ -240,7 +257,7 @@ describe("autuar", () => {
         "insert into area (id, entidade_id, unidade_id, sigla, nome, ativa) values ($1, $2, $3, 'INAT', 'Inativa', false)",
         [ID.area.NOVA, ID.entidade.HMTJ, ID.unidade.HEAL],
       );
-      const [sql, params] = autuar({ perfil: ID.perfil.marta, areas: [ID.area.NOVA] });
+      const [sql, params] = autuar({ perfil: ID.perfil.marta_direx, areas: [ID.area.NOVA] });
       await recusa(sql, params, "destino_invalido");
     });
   });
@@ -381,9 +398,11 @@ describe("concluir na área", () => {
   });
 
   it("com outra área ainda com providências, só fecha a própria", async () => {
-    await como(c, U.roberto, async () => {
-      await c.query("select public.concluir_na_area($1, $2)", [ID.perfil.roberto, P.MANUTENCAO]);
-      expect(await abertas(P.MANUTENCAO)).toEqual(["HMTJ/HEAL/DIR:providencias", "HMTJ/HEAL/GAS:conhecimento"]);
+    await como(c, U.juliana, async () => {
+      // ESCALA: DITEC e GEPES com providências. Juliana não está nele; usa-se o METAS com GEFIN aberto.
+      await c.query("select public.tramitar($1, $2, $3, null, true)", [ID.perfil.juliana, P.METAS, [ID.area.HEAL_GEFIN]]);
+      await c.query("select public.concluir_na_area($1, $2)", [ID.perfil.juliana, P.METAS]);
+      expect(await abertas(P.METAS)).toEqual(["HMTJ/HEAL/GAS:conhecimento", "HMTJ/HEAL/GEFIN:providencias"]);
     });
   });
 
@@ -453,11 +472,19 @@ describe("despacho e resposta", () => {
   });
 
   it("resposta fora do prazo registra o atraso", async () => {
-    await como(c, U.juliana, async () => {
-      await c.query("select public.responder($1, $2, $3)", [ID.perfil.juliana, P.METAS, "Encaminhamos o relatório solicitado."]);
+    await c.query("begin");
+    try {
+      await c.query("set local role authenticated");
+      // GEMOD conclui, o processo volta para a diretoria, que responde depois do prazo.
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U.juliana, role: "authenticated" })]);
+      await c.query("select public.concluir_na_area($1, $2)", [ID.perfil.juliana, P.METAS]);
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U.carlos, role: "authenticated" })]);
+      await c.query("select public.responder($1, $2, $3)", [ID.perfil.carlos, P.METAS, "Encaminhamos o relatório solicitado."]);
       const and = await c.query("select detalhe from andamento where processo_id = $1 and acao = 'respondido'", [P.METAS]);
       expect(and.rows[0].detalhe).toMatchObject({ no_prazo: false, atraso_dias: 2 });
-    });
+    } finally {
+      await c.query("rollback");
+    }
   });
 
   it("recusas da resposta: área sem providências, outra entidade, texto curto", async () => {
@@ -531,13 +558,19 @@ describe("reorganização da estrutura", () => {
   });
 
   it("unidade com providências abertas de processo de outra unidade não é desativada", async () => {
-    await como(c, U.marta, async () => {
-      // METAS é da HEAL; tramitado para a UPAS, que não tem perfis nem processos próprios abertos.
-      await c.query("select public.tramitar($1, $2, $3, null, true)", [ID.perfil.marta, P.METAS, [ID.area.UPAS_DIR]]);
+    await c.query("begin");
+    try {
+      await c.query("set local role authenticated");
+      // METAS é da HEAL; a GEMOD envia para a UPAS, que não tem perfis nem processos próprios abertos.
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U.juliana, role: "authenticated" })]);
+      await c.query("select public.tramitar($1, $2, $3, null, true)", [ID.perfil.juliana, P.METAS, [ID.area.UPAS_DIR]]);
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U.marta, role: "authenticated" })]);
       await recusa("update unidade set ativa = false where id = $1", [ID.unidade.UPAS], "unidade_com_processos");
       await c.query("select public.redistribuir_processos($1, $2, $3)", [ID.perfil.marta, ID.area.UPAS_DIR, ID.area.HEAL_DIR]);
       await c.query("update unidade set ativa = false where id = $1", [ID.unidade.UPAS]);
-    });
+    } finally {
+      await c.query("rollback");
+    }
   });
 });
 
