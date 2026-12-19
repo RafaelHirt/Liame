@@ -48,8 +48,8 @@ export function textoAndamento(acao: AcaoAndamento, detalhe: Detalhe = {}): stri
       return `Tramitado para ${destinos}${detalhe.manteve_aberto ? ", mantido aberto na área de origem" : ""}.`;
     }
     case "despacho": {
-      const resumo = texto(detalhe.resumo);
-      return resumo ? `Despacho registrado: ${resumo}` : "Despacho registrado.";
+      // Sem trecho do texto: o conteúdo só é lido abrindo o documento (acesso registrado).
+      return "Despacho registrado.";
     }
     case "ciencia":
       return "Ciência registrada.";

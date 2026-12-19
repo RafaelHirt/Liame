@@ -74,7 +74,9 @@ test.describe.serial("tramitação ponta a ponta", () => {
     await page.getByLabel("Texto do despacho").fill("Planilhas de faturamento anexadas.");
     await page.getByRole("button", { name: "Registrar despacho" }).click();
     await expect(page.getByRole("status")).toHaveText("Despacho registrado.");
-    await expect(andamento(page)).toContainText("Despacho registrado: Planilhas de faturamento anexadas.");
+    // O andamento não copia o texto: o conteúdo só aparece abrindo o documento (acesso registrado).
+    await expect(andamento(page)).toContainText("Despacho registrado.");
+    await expect(andamento(page)).not.toContainText("Planilhas de faturamento anexadas.");
   });
 
   test("área conclui a sua parte; as outras seguem com o processo", async ({ page }) => {

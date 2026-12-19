@@ -272,9 +272,10 @@ describe("tramitar", () => {
         ID.perfil.juliana, P.METAS, [ID.area.HEAL_GEFIN],
       ]);
       expect(await abertas(P.METAS)).toEqual(["HMTJ/HEAL/GAS:conhecimento", "HMTJ/HEAL/GEFIN:providencias"]);
-      const doc = await c.query("select titulo, autor_caminho, texto from documento where processo_id = $1 and tipo = 'despacho' order by criado_em desc limit 1", [P.METAS]);
+      const doc = await c.query("select id, titulo, autor_caminho from documento where processo_id = $1 and tipo = 'despacho' order by criado_em desc limit 1", [P.METAS]);
       expect(doc.rows[0]).toMatchObject({ titulo: "Despacho de encaminhamento", autor_caminho: "HMTJ/HEAL/GEMOD" });
-      expect(doc.rows[0].texto).toContain("Levantar dados do faturamento");
+      const texto = await c.query("select public.ler_documento($1, $2) as t", [P.METAS, doc.rows[0].id]);
+      expect(texto.rows[0].t).toContain("Levantar dados do faturamento");
       const and = await c.query("select detalhe from andamento where processo_id = $1 and acao = 'tramitado'", [P.METAS]);
       expect(and.rows[0].detalhe).toMatchObject({ destinos: ["HMTJ/HEAL/GEFIN"], manteve_aberto: false });
     });
@@ -376,6 +377,9 @@ describe("despacho e resposta", () => {
       ]);
       const doc = await c.query("select tipo, autor_caminho, autor_nome from documento where id = $1", [rows[0].id]);
       expect(doc.rows).toEqual([{ tipo: "despacho", autor_caminho: "HMTJ/HEAL/GEFIN", autor_nome: "Roberto Lima" }]);
+      // O andamento aponta para o documento, sem trecho do texto (que só sai com registro de acesso).
+      const and = await c.query("select detalhe from andamento where processo_id = $1 and acao = 'despacho' order by criado_em desc limit 1", [P.MANUTENCAO]);
+      expect(and.rows[0].detalhe).toEqual({ documento_id: rows[0].id });
       await recusa("select public.despachar($1, $2, ' ')", [ID.perfil.roberto, P.MANUTENCAO], "texto_vazio");
     });
   });
@@ -396,6 +400,25 @@ describe("despacho e resposta", () => {
       // Concluído: nada mais se faz nele.
       await recusa("select public.despachar($1, $2, 'Depois')", [ID.perfil.carlos, P.MANUTENCAO], "processo_concluido");
     });
+  });
+
+  it("numeração do ofício não trunca depois do 999", async () => {
+    await c.query("begin");
+    try {
+      await c.query(
+        "update privado.sequencia set ultimo = 999 where entidade_id = $1 and tipo = 'oficio_resposta'",
+        [ID.entidade.HMTJ],
+      );
+      await c.query("set local role authenticated");
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U.carlos, role: "authenticated" })]);
+      const { rows } = await c.query("select public.responder($1, $2, $3) as id", [
+        ID.perfil.carlos, P.MANUTENCAO, "Senhores, encaminhamos as notas fiscais solicitadas.",
+      ]);
+      const doc = await c.query("select titulo from documento where id = $1", [rows[0].id]);
+      expect(doc.rows[0].titulo).toMatch(/^Ofício nº 1000\/\d{4} · HMTJ\/HEAL$/);
+    } finally {
+      await c.query("rollback");
+    }
   });
 
   it("resposta fora do prazo registra o atraso", async () => {
@@ -458,12 +481,25 @@ describe("reorganização da estrutura", () => {
 });
 
 describe("registro de acesso a documentos (LGPD)", () => {
-  it("quem abre o documento fica registrado; a pessoa e o admin leem o registro", async () => {
+  it("o texto só sai por ler_documento, que registra o acesso na mesma operação", async () => {
     await como(c, U.juliana, async () => {
-      await c.query("select public.registrar_acesso_documento($1)", [ID.documento.OFICIO_METAS]);
+      const { rows } = await c.query("select public.ler_documento($1, $2) as t", [P.METAS, ID.documento.OFICIO_METAS]);
+      expect(rows[0].t.length).toBeGreaterThan(10);
       const r = await c.query("select documento_id, user_id from acesso_documento");
       expect(r.rows).toEqual([{ documento_id: ID.documento.OFICIO_METAS, user_id: U.juliana }]);
-      await recusa("select public.registrar_acesso_documento($1)", [ID.documento.OFICIO_MANUTENCAO], "sem_permissao");
+      // Processo que não vê, ou documento de outro processo: nada sai e nada se registra.
+      await recusa("select public.ler_documento($1, $2)", [P.MANUTENCAO, ID.documento.OFICIO_MANUTENCAO], "sem_permissao");
+      await recusa("select public.ler_documento($1, $2)", [P.METAS, ID.documento.OFICIO_MANUTENCAO], "sem_permissao");
+    });
+  });
+
+  it("leitura direta do texto pela API é negada; metadados continuam legíveis", async () => {
+    await como(c, U.juliana, async () => {
+      const meta = await c.query("select id, titulo, autor_caminho from documento where id = $1", [ID.documento.OFICIO_METAS]);
+      expect(meta.rows).toHaveLength(1);
+      await expect(tenta("select texto from documento where id = $1", [ID.documento.OFICIO_METAS])).rejects.toMatchObject({ code: "42501" });
+      await expect(tenta("select * from documento", [])).rejects.toMatchObject({ code: "42501" });
+      expect((await c.query("select count(*)::int as n from acesso_documento")).rows[0].n).toBe(0);
     });
   });
 

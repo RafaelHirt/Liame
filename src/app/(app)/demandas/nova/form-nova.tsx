@@ -21,6 +21,7 @@ export function FormNovaDemanda({ acao, perfilId, unidades, orgaos, areas, hoje 
   const [estado, enviar, pendente] = useActionState(acao, null);
   const [unidade, setUnidade] = useState(unidades.length === 1 ? unidades[0]!.id : "");
   const [prazoTipo, setPrazoTipo] = useState<"corridos" | "uteis" | "data_fixa">("corridos");
+  const [recebidoEm, setRecebidoEm] = useState(hoje);
   const daUnidade = areas.filter((a) => a.unidade_id === unidade && !a.e_diretoria);
   const diretoria = areas.find((a) => a.unidade_id === unidade && a.e_diretoria);
 
@@ -49,7 +50,15 @@ export function FormNovaDemanda({ acao, perfilId, unidades, orgaos, areas, hoje 
           </label>
           <label>
             <span className={rotuloCampo}>Recebido em</span>
-            <input type="date" name="recebido_em" required defaultValue={hoje} max={hoje} className={estiloCampo} />
+            <input
+              type="date"
+              name="recebido_em"
+              required
+              value={recebidoEm}
+              onChange={(e) => setRecebidoEm(e.target.value)}
+              max={hoje}
+              className={estiloCampo}
+            />
           </label>
           <label className="sm:col-span-2">
             <span className={rotuloCampo}>Assunto</span>
@@ -92,7 +101,7 @@ export function FormNovaDemanda({ acao, perfilId, unidades, orgaos, areas, hoje 
             ))}
           </div>
           {prazoTipo === "data_fixa" ? (
-            <input type="date" name="prazo_data" required min={hoje} aria-label="Data final do prazo" className={`${estiloCampo} mt-2`} />
+            <input type="date" name="prazo_data" required min={recebidoEm || undefined} aria-label="Data final do prazo" className={`${estiloCampo} mt-2`} />
           ) : (
             <input
               type="number"

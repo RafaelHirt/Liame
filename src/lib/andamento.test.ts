@@ -16,7 +16,7 @@ describe("andamento", () => {
     ["encaminhado", { providencias: ["HMTJ/HEAL/DIR"], conhecimento: [] }, "Encaminhado para HMTJ/HEAL/DIR (providências)."],
     ["tramitado", { destinos: ["HMTJ/HEAL/GEFIN", "HMTJ/HCRI/GEMOD"], manteve_aberto: true },
       "Tramitado para HMTJ/HEAL/GEFIN e HMTJ/HCRI/GEMOD, mantido aberto na área de origem."],
-    ["despacho", { resumo: "Notas anexadas." }, "Despacho registrado: Notas anexadas."],
+    ["despacho", { documento_id: "x" }, "Despacho registrado."],
     ["ciencia", {}, "Ciência registrada."],
     ["devolvido_diretoria", { diretoria: "HMTJ/HEAL/DIR" },
       "Sem providências em aberto: devolvido para HMTJ/HEAL/DIR para resposta ao órgão."],

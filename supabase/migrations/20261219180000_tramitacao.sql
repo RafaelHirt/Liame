@@ -336,8 +336,13 @@ revoke all on table privado.sequencia from public, anon, authenticated;
 
 grant select, insert, update on table public.feriado to authenticated;
 grant select on table
-  public.processo, public.processo_area, public.documento, public.andamento, public.acesso_documento
+  public.processo, public.processo_area, public.andamento, public.acesso_documento
 to authenticated;
+-- Documento: leitura direta só dos metadados. O texto sai apenas por public.ler_documento,
+-- que registra o acesso na mesma transação (LGPD): não há leitura de conteúdo sem registro.
+grant select (id, entidade_id, processo_id, tipo, titulo, autor_area_id, autor_orgao_id,
+              autor_caminho, autor_nome, storage_path, criado_em, criado_por)
+  on table public.documento to authenticated;
 
 revoke all on function public.dia_util(uuid, date) from public, anon;
 revoke all on function public.calcular_prazo(uuid, date, integer, public.prazo_tipo) from public, anon;
@@ -670,8 +675,9 @@ begin
   values (v_proc.entidade_id, v_proc.id, 'despacho', 'Despacho', v_perfil.area_id,
           privado.rotulo_perfil(v_perfil), v_perfil.nome_exibicao, btrim(p_texto), v_perfil.user_id)
   returning id into v_doc;
+  -- Sem trecho do texto no andamento: o conteúdo só é lido por ler_documento (com registro).
   perform privado.registrar_andamento(v_perfil, v_proc.id, 'despacho', jsonb_build_object(
-    'documento_id', v_doc, 'resumo', left(btrim(p_texto), 140)));
+    'documento_id', v_doc));
   return v_doc;
 end $$;
 
@@ -758,7 +764,7 @@ begin
 
   insert into public.documento (entidade_id, processo_id, tipo, titulo, autor_area_id, autor_caminho, autor_nome, texto, criado_por)
   values (v_proc.entidade_id, v_proc.id, 'oficio_resposta',
-          format('Ofício nº %s/%s · %s/%s', lpad(v_numero::text, 3, '0'), extract(year from v_hoje)::integer, v_entidade, v_unidade),
+          format('Ofício nº %s/%s · %s/%s', lpad(v_numero::text, greatest(3, char_length(v_numero::text)), '0'), extract(year from v_hoje)::integer, v_entidade, v_unidade),
           v_perfil.area_id, privado.rotulo_perfil(v_perfil), v_perfil.nome_exibicao, btrim(p_texto), v_perfil.user_id)
   returning id into v_doc;
 
@@ -772,8 +778,9 @@ begin
   return v_doc;
 end $$;
 
--- Registra que o usuário abriu um documento (LGPD). Só registra o que ele pode ver.
-create function public.registrar_acesso_documento(p_documento uuid) returns void
+-- Única forma de ler o texto de um documento: registra o acesso (LGPD) e devolve o conteúdo
+-- na mesma transação. Só para quem pode ver o processo; o documento precisa ser do processo.
+create function public.ler_documento(p_processo uuid, p_documento uuid) returns text
 language plpgsql security definer set search_path = '' as $$
 declare
   v_doc public.documento;
@@ -782,13 +789,14 @@ begin
   if (select auth.uid()) is null then
     raise exception 'Sessão expirada' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
   end if;
-  select * into v_doc from public.documento where id = p_documento;
+  select * into v_doc from public.documento where id = p_documento and processo_id = p_processo;
   select * into v_proc from public.processo where id = v_doc.processo_id;
   if v_doc.id is null or not privado.pode_ver_processo(v_proc.entidade_id, v_proc.unidade_id, v_proc.id) then
     raise exception 'Documento não encontrado' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
   end if;
   insert into public.acesso_documento (entidade_id, documento_id, user_id)
   values (v_doc.entidade_id, v_doc.id, (select auth.uid()));
+  return v_doc.texto;
 end $$;
 
 -- Reorganização da estrutura (ex.: troca de diretoria): o admin move tudo o que está aberto
@@ -842,13 +850,13 @@ revoke all on function public.tramitar(uuid, uuid, uuid[], text, boolean) from p
 revoke all on function public.despachar(uuid, uuid, text) from public, anon;
 revoke all on function public.concluir_na_area(uuid, uuid) from public, anon;
 revoke all on function public.responder(uuid, uuid, text) from public, anon;
-revoke all on function public.registrar_acesso_documento(uuid) from public, anon;
+revoke all on function public.ler_documento(uuid, uuid) from public, anon;
 grant execute on function public.autuar(uuid, uuid, uuid, text, text, text, text, text, date, public.prazo_tipo, integer, date, uuid[], text) to authenticated;
 grant execute on function public.tramitar(uuid, uuid, uuid[], text, boolean) to authenticated;
 grant execute on function public.despachar(uuid, uuid, text) to authenticated;
 grant execute on function public.concluir_na_area(uuid, uuid) to authenticated;
 grant execute on function public.responder(uuid, uuid, text) to authenticated;
-grant execute on function public.registrar_acesso_documento(uuid) to authenticated;
+grant execute on function public.ler_documento(uuid, uuid) to authenticated;
 
 -- ---------------------------------------------------------------- leitura de apoio
 

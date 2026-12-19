@@ -96,18 +96,14 @@ export async function carregarProcesso(id: string) {
   };
 }
 
-/** Texto de um documento do processo. Registra o acesso (LGPD) antes de devolver o conteúdo. */
+/**
+ * Texto de um documento do processo. O banco só entrega o conteúdo por `ler_documento`, que
+ * registra o acesso (LGPD) na mesma transação. Null se o documento não existe ou não é visível.
+ */
 export async function abrirDocumento(processoId: string, documentoId: string): Promise<string | null> {
   const supabase = await criarClienteServidor();
-  const { data, error } = await supabase
-    .from("documento")
-    .select("texto")
-    .eq("id", documentoId)
-    .eq("processo_id", processoId)
-    .maybeSingle();
+  const { data, error } = await supabase.rpc("ler_documento", { p_processo: processoId, p_documento: documentoId });
+  if (error?.hint === "sem_permissao") return null;
   if (error) throw new Error("Não foi possível abrir o documento.");
-  if (!data) return null;
-  const registro = await supabase.rpc("registrar_acesso_documento", { p_documento: documentoId });
-  if (registro.error) throw new Error("Não foi possível registrar o acesso ao documento.");
-  return data.texto as string;
+  return data as string;
 }

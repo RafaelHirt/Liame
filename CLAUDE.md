@@ -101,9 +101,13 @@ Senha de todos: `LiameDemo2026`.
 - Caminho `ENTIDADE/UNIDADE/AREA`: fonte oficial é a view `vw_area`.
 - Tramitação (Fase 2): leitura pelo RLS (`privado.pode_ver_processo`); **toda escrita** de
   processo, documento, andamento e áreas passa pelas funções `public.autuar`, `tramitar`,
-  `despachar`, `concluir_na_area`, `responder`, `redistribuir_processos` e
-  `registrar_acesso_documento`, que validam o perfil atuante e gravam o andamento na mesma
-  transação. `authenticated` não tem INSERT/UPDATE nessas tabelas.
+  `despachar`, `concluir_na_area`, `responder` e `redistribuir_processos`, que validam o
+  perfil atuante e gravam o andamento na mesma transação. `authenticated` não tem
+  INSERT/UPDATE nessas tabelas.
+- Texto de documento (LGPD): `authenticated` lê de `documento` só as colunas de metadados. O
+  conteúdo sai apenas por `public.ler_documento(processo, documento)`, que grava
+  `acesso_documento` na mesma transação. Nunca copiar trecho do texto para andamento, título,
+  log ou outra coluna legível.
 - Quem vê um processo: admin da entidade (todos); diretor (a sua unidade; sem unidade = toda a
   entidade); diretor/área (onde a sua área participa ou participou, inclusive a área que autuou);
   monitor (unidades que acompanha). Ente público: nada, por enquanto.
