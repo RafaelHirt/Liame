@@ -308,6 +308,24 @@ describe("integridade da estrutura", () => {
     });
   });
 
+  it("perfil inativo em área desativada: reativar falha, transferir para área disponível e reativar funciona", async () => {
+    await como(c, ID.usuario.marta, async () => {
+      await c.query("update perfil set ativo = false where id = $1", [ID.perfil.juliana]);
+      await c.query("update area set ativa = false where id = $1", [ID.area.HEAL_GEMOD]);
+      await expect(tenta("update perfil set ativo = true where id = $1", [ID.perfil.juliana])).rejects.toThrow(
+        /área inativa/,
+      );
+      await c.query(
+        "insert into area (id, entidade_id, unidade_id, sigla, nome) values ($1, $2, $3, 'GEMOD2', 'Nova gerência')",
+        [ID.area.NOVA, ID.entidade.HMTJ, ID.unidade.HEAL],
+      );
+      await c.query("update perfil set area_id = $1 where id = $2", [ID.area.NOVA, ID.perfil.juliana]);
+      await c.query("update perfil set ativo = true where id = $1", [ID.perfil.juliana]);
+      const r = await c.query("select ativo, area_id from perfil where id = $1", [ID.perfil.juliana]);
+      expect(r.rows[0]).toEqual({ ativo: true, area_id: ID.area.NOVA });
+    });
+  });
+
   it("unidade com perfis ativos não é desativada", async () => {
     await como(c, ID.usuario.marta, async () => {
       await expect(tenta("update unidade set ativa = false where id = $1", [ID.unidade.HEAL])).rejects.toThrow(

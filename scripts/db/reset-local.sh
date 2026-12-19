@@ -7,6 +7,11 @@
 # comece com "liame_test". Nunca imprime a URL (que pode conter senha).
 set -euo pipefail
 
+# Variáveis do libpq podem redirecionar a conexão para outro servidor mesmo com URL local
+# (ex.: PGHOSTADDR substitui o endereço de rede do host). Neutraliza todas as que mudam o destino.
+unset PGHOST PGHOSTADDR PGSERVICE PGSERVICEFILE PGSYSCONFDIR PGDATABASE PGOPTIONS \
+  PGTARGETSESSIONATTRS PGLOADBALANCEHOSTS
+
 BASE_URL="${DATABASE_URL:?defina DATABASE_URL apontando para um Postgres LOCAL}"
 DB_NAME="${LIAME_TEST_DB:-liame_test}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -29,6 +34,7 @@ case "$HOST" in
     ;;
 esac
 
+# Descarta a query string (host=, hostaddr=, service= e afins redirecionariam a conexão).
 URL_SEM_BANCO="${BASE_URL%%\?*}"
 URL_SEM_BANCO="${URL_SEM_BANCO%/*}"
 ADMIN_URL="${URL_SEM_BANCO}/postgres"

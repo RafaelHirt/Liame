@@ -6,7 +6,11 @@ import { alternarPerfil, transferirLotacao } from "./actions";
 
 type OpcaoArea = { id: string; caminho: string };
 
-/** Ações do admin sobre um perfil: transferir lotação e ativar/desativar. */
+/**
+ * Ações do admin sobre um perfil: transferir lotação e ativar/desativar.
+ * A transferência aparece também para perfis inativos: se a área antiga foi desativada,
+ * é preciso transferir antes de reativar (o banco recusa perfil ativo em área inativa).
+ */
 export function AcoesPerfil({ perfilId, nome, areaAtual, ativo, areas, permiteSemArea, mostraLotacao }: {
   perfilId: string;
   nome: string;
@@ -22,7 +26,7 @@ export function AcoesPerfil({ perfilId, nome, areaAtual, ativo, areas, permiteSe
   return (
     <div className="flex flex-col items-end gap-1.5">
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {mostraLotacao && ativo && (
+        {mostraLotacao && (
           <form action={transferir} className="flex items-center gap-2">
             <input type="hidden" name="perfil_id" value={perfilId} />
             <select
