@@ -5,62 +5,51 @@ import { SeletorAtuacao } from "@/components/atuacao";
 import { Cabecalho, Caminho, Carregando, estiloBotao, estiloCampo, Selo } from "@/components/ui";
 import { perfilEmUso, perfisAtuantes } from "@/lib/atuacao";
 import { carregarEstrutura } from "@/lib/estrutura";
-import { listarProcessos, type ProcessoResumo } from "@/lib/processos";
+import { FILTROS_CAIXA, type FiltroCaixa, POR_PAGINA } from "@/lib/caixa";
+import { contarAlertas, listarProcessos } from "@/lib/processos";
 import { formatarDia, hojeISO, situacao } from "@/lib/prazo";
 import { obterSessao, type Perfil } from "@/lib/sessao";
 
 export const metadata: Metadata = { title: "Demandas" };
 
-const FILTROS = [
-  ["abertos", "Em aberto"],
-  ["minha", "Abertos nesta área"],
-  ["risco", "Prazo em risco"],
-  ["respondidos", "Respondidos"],
-  ["todos", "Todos"],
-] as const;
-type Filtro = (typeof FILTROS)[number][0];
+const ROTULO_FILTRO: Record<FiltroCaixa, string> = {
+  abertos: "Em aberto",
+  minha: "Abertos nesta área",
+  risco: "Prazo em risco",
+  respondidos: "Respondidos",
+  todos: "Todos",
+};
 
-type Busca = { filtro?: string; q?: string; como?: string };
+type Busca = { filtro?: string; q?: string; como?: string; pagina?: number };
 type BuscaBruta = Record<string, string | string[] | undefined>;
 const primeiro = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
-function filtrar(lista: ProcessoResumo[], filtro: Filtro, q: string, areaId: string | null, hoje: string) {
-  const termo = q.trim().toLowerCase();
-  return lista
-    .filter((p) => {
-      const s = situacao(p.prazo, p.concluido_em, hoje).chave;
-      if (filtro === "abertos" && p.concluido_em) return false;
-      if (filtro === "minha" && !(areaId && p.areas_abertas.includes(areaId))) return false;
-      if (filtro === "risco" && !["vencido", "hoje", "risco"].includes(s)) return false;
-      if (filtro === "respondidos" && !p.concluido_em) return false;
-      if (termo && !`${p.nup} ${p.numero_documento ?? ""} ${p.assunto} ${p.orgao_sigla}`.toLowerCase().includes(termo)) return false;
-      return true;
-    })
-    .sort((a, b) => Number(!!a.concluido_em) - Number(!!b.concluido_em) || a.prazo.localeCompare(b.prazo));
-}
-
 async function Caixa({ busca }: { busca: Promise<BuscaBruta> }) {
   const bruta = await busca;
-  const params: Busca = { filtro: primeiro(bruta.filtro), q: primeiro(bruta.q), como: primeiro(bruta.como) };
+  const pagina = Math.max(1, Math.min(10_000, Number.parseInt(primeiro(bruta.pagina) ?? "1", 10) || 1));
+  const params: Busca = { filtro: primeiro(bruta.filtro), q: primeiro(bruta.q), como: primeiro(bruta.como), pagina };
   const s = await obterSessao();
-  const [processos, { areas }] = await Promise.all([listarProcessos(s.entidade.id), carregarEstrutura(s.entidade.id)]);
   const hoje = hojeISO();
-  const atuantes = perfisAtuantes(s);
   const perfil = perfilEmUso(s, params.como);
-  const caminhoDe = (p: Perfil) => areas.find((a) => a.id === p.area_id)?.caminho ?? s.entidade.sigla;
-  const filtro: Filtro = FILTROS.some(([f]) => f === params.filtro) ? (params.filtro as Filtro) : "abertos";
+  const filtro: FiltroCaixa = FILTROS_CAIXA.find((f) => f === params.filtro) ?? "abertos";
   const q = params.q ?? "";
-  const lista = filtrar(processos, filtro, q, perfil?.area_id ?? null, hoje);
+  const [{ itens: lista, total }, { vencidos, emRisco }, { areas }] = await Promise.all([
+    listarProcessos(s.entidade.id, { filtro, q, areaId: perfil?.area_id ?? null, hoje, pagina }),
+    contarAlertas(s.entidade.id, hoje),
+    carregarEstrutura(s.entidade.id),
+  ]);
+  const atuantes = perfisAtuantes(s);
+  const caminhoDe = (p: Perfil) => areas.find((a) => a.id === p.area_id)?.caminho ?? s.entidade.sigla;
+  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
 
-  const abertos = processos.filter((p) => !p.concluido_em);
-  const vencidos = abertos.filter((p) => ["vencido", "hoje"].includes(situacao(p.prazo, null, hoje).chave)).length;
-  const emRisco = abertos.filter((p) => situacao(p.prazo, null, hoje).chave === "risco").length;
+  // Mudar filtro, busca ou perfil volta para a página 1.
   const link = (mudar: Partial<Busca>) => {
     const u = new URLSearchParams();
     const final = { filtro, q, como: params.como, ...mudar };
     if (final.filtro && final.filtro !== "abertos") u.set("filtro", final.filtro);
     if (final.q) u.set("q", final.q);
     if (final.como) u.set("como", final.como);
+    if (final.pagina && final.pagina > 1) u.set("pagina", String(final.pagina));
     const qs = u.toString();
     return qs ? `/demandas?${qs}` : "/demandas";
   };
@@ -93,14 +82,14 @@ async function Caixa({ busca }: { busca: Promise<BuscaBruta> }) {
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <nav aria-label="Filtros" className="flex flex-wrap gap-2">
-          {FILTROS.filter(([f]) => f !== "minha" || perfil?.area_id).map(([f, rotulo]) => (
+          {FILTROS_CAIXA.filter((f) => f !== "minha" || perfil?.area_id).map((f) => (
             <Link
               key={f}
               href={link({ filtro: f })}
               aria-current={f === filtro ? "true" : undefined}
               className="rounded-full border border-linha bg-cartao px-3 py-1.5 text-sm aria-[current=true]:border-tinta aria-[current=true]:bg-tinta aria-[current=true]:text-white"
             >
-              {rotulo}
+              {ROTULO_FILTRO[f]}
             </Link>
           ))}
         </nav>
@@ -180,6 +169,25 @@ async function Caixa({ busca }: { busca: Promise<BuscaBruta> }) {
           <p className="px-5 py-10 text-center text-sm text-apagado">Nenhum processo neste filtro.</p>
         )}
       </div>
+      {total > POR_PAGINA && (
+        <nav aria-label="Páginas" className="mt-4 flex items-center justify-between text-sm text-tinta-2">
+          <span data-testid="paginacao">
+            {(pagina - 1) * POR_PAGINA + 1}–{Math.min(pagina * POR_PAGINA, total)} de {total} processos
+          </span>
+          <span className="flex gap-2">
+            {pagina > 1 && (
+              <Link href={link({ pagina: pagina - 1 })} className="rounded-md border border-linha bg-cartao px-3 py-1.5">
+                Anterior
+              </Link>
+            )}
+            {pagina < paginas && (
+              <Link href={link({ pagina: pagina + 1 })} className="rounded-md border border-linha bg-cartao px-3 py-1.5">
+                Próxima
+              </Link>
+            )}
+          </span>
+        </nav>
+      )}
     </>
   );
 }

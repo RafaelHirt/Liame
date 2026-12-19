@@ -1,6 +1,7 @@
 import "server-only";
 import type { AcaoAndamento } from "@/lib/andamento";
 import type { PrazoTipo } from "@/lib/prazo";
+import { type FiltroCaixa, POR_PAGINA, somarDias, termoBusca } from "@/lib/caixa";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
 export type ProcessoResumo = {
@@ -56,17 +57,46 @@ export const ROTULO_DOCUMENTO: Record<DocumentoItem["tipo"], string> = {
 const CAMPOS =
   "id, nup, tipo, assunto, objeto, numero_documento, orgao_id, orgao_sigla, unidade_id, unidade_sigla, recebido_em, prazo, prazo_tipo, prazo_dias, risco, concluido_em, providencias, conhecimento, areas_abertas, ultima_movimentacao";
 
-/** Processos que o usuário pode ver na entidade (o RLS decide), do prazo mais próximo ao mais distante. */
-export async function listarProcessos(entidadeId: string): Promise<ProcessoResumo[]> {
+/**
+ * Uma página da caixa. Filtros, busca e ordenação rodam no banco (o RLS decide o que é visível),
+ * então nenhum processo some por causa do limite de linhas da API.
+ */
+export async function listarProcessos(
+  entidadeId: string,
+  o: { filtro: FiltroCaixa; q: string; areaId: string | null; hoje: string; pagina: number },
+): Promise<{ itens: ProcessoResumo[]; total: number }> {
   const supabase = await criarClienteServidor();
-  const { data, error } = await supabase
-    .from("vw_processo")
-    .select(CAMPOS)
-    .eq("entidade_id", entidadeId)
+  let consulta = supabase.from("vw_processo").select(CAMPOS, { count: "exact" }).eq("entidade_id", entidadeId);
+  if (o.filtro === "abertos" || o.filtro === "minha" || o.filtro === "risco") consulta = consulta.is("concluido_em", null);
+  if (o.filtro === "respondidos") consulta = consulta.not("concluido_em", "is", null);
+  if (o.filtro === "minha") consulta = o.areaId ? consulta.contains("areas_abertas", [o.areaId]) : consulta.eq("id", "00000000-0000-0000-0000-000000000000");
+  if (o.filtro === "risco") consulta = consulta.lte("prazo", somarDias(o.hoje, 3));
+  const termo = termoBusca(o.q);
+  if (termo) {
+    const v = `"*${termo}*"`;
+    consulta = consulta.or(`nup.ilike.${v},numero_documento.ilike.${v},assunto.ilike.${v},orgao_sigla.ilike.${v}`);
+  }
+  const inicio = (Math.max(o.pagina, 1) - 1) * POR_PAGINA;
+  const { data, error, count } = await consulta
+    .order("concluido_em", { ascending: false, nullsFirst: true })
     .order("prazo")
-    .order("nup");
+    .order("nup")
+    .range(inicio, inicio + POR_PAGINA - 1);
   if (error) throw new Error("Não foi possível carregar os processos.");
-  return (data ?? []) as ProcessoResumo[];
+  return { itens: (data ?? []) as ProcessoResumo[], total: count ?? 0 };
+}
+
+/** Contagens do alerta de prazo, feitas no banco sobre todos os processos abertos visíveis. */
+export async function contarAlertas(entidadeId: string, hoje: string): Promise<{ vencidos: number; emRisco: number }> {
+  const supabase = await criarClienteServidor();
+  const abertos = () =>
+    supabase.from("vw_processo").select("id", { count: "exact", head: true }).eq("entidade_id", entidadeId).is("concluido_em", null);
+  const [v, r] = await Promise.all([
+    abertos().lte("prazo", hoje),
+    abertos().gt("prazo", hoje).lte("prazo", somarDias(hoje, 3)),
+  ]);
+  if (v.error || r.error) throw new Error("Não foi possível carregar os alertas de prazo.");
+  return { vencidos: v.count ?? 0, emRisco: r.count ?? 0 };
 }
 
 /** Processo com documentos, andamento e áreas. Null se não existe ou o usuário não pode ver. */

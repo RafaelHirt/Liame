@@ -478,6 +478,36 @@ describe("reorganização da estrutura", () => {
       await c.query("rollback");
     }
   });
+
+  it("contagem de providências abertas por área respeita o RLS", async () => {
+    const contagem = async () =>
+      Object.fromEntries((await c.query("select area_id, abertos from vw_area_processos")).rows.map((r) => [r.area_id, r.abertos]));
+    await como(c, U.marta, async () => {
+      const n = await contagem();
+      const direto = await c.query(
+        "select count(*)::int as n from processo_area where area_id = $1 and aberta and papel = 'providencias'",
+        [ID.area.HEAL_GEMOD],
+      );
+      expect(n[ID.area.HEAL_GEMOD]).toBe(direto.rows[0].n);
+      expect(n[ID.area.HEAL_GEMOD]).toBeGreaterThan(0);
+    });
+    await como(c, U.helena, async () => {
+      expect((await contagem())[ID.area.HEAL_GEMOD]).toBeUndefined();
+    });
+    await como(c, null, async () => {
+      await expect(tenta("select * from vw_area_processos")).rejects.toMatchObject({ code: "42501" });
+    });
+  });
+
+  it("unidade com providências abertas de processo de outra unidade não é desativada", async () => {
+    await como(c, U.marta, async () => {
+      // METAS é da HEAL; tramitado para a UPAS, que não tem perfis nem processos próprios abertos.
+      await c.query("select public.tramitar($1, $2, $3, null, true)", [ID.perfil.marta, P.METAS, [ID.area.UPAS_DIR]]);
+      await recusa("update unidade set ativa = false where id = $1", [ID.unidade.UPAS], "unidade_com_processos");
+      await c.query("select public.redistribuir_processos($1, $2, $3)", [ID.perfil.marta, ID.area.UPAS_DIR, ID.area.HEAL_DIR]);
+      await c.query("update unidade set ativa = false where id = $1", [ID.unidade.UPAS]);
+    });
+  });
 });
 
 describe("registro de acesso a documentos (LGPD)", () => {

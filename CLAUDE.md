@@ -104,6 +104,8 @@ Senha de todos: `LiameDemo2026`.
   `despachar`, `concluir_na_area`, `responder` e `redistribuir_processos`, que validam o
   perfil atuante e gravam o andamento na mesma transação. `authenticated` não tem
   INSERT/UPDATE nessas tabelas.
+- Listas e contagens: filtrar, ordenar, paginar e contar **no banco** (PostgREST `range`,
+  `count`, views). Nunca buscar tudo e filtrar no servidor: a API corta em `max_rows` (1000).
 - Texto de documento (LGPD): `authenticated` lê de `documento` só as colunas de metadados. O
   conteúdo sai apenas por `public.ler_documento(processo, documento)`, que grava
   `acesso_documento` na mesma transação. Nunca copiar trecho do texto para andamento, título,

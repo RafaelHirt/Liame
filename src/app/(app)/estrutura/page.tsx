@@ -89,10 +89,9 @@ async function Conteudo() {
   // Processos com providências abertas por área (o admin vê todos os da entidade).
   const supabase = await criarClienteServidor();
   const { data: abertas } = s.eAdmin
-    ? await supabase.from("processo_area").select("area_id").eq("entidade_id", s.entidade.id).eq("aberta", true).eq("papel", "providencias")
-    : { data: [] as { area_id: string }[] };
-  const processos = new Map<string, number>();
-  for (const l of abertas ?? []) processos.set(l.area_id, (processos.get(l.area_id) ?? 0) + 1);
+    ? await supabase.from("vw_area_processos").select("area_id, abertos").eq("entidade_id", s.entidade.id)
+    : { data: [] as { area_id: string; abertos: number }[] };
+  const processos = new Map<string, number>((abertas ?? []).map((l) => [l.area_id, l.abertos]));
   const ctx: Contexto = { processos, destinos: areas.filter((a) => a.disponivel).map((a) => ({ id: a.id, caminho: a.caminho })) };
 
   return (

@@ -208,8 +208,15 @@ begin
       raise exception 'Há perfis ativos lotados nesta unidade: transfira-os antes de desativá-la'
         using errcode = 'check_violation', hint = 'unidade_com_perfis';
     end if;
-    if exists (select 1 from public.processo p where p.unidade_id = new.id and p.concluido_em is null) then
-      raise exception 'Há processos em aberto nesta unidade: conclua-os antes de desativá-la'
+    -- Processos autuados na unidade e processos de outras unidades com providências abertas
+    -- nas áreas dela (tramitados para cá): nenhum pode ficar numa unidade indisponível.
+    if exists (select 1 from public.processo p where p.unidade_id = new.id and p.concluido_em is null)
+       or exists (
+         select 1 from public.processo_area pa
+         join public.area a on a.id = pa.area_id
+         where a.unidade_id = new.id and pa.aberta and pa.papel = 'providencias'
+       ) then
+      raise exception 'Há processos em aberto nesta unidade ou nas suas áreas: conclua-os ou redistribua-os antes de desativá-la'
         using errcode = 'check_violation', hint = 'unidade_com_processos';
     end if;
   end if;
@@ -902,6 +909,17 @@ comment on view public.vw_processo is 'Processo com órgão, unidade, áreas abe
 
 revoke all on table public.vw_processo from anon, authenticated;
 grant select on table public.vw_processo to authenticated;
+
+-- Providências abertas por área (contagem no banco, sem depender do limite de linhas da API).
+-- security_invoker: cada um conta só o que o RLS de processo_area lhe mostra.
+create view public.vw_area_processos with (security_invoker = true) as
+select pa.entidade_id, pa.area_id, count(*)::integer as abertos
+from public.processo_area pa
+where pa.aberta and pa.papel = 'providencias'
+group by pa.entidade_id, pa.area_id;
+
+revoke all on table public.vw_area_processos from anon, authenticated;
+grant select on table public.vw_area_processos to authenticated;
 
 -- ---------------------------------------------------------------- feriados nacionais
 

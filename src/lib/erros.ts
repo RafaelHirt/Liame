@@ -8,7 +8,8 @@ const POR_MOTIVO: Record<string, string> = {
   unidade_com_perfis: "Há pessoas lotadas nesta unidade. Transfira-as em Usuários e perfis antes de desativá-la.",
   perfil_incoerente: "A área escolhida não pertence à unidade do perfil.",
   area_com_processos: "Há processos abertos nesta área. Redistribua-os para outra área antes de desativá-la.",
-  unidade_com_processos: "Há processos em aberto nesta unidade. Conclua-os antes de desativá-la.",
+  unidade_com_processos:
+    "Há processos em aberto nesta unidade ou com providências nas suas áreas. Conclua-os ou redistribua-os antes de desativá-la.",
   sem_permissao: "Você não tem permissão para esta ação neste processo.",
   processo_concluido: "Este processo já foi concluído.",
   nao_aberto_na_area: "O processo não está aberto na sua área.",
