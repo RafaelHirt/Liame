@@ -16,7 +16,7 @@ async function Conteudo() {
       <Cabecalho
         contexto={`${s.entidade.sigla} · ${formatarData(new Date())}`}
         titulo={`Olá, ${s.nome.split(" ")[0]}`}
-        descricao="Aqui você vai acompanhar as demandas do Ente Público da sua entidade. Nesta primeira versão estão prontos o acesso por perfil e o cadastro da estrutura."
+        descricao="Acompanhe as demandas do Ente Público da sua entidade: autue o documento recebido, tramite entre as áreas e registre a resposta dentro do prazo."
       />
       <div className="grid gap-6 lg:grid-cols-3">
         <Cartao titulo="Seus perfis" className="lg:col-span-2">
@@ -62,9 +62,8 @@ async function Conteudo() {
         </Cartao>
       </div>
       <Cartao titulo="Próximas entregas" className="mt-6">
-        <ul className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <ul className="grid gap-3 text-sm sm:grid-cols-3">
           {[
-            ["Fase 2", "Tramitação: autuar, tramitar, concluir e responder, com prazos"],
             ["Fase 3", "IA lê o ofício e sugere área, prazo e resposta"],
             ["Fase 4", "Huddle do monitor e painel da diretoria"],
             ["Fase 5–6", "Aprendizado com respostas e entrada por e-mail"],

@@ -99,6 +99,29 @@ Senha de todos: `LiameDemo2026`.
   unidade ativas. Área/unidade com perfis ativos não é desativada: transfere-se antes (é assim
   que se troca uma diretoria). `vw_area.disponivel` = área e unidade ativas.
 - Caminho `ENTIDADE/UNIDADE/AREA`: fonte oficial é a view `vw_area`.
+- Tramitação (Fase 2): leitura pelo RLS (`privado.pode_ver_processo`); **toda escrita** de
+  processo, documento, andamento e áreas passa pelas funções `public.autuar`, `tramitar`,
+  `despachar`, `concluir_na_area`, `responder`, `redistribuir_processos` e
+  `registrar_acesso_documento`, que validam o perfil atuante e gravam o andamento na mesma
+  transação. `authenticated` não tem INSERT/UPDATE nessas tabelas.
+- Quem vê um processo: admin da entidade (todos); diretor (a sua unidade; sem unidade = toda a
+  entidade); diretor/área (onde a sua área participa ou participou, inclusive a área que autuou);
+  monitor (unidades que acompanha). Ente público: nada, por enquanto.
+- Quem tramita e responde: admin, diretor da unidade, ou área com providências abertas. Concluir
+  na área fecha a linha; sem providências abertas, volta para a diretoria da unidade, que conclui
+  respondendo. Área com conhecimento "registra ciência".
+- "Responder ao órgão" registra e numera o ofício de resposta e conclui; **não envia nada** para
+  fora do Liame (envio externo precisa de decisão do Rafael).
+- Prazo: calculado na autuação e gravado. Corridos = recebimento + N, empurrado para o próximo
+  dia útil; úteis = N dias úteis a partir do dia seguinte; `data_fixa` = data do ofício. Dia útil =
+  seg–sex fora de `feriado` ativo (nacional ou da entidade).
+- Área com providências abertas não é desativada; unidade com processos em aberto também não. Na
+  troca de diretoria: transferir os perfis, `redistribuir_processos`, desativar a antiga.
+- Documento e andamento são imutáveis (trigger + sem grant); texto do histórico é montado em
+  `src/lib/andamento.ts` a partir de `acao` + `detalhe` (retrato gravado na hora).
+- Abrir o texto de um documento registra `acesso_documento` antes de mostrar (`abrirDocumento`).
+- Toda recusa do banco usa `hint` com mensagem em `src/lib/erros.ts` (o teste
+  `erros.test.ts` falha se faltar).
 - Uma fase = uma branch `claude/fase-N-<tema>` = um Pull Request com: o que mudou, como testar,
   prints das telas, testes passando.
 

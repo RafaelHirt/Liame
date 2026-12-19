@@ -7,6 +7,21 @@ const POR_MOTIVO: Record<string, string> = {
   area_com_perfis: "Há pessoas lotadas nesta área. Transfira-as em Usuários e perfis antes de desativá-la.",
   unidade_com_perfis: "Há pessoas lotadas nesta unidade. Transfira-as em Usuários e perfis antes de desativá-la.",
   perfil_incoerente: "A área escolhida não pertence à unidade do perfil.",
+  area_com_processos: "Há processos abertos nesta área. Redistribua-os para outra área antes de desativá-la.",
+  unidade_com_processos: "Há processos em aberto nesta unidade. Conclua-os antes de desativá-la.",
+  sem_permissao: "Você não tem permissão para esta ação neste processo.",
+  processo_concluido: "Este processo já foi concluído.",
+  nao_aberto_na_area: "O processo não está aberto na sua área.",
+  sem_destino: "Escolha pelo menos uma área que ainda não tenha o processo aberto.",
+  destino_invalido: "Área de destino inválida ou inativa.",
+  diretoria_responde: "A diretoria conclui o processo respondendo ao órgão.",
+  unidade_sem_diretoria: "A unidade não tem diretoria ativa. Defina uma em Unidades e áreas.",
+  orgao_invalido: "Órgão inválido ou inativo.",
+  recebimento_futuro: "A data de recebimento não pode estar no futuro.",
+  prazo_invalido: "Confira o prazo: entre 1 e 365 dias, ou uma data final depois do recebimento.",
+  documento_vazio: "Cole o texto do documento recebido.",
+  texto_vazio: "Escreva o texto antes de registrar.",
+  historico_imutavel: "O histórico e os documentos não podem ser alterados, só complementados.",
 };
 
 /** Traduz erros do Postgres/PostgREST para mensagens em português, sem expor detalhes internos. */

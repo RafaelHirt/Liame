@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { Marca } from "@/components/marca";
-import { Navegacao } from "@/components/navegacao";
+import { ListaNavegacao, Navegacao } from "@/components/navegacao";
 import { iniciais, ROTULO_PAPEL } from "@/lib/formato";
 import { obterSessao } from "@/lib/sessao";
 import { sair } from "../login/actions";
@@ -37,7 +37,9 @@ export default function LayoutApp({ children }: LayoutProps<"/">) {
     <div className="min-h-dvh md:grid md:grid-cols-[248px_1fr]">
       <aside className="nao-imprimir bg-lateral px-4 py-6 text-white md:sticky md:top-0 md:h-dvh">
         <Marca className="mb-8 px-3 text-base" />
-        <Navegacao />
+        <Suspense fallback={<ListaNavegacao atual="" />}>
+          <Navegacao />
+        </Suspense>
       </aside>
       <div className="min-w-0">
         <header className="nao-imprimir border-b border-linha bg-cartao/70 px-6 py-3 backdrop-blur md:px-10">

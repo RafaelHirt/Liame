@@ -62,3 +62,31 @@ lógica do SEI; o visual tem padrão próprio do Liame.
    chave da API da Anthropic, salvos como segredos do ambiente/CI. Até lá, a Fase 1 roda com
    Supabase local (Docker) e testes, sem nada publicado.
 4. **Demo legada**: mantida até a Fase 4, movida para `legacy/demo/` (o `public/` agora é do Next.js).
+
+## Fase 2 · decisões de implementação (para revisão no PR)
+
+Dentro do modelo aprovado; nada foi enviado para fora do Liame.
+
+1. **Escrita só por funções do banco.** Autuar, tramitar, despachar, concluir, responder e
+   redistribuir são funções (RPC) que validam o perfil e gravam o andamento na mesma transação.
+   Ninguém insere ou altera processo, documento ou andamento direto pela API.
+2. **Quem vê:** admin (toda a entidade), diretor (a sua unidade; sem unidade, toda a entidade),
+   área (onde participa ou participou, inclusive a que autuou), monitor (unidades atribuídas).
+   Ente público ainda não vê processos.
+3. **Quem tramita e responde:** admin, diretor da unidade ou área com providências abertas.
+   Área com conhecimento registra ciência. A diretoria não "conclui": responde ao órgão.
+4. **Responder ao órgão registra a resposta** (ofício numerado `NNN/AAAA · ENT/UNID`) e conclui.
+   **Não envia** e-mail nem dados ao órgão: envio externo fica para decisão sua.
+5. **Prazo** calculado na autuação e gravado no processo: corridos (recebimento + N, empurrado
+   para o próximo dia útil), úteis (N dias úteis a partir do dia seguinte) ou data fixa. Feriados
+   nacionais 2026–2027 vêm na migração; a entidade cadastra os seus (estaduais, municipais, pontos
+   facultativos). Feriado novo não muda prazo já calculado.
+6. **Troca de diretoria / reorganização:** área com providências abertas não é desativada; o admin
+   redistribui os processos para outra área (com andamento em cada um) e depois desativa.
+   Unidade com processos em aberto também não é desativada.
+7. **Documento recebido** nesta fase é o texto colado; o PDF com leitura automática é da Fase 3.
+8. **Acréscimos ao modelo** (sem mudar o desenho): `processo.numero_documento/criado_por`;
+   `documento.autor_caminho/autor_nome/autor_orgao_id` e `andamento.ator_rotulo/usuario_nome`
+   (retrato do autor na data, para o histórico não mudar se a área for renomeada);
+   `feriado.ativo`; numeração em `privado.sequencia`; uma linha por processo e área em
+   `processo_area` (reabre a mesma linha).

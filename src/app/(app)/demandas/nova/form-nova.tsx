@@ -1,0 +1,155 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import type { EstadoForm } from "@/components/formulario";
+import { estiloBotao, estiloCampo } from "@/components/ui";
+import { TIPOS_DEMANDA } from "@/lib/demanda";
+
+type Opcao = { id: string; rotulo: string };
+type AreaOpcao = { id: string; caminho: string; unidade_id: string | null; e_diretoria: boolean };
+
+const rotuloCampo = "mb-1 block text-xs font-medium uppercase tracking-wide text-apagado";
+
+export function FormNovaDemanda({ acao, perfilId, unidades, orgaos, areas, hoje }: {
+  acao: (estado: EstadoForm, dados: FormData) => Promise<EstadoForm>;
+  perfilId: string;
+  unidades: Opcao[];
+  orgaos: Opcao[];
+  areas: AreaOpcao[];
+  hoje: string;
+}) {
+  const [estado, enviar, pendente] = useActionState(acao, null);
+  const [unidade, setUnidade] = useState(unidades.length === 1 ? unidades[0]!.id : "");
+  const [prazoTipo, setPrazoTipo] = useState<"corridos" | "uteis" | "data_fixa">("corridos");
+  const daUnidade = areas.filter((a) => a.unidade_id === unidade && !a.e_diretoria);
+  const diretoria = areas.find((a) => a.unidade_id === unidade && a.e_diretoria);
+
+  return (
+    <form action={enviar} className="grid gap-6 lg:grid-cols-[1fr_380px]">
+      <input type="hidden" name="perfil_id" value={perfilId} />
+      <section className="rounded-cartao border border-linha bg-cartao p-5">
+        <h2 className="mb-4 text-[13px] font-semibold uppercase tracking-wide text-tinta-2">Documento recebido</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label>
+            <span className={rotuloCampo}>Órgão de origem</span>
+            <select name="orgao_id" required defaultValue="" className={estiloCampo}>
+              <option value="" disabled>Escolha</option>
+              {orgaos.map((o) => <option key={o.id} value={o.id}>{o.rotulo}</option>)}
+            </select>
+          </label>
+          <label>
+            <span className={rotuloCampo}>Nº do documento</span>
+            <input name="numero_documento" maxLength={80} placeholder="Ofício nº 3.402/2026" className={estiloCampo} />
+          </label>
+          <label>
+            <span className={rotuloCampo}>Tipo</span>
+            <select name="tipo" required defaultValue={TIPOS_DEMANDA[0]} className={estiloCampo}>
+              {TIPOS_DEMANDA.map((t) => <option key={t}>{t}</option>)}
+            </select>
+          </label>
+          <label>
+            <span className={rotuloCampo}>Recebido em</span>
+            <input type="date" name="recebido_em" required defaultValue={hoje} max={hoje} className={estiloCampo} />
+          </label>
+          <label className="sm:col-span-2">
+            <span className={rotuloCampo}>Assunto</span>
+            <input name="assunto" required minLength={3} maxLength={200} className={estiloCampo} />
+          </label>
+          <label className="sm:col-span-2">
+            <span className={rotuloCampo}>Objeto (o que o órgão pede)</span>
+            <textarea name="objeto" rows={2} maxLength={2000} className={estiloCampo} />
+          </label>
+          <label className="sm:col-span-2">
+            <span className={rotuloCampo}>Texto do documento</span>
+            <textarea
+              name="texto"
+              required
+              rows={12}
+              placeholder="Cole aqui o texto do ofício. Na Fase 3, o PDF será lido automaticamente."
+              className={`${estiloCampo} font-mono text-[13px]`}
+            />
+          </label>
+        </div>
+      </section>
+
+      <section className="space-y-5 rounded-cartao border border-linha bg-cartao p-5">
+        <h2 className="text-[13px] font-semibold uppercase tracking-wide text-tinta-2">Encaminhamento</h2>
+        <label className="block">
+          <span className={rotuloCampo}>Unidade</span>
+          <select name="unidade_id" required value={unidade} onChange={(e) => setUnidade(e.target.value)} className={estiloCampo}>
+            <option value="" disabled>Escolha</option>
+            {unidades.map((u) => <option key={u.id} value={u.id}>{u.rotulo}</option>)}
+          </select>
+        </label>
+
+        <fieldset>
+          <legend className={rotuloCampo}>Prazo</legend>
+          <div className="flex flex-wrap gap-3 text-sm">
+            {([["corridos", "Dias corridos"], ["uteis", "Dias úteis"], ["data_fixa", "Data fixa"]] as const).map(([v, r]) => (
+              <label key={v} className="flex items-center gap-1.5">
+                <input type="radio" name="prazo_tipo" value={v} checked={prazoTipo === v} onChange={() => setPrazoTipo(v)} /> {r}
+              </label>
+            ))}
+          </div>
+          {prazoTipo === "data_fixa" ? (
+            <input type="date" name="prazo_data" required min={hoje} aria-label="Data final do prazo" className={`${estiloCampo} mt-2`} />
+          ) : (
+            <input
+              type="number"
+              name="prazo_dias"
+              required
+              min={1}
+              max={365}
+              defaultValue={10}
+              aria-label="Prazo em dias"
+              className={`${estiloCampo} mt-2 w-32`}
+            />
+          )}
+          <p className="mt-1 text-xs text-apagado">
+            {prazoTipo === "uteis"
+              ? "Conta a partir do dia seguinte ao recebimento, sem fins de semana e feriados."
+              : prazoTipo === "corridos"
+                ? "Se o último dia cair em fim de semana ou feriado, passa para o próximo dia útil."
+                : "Use quando o ofício traz a data final."}
+          </p>
+        </fieldset>
+
+        <fieldset>
+          <legend className={rotuloCampo}>Áreas para providências</legend>
+          {!unidade ? (
+            <p className="text-sm text-apagado">Escolha a unidade.</p>
+          ) : (
+            <div className="max-h-56 space-y-1.5 overflow-y-auto text-sm">
+              {daUnidade.map((a) => (
+                <label key={a.id} className="flex items-center gap-2">
+                  <input type="checkbox" name="areas" value={a.id} aria-label={`Providências: ${a.caminho}`} />
+                  <span className="font-mono text-xs">{a.caminho}</span>
+                </label>
+              ))}
+              <p className="pt-1 text-xs text-apagado">
+                Sem área marcada, vai para {diretoria ? diretoria.caminho : "a diretoria da unidade"}. As áreas que recebem ciência
+                entram para conhecimento.
+              </p>
+            </div>
+          )}
+        </fieldset>
+
+        <label className="block">
+          <span className={rotuloCampo}>Risco (opcional)</span>
+          <input name="risco" maxLength={500} placeholder="Ex.: desconto no repasse" className={estiloCampo} />
+        </label>
+
+        <div className="flex flex-col gap-2">
+          <button type="submit" className={estiloBotao} disabled={pendente}>
+            {pendente ? "Autuando…" : "Autuar e encaminhar"}
+          </button>
+          {estado?.mensagem && (
+            <p role={estado.ok ? "status" : "alert"} className={estado.ok ? "text-sm text-marca" : "text-sm text-perigo"}>
+              {estado.mensagem}
+            </p>
+          )}
+        </div>
+      </section>
+    </form>
+  );
+}
