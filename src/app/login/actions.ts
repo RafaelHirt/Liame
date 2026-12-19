@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { EstadoForm } from "@/components/formulario";
+import { destinoSeguro } from "@/lib/redirecionamento";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
 const schema = z.object({
@@ -10,11 +11,6 @@ const schema = z.object({
   senha: z.string().min(1),
   volta: z.string().optional(),
 });
-
-/** Só aceita retorno para caminhos internos (evita redirecionamento aberto). */
-function destinoSeguro(volta: string | undefined): string {
-  return volta && volta.startsWith("/") && !volta.startsWith("//") && !volta.startsWith("/\\") ? volta : "/";
-}
 
 export async function entrar(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
   const r = schema.safeParse({
