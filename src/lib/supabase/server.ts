@@ -1,5 +1,6 @@
 import "server-only";
 import { createServerClient } from "@supabase/ssr";
+import { io } from "next/cache";
 import { cookies } from "next/headers";
 import { envPublico } from "@/lib/env";
 
@@ -7,6 +8,8 @@ import { envPublico } from "@/lib/env";
 export async function criarClienteServidor() {
   const { NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY } = envPublico();
   const loja = await cookies();
+  // O cliente de Auth lê Date.now() ao carregar a sessão: avisa o Next que isso é por requisição.
+  await io();
   return createServerClient(NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
     cookies: {
       getAll: () => loja.getAll(),

@@ -24,7 +24,8 @@ test("senha errada mostra erro e não entra", async ({ page }) => {
   await page.getByLabel("E-mail").fill("marta@hmtj.liame.test");
   await page.getByLabel("Senha").fill("senha-errada-123");
   await page.getByRole("button", { name: "Entrar" }).click();
-  await expect(page.getByRole("alert")).toHaveText("E-mail ou senha incorretos.");
+  // Escopo no formulário: o Next também tem um role="alert" (anunciador de rota).
+  await expect(page.locator("form").getByRole("alert")).toHaveText("E-mail ou senha incorretos.");
   await expect(page).toHaveURL(/\/login/);
 });
 
