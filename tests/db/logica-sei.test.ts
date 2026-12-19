@@ -78,6 +78,11 @@ const retornos = async (processo: string) =>
   ).rows;
 
 const TRAMITAR = "select public.tramitar($1, $2, $3, null, $4, $5)";
+const SALVAR = "select public.salvar_rascunho($1, $2, $3, $4, $5, $6) as r";
+/** Salva a minuta como quem a abriu em (rascunho, versao); ambos nulos = minuta nova. */
+const salvar = async (perfil: string, processo: string, tipo: string, texto: string, rascunho: string | null = null, versao: number | null = null) =>
+  (await c.query(SALVAR, [perfil, processo, tipo, texto, rascunho, versao])).rows[0].r as { id: string; versao: number };
+const FINALIZAR = "select public.finalizar_despacho($1, $2, $3, $4, $5) as id";
 
 describe("recebimento (vermelho até alguém da área abrir)", () => {
   it("chega em vermelho; o primeiro que abre recebe e fica no histórico; abrir de novo não repete", async () => {
@@ -309,35 +314,37 @@ describe("rascunho (minuta da área)", () => {
     await cenario(async (quem) => {
       await quem(U.roberto);
       const antes = (await c.query("select count(*)::int as n from andamento where processo_id = $1", [P.MANUTENCAO])).rows[0].n;
-      const id1 = (await c.query("select public.salvar_rascunho($1, $2, 'despacho', 'Primeira versão') as id", [PF.roberto, P.MANUTENCAO])).rows[0].id;
-      const id2 = (await c.query("select public.salvar_rascunho($1, $2, 'despacho', 'Segunda versão', 1) as id", [PF.roberto, P.MANUTENCAO])).rows[0].id;
-      expect(id2).toBe(id1);
+      const v1 = await salvar(PF.roberto, P.MANUTENCAO, "despacho", "Primeira versão");
+      const v2 = await salvar(PF.roberto, P.MANUTENCAO, "despacho", "Segunda versão", v1.id, 1);
+      expect(v2).toEqual({ id: v1.id, versao: 2 });
+      const id1 = v1.id;
       expect((await c.query("select texto, autor_nome, versao from public.minutas($1, $2)", [PF.roberto, P.MANUTENCAO])).rows).toEqual([
         { texto: "Segunda versão", autor_nome: "Roberto Lima", versao: 2 },
       ]);
       // Sem leitura direta da tabela: as minutas saem só pela área em que se está.
       await expect(tenta("select * from rascunho")).rejects.toThrow(/permission denied/);
       expect((await c.query("select count(*)::int as n from andamento where processo_id = $1", [P.MANUTENCAO])).rows[0].n).toBe(antes);
-      await recusa("select public.salvar_rascunho($1, $2, 'oficio_resposta', 'Minuta')", [PF.roberto, P.MANUTENCAO], "so_diretoria_responde");
-      await recusa("select public.salvar_rascunho($1, $2, 'despacho', 'Minuta')", [PF.roberto, P.CUSTEIO], "processo_concluido");
+      await recusa(SALVAR, [PF.roberto, P.MANUTENCAO, "oficio_resposta", "Minuta", null, null], "so_diretoria_responde");
+      await recusa(SALVAR, [PF.roberto, P.CUSTEIO, "despacho", "Minuta", null, null], "processo_concluido");
       await quem(U.carlos); // diretoria vê o processo, mas não a minuta da GEFIN
       expect((await c.query("select count(*)::int as n from public.minutas($1, $2)", [PF.carlos, P.MANUTENCAO])).rows[0].n).toBe(0);
-      await recusa("select public.excluir_rascunho($1, $2)", [PF.carlos, id1], "sem_permissao");
-      await recusa("select public.finalizar_rascunho($1, $2)", [PF.carlos, id1], "sem_permissao");
+      await recusa("select public.excluir_rascunho($1, $2, 2)", [PF.carlos, id1], "sem_permissao");
+      // A diretoria não finaliza a minuta da GEFIN: para ela, essa minuta não existe.
+      await recusa(FINALIZAR, [PF.carlos, P.MANUTENCAO, "Texto qualquer", id1, 2], "minuta_alterada");
     });
   });
 
   it("finalizar vira documento imutável; excluir fica no histórico sem o texto", async () => {
     await cenario(async (quem) => {
       await quem(U.roberto);
-      const r = (await c.query("select public.salvar_rascunho($1, $2, 'despacho', 'Notas fiscais anexadas.') as id", [PF.roberto, P.MANUTENCAO])).rows[0].id;
-      const doc = (await c.query("select public.finalizar_rascunho($1, $2) as id", [PF.roberto, r])).rows[0].id;
+      const r = await salvar(PF.roberto, P.MANUTENCAO, "despacho", "Notas fiscais anexadas.");
+      const doc = (await c.query(FINALIZAR, [PF.roberto, P.MANUTENCAO, "Notas fiscais anexadas.", r.id, r.versao])).rows[0].id;
       expect((await c.query("select tipo, autor_caminho from documento where id = $1", [doc])).rows).toEqual([{ tipo: "despacho", autor_caminho: "HMTJ/HEAL/GEFIN" }]);
       expect((await c.query("select public.ler_documento($1, $2, $3) as t", [P.MANUTENCAO, doc, PF.roberto])).rows[0].t).toBe("Notas fiscais anexadas.");
       expect((await c.query("select count(*)::int as n from public.minutas($1, $2)", [PF.roberto, P.MANUTENCAO])).rows[0].n).toBe(0);
 
-      const r2 = (await c.query("select public.salvar_rascunho($1, $2, 'despacho', 'Rascunho descartado com dado sensível') as id", [PF.roberto, P.MANUTENCAO])).rows[0].id;
-      await c.query("select public.excluir_rascunho($1, $2)", [PF.roberto, r2]);
+      const r2 = await salvar(PF.roberto, P.MANUTENCAO, "despacho", "Rascunho descartado com dado sensível");
+      await c.query("select public.excluir_rascunho($1, $2, $3)", [PF.roberto, r2.id, r2.versao]);
       const [ultimo] = await ultimas(P.MANUTENCAO);
       expect(ultimo).toMatchObject({ acao: "rascunho_excluido", detalhe: { tipo: "despacho" } });
       expect(JSON.stringify(ultimo.detalhe)).not.toContain("sensível");
@@ -347,8 +354,9 @@ describe("rascunho (minuta da área)", () => {
   it("minuta de resposta da diretoria vira o ofício ao responder", async () => {
     await cenario(async (quem) => {
       await quem(U.carlos);
-      const r = (await c.query("select public.salvar_rascunho($1, $2, 'oficio_resposta', 'Senhores, segue o inventário solicitado.') as id", [PF.carlos, P.INVENTARIO])).rows[0].id;
-      await recusa("select public.finalizar_rascunho($1, $2)", [PF.carlos, r], "tipo_invalido");
+      const r = (await salvar(PF.carlos, P.INVENTARIO, "oficio_resposta", "Senhores, segue o inventário solicitado.")).id;
+      // A minuta de resposta não vira despacho: finalizar_despacho só olha a minuta de despacho.
+      await recusa(FINALIZAR, [PF.carlos, P.INVENTARIO, "Despacho qualquer", r, 1], "minuta_alterada");
       await c.query("select public.responder($1, $2, 'Senhores, segue o inventário solicitado.', $3, 1)", [PF.carlos, P.INVENTARIO, r]);
       expect((await c.query("select count(*)::int as n from public.minutas($1, $2)", [PF.carlos, P.INVENTARIO])).rows[0].n).toBe(0);
     });
@@ -487,21 +495,21 @@ describe("revisão: nenhum prazo fica sem quem o cumpra ou cobre", () => {
   it("minuta com versão: quem abriu uma versão antiga ou excluída é avisado (SUGESTÃO 5)", async () => {
     await cenario(async (quem) => {
       await quem(U.roberto);
-      const id = (await c.query("select public.salvar_rascunho($1, $2, 'despacho', 'Versão 1') as id", [PF.roberto, P.MANUTENCAO])).rows[0].id;
-      await c.query("select public.salvar_rascunho($1, $2, 'despacho', 'Versão 2', 1)", [PF.roberto, P.MANUTENCAO]);
+      const { id } = await salvar(PF.roberto, P.MANUTENCAO, "despacho", "Versão 1");
+      await salvar(PF.roberto, P.MANUTENCAO, "despacho", "Versão 2", id, 1);
       // Alguém com a tela aberta na versão 1 (ou sem saber que já existe) não sobrescreve.
-      await recusa("select public.salvar_rascunho($1, $2, 'despacho', 'Antiga', 1)", [PF.roberto, P.MANUTENCAO], "minuta_alterada");
-      await recusa("select public.salvar_rascunho($1, $2, 'despacho', 'Nova')", [PF.roberto, P.MANUTENCAO], "minuta_alterada");
+      await recusa(SALVAR, [PF.roberto, P.MANUTENCAO, "despacho", "Antiga", id, 1], "minuta_alterada");
+      await recusa(SALVAR, [PF.roberto, P.MANUTENCAO, "despacho", "Nova", null, null], "minuta_alterada");
       await recusa("select public.excluir_rascunho($1, $2, 1)", [PF.roberto, id], "minuta_alterada");
-      await recusa("select public.finalizar_rascunho($1, $2, 1)", [PF.roberto, id], "minuta_alterada");
+      await recusa(FINALIZAR, [PF.roberto, P.MANUTENCAO, "Antiga", id, 1], "minuta_alterada");
       await c.query("select public.excluir_rascunho($1, $2, 2)", [PF.roberto, id]);
-      await recusa("select public.salvar_rascunho($1, $2, 'despacho', 'Depois de excluída', 2)", [PF.roberto, P.MANUTENCAO], "minuta_alterada");
+      await recusa(SALVAR, [PF.roberto, P.MANUTENCAO, "despacho", "Depois de excluída", id, 2], "minuta_alterada");
       await recusa("select public.excluir_rascunho($1, $2, 2)", [PF.roberto, id], "minuta_alterada");
 
       // Resposta citando uma minuta que outra pessoa da diretoria já excluiu ou alterou.
       await quem(U.carlos);
-      const r = (await c.query("select public.salvar_rascunho($1, $2, 'oficio_resposta', 'Senhores, segue o inventário.') as id", [PF.carlos, P.INVENTARIO])).rows[0].id;
-      await c.query("select public.salvar_rascunho($1, $2, 'oficio_resposta', 'Senhores, segue o inventário revisto.', 1)", [PF.carlos, P.INVENTARIO]);
+      const r = (await salvar(PF.carlos, P.INVENTARIO, "oficio_resposta", "Senhores, segue o inventário.")).id;
+      await salvar(PF.carlos, P.INVENTARIO, "oficio_resposta", "Senhores, segue o inventário revisto.", r, 1);
       await recusa("select public.responder($1, $2, 'Senhores, segue o inventário.', $3, 1)", [PF.carlos, P.INVENTARIO, r], "minuta_alterada");
       await c.query("select public.excluir_rascunho($1, $2, 2)", [PF.carlos, r]);
       await recusa("select public.responder($1, $2, 'Senhores, segue o inventário.', $3, 2)", [PF.carlos, P.INVENTARIO, r], "minuta_alterada");
@@ -586,6 +594,127 @@ describe("ajustes do plano", () => {
       await recusa("select public.concluir_na_area($1, $2)", [PF.bianca, P.METAS], "sem_permissao");
       await recusa("select public.responder($1, $2, 'Resposta qualquer longa')", [PF.bianca, P.METAS], "sem_permissao");
       expect((await c.query("select public.receber($1, $2) as r", [PF.bianca, P.METAS])).rows[0].r).toBe(false);
+    });
+  });
+});
+
+describe("terceira revisão do PR #3", () => {
+  /** Põe o perfil numa outra área (como a administração faria), fora do papel authenticated. */
+  const moverPerfil = async (perfil: string, area: string) => {
+    await c.query("reset role");
+    await c.query("update perfil set area_id = $2 where id = $1", [perfil, area]);
+    await c.query("set local role authenticated");
+  };
+
+  it("despacho nunca é finalizado com o texto de outra pessoa (BLOQUEANTE)", async () => {
+    await cenario(async (quem) => {
+      await moverPerfil(PF.juliana, A.HEAL_GEFIN); // Juliana e Roberto na GEFIN
+      await quem(U.juliana);
+      const aberta = await salvar(PF.juliana, P.MANUTENCAO, "despacho", "Texto da Juliana, versão 1");
+      // Roberto altera a minuta enquanto a tela da Juliana continua na versão 1.
+      await quem(U.roberto);
+      await salvar(PF.roberto, P.MANUTENCAO, "despacho", "Texto do Roberto", aberta.id, 1);
+      await quem(U.juliana);
+      const docsAntes = (await c.query("select count(*)::int as n from documento where processo_id = $1", [P.MANUTENCAO])).rows[0].n;
+      await recusa(FINALIZAR, [PF.juliana, P.MANUTENCAO, "Texto da Juliana, versão final", aberta.id, 1], "minuta_alterada");
+      // Versão obrigatória para a minuta existente; e sem minuta aberta não se ignora a que existe.
+      await recusa(FINALIZAR, [PF.juliana, P.MANUTENCAO, "Texto da Juliana, versão final", aberta.id, null], "minuta_alterada");
+      await recusa(FINALIZAR, [PF.juliana, P.MANUTENCAO, "Texto da Juliana, versão final", null, null], "minuta_alterada");
+      await recusa("select public.excluir_rascunho($1, $2, null)", [PF.juliana, aberta.id], "minuta_alterada");
+      expect((await c.query("select count(*)::int as n from documento where processo_id = $1", [P.MANUTENCAO])).rows[0].n).toBe(docsAntes);
+      expect((await c.query("select texto, versao from public.minutas($1, $2)", [PF.juliana, P.MANUTENCAO])).rows).toEqual([
+        { texto: "Texto do Roberto", versao: 2 },
+      ]);
+      // Depois de reabrir a versão atual, o que se finaliza é o texto enviado, em nome de quem enviou.
+      const doc = (await c.query(FINALIZAR, [PF.juliana, P.MANUTENCAO, "Texto revisto pela Juliana", aberta.id, 2])).rows[0].id;
+      expect((await c.query("select autor_nome from documento where id = $1", [doc])).rows).toEqual([{ autor_nome: "Juliana Costa" }]);
+      expect((await c.query("select public.ler_documento($1, $2, $3) as t", [P.MANUTENCAO, doc, PF.juliana])).rows[0].t).toBe("Texto revisto pela Juliana");
+      expect((await c.query("select count(*)::int as n from public.minutas($1, $2)", [PF.juliana, P.MANUTENCAO])).rows[0].n).toBe(0);
+      // Sem minuta, o despacho direto continua possível.
+      await c.query(FINALIZAR, [PF.juliana, P.MANUTENCAO, "Despacho direto", null, null]);
+    });
+  });
+
+  it("resposta exige a versão da minuta que cita", async () => {
+    await cenario(async (quem) => {
+      await quem(U.carlos);
+      const r = await salvar(PF.carlos, P.INVENTARIO, "oficio_resposta", "Senhores, segue o inventário.");
+      await recusa("select public.responder($1, $2, 'Senhores, segue o inventário.', $3, null)", [PF.carlos, P.INVENTARIO, r.id], "minuta_alterada");
+      // Responder sem citar a minuta existente deixaria o texto dela esquecido: recusa também.
+      await recusa("select public.responder($1, $2, 'Senhores, segue o inventário.')", [PF.carlos, P.INVENTARIO], "minuta_alterada");
+      await c.query("select public.responder($1, $2, 'Senhores, segue o inventário.', $3, 1)", [PF.carlos, P.INVENTARIO, r.id]);
+    });
+  });
+
+  it("minuta excluída e recriada não é sobrescrita pela tela antiga (IMPORTANTE 4)", async () => {
+    await cenario(async (quem) => {
+      await quem(U.roberto);
+      const a = await salvar(PF.roberto, P.MANUTENCAO, "despacho", "Minuta A");
+      await c.query("select public.excluir_rascunho($1, $2, 1)", [PF.roberto, a.id]);
+      const b = await salvar(PF.roberto, P.MANUTENCAO, "despacho", "Minuta B");
+      expect(b.versao).toBe(1); // mesma versão da A: só a identidade as distingue
+      await recusa(SALVAR, [PF.roberto, P.MANUTENCAO, "despacho", "Edição da tela da A", a.id, 1], "minuta_alterada");
+      await recusa(FINALIZAR, [PF.roberto, P.MANUTENCAO, "Edição da tela da A", a.id, 1], "minuta_alterada");
+      await recusa("select public.excluir_rascunho($1, $2, 1)", [PF.roberto, a.id], "minuta_alterada");
+      expect((await c.query("select id, texto, versao from public.minutas($1, $2)", [PF.roberto, P.MANUTENCAO])).rows).toEqual([
+        { id: b.id, texto: "Minuta B", versao: 1 },
+      ]);
+    });
+  });
+
+  it("redistribuição não cria retorno circular (IMPORTANTE 2)", async () => {
+    await cenario(async (quem) => {
+      // DIR → GEMOD com retorno; GEMOD → GEFIN com retorno (a GEMOD segue com o processo).
+      await quem(U.carlos);
+      await c.query(TRAMITAR, [PF.carlos, P.INVENTARIO, [A.HEAL_GEMOD], true, dia(5)]);
+      await quem(U.juliana);
+      await c.query("select public.receber($1, $2)", [PF.juliana, P.INVENTARIO]);
+      await c.query(TRAMITAR, [PF.juliana, P.INVENTARIO, [A.HEAL_GEFIN], true, dia(3)]);
+      // Redistribuir a DIR para a GEFIN faria a GEFIN esperar a GEMOD, que espera a GEFIN.
+      await quem(U.marta);
+      await c.query("select public.redistribuir_processos($1, $2, $3)", [PF.marta, A.HEAL_DIR, A.HEAL_GEFIN]);
+      expect(await retornos(P.INVENTARIO)).toEqual([
+        { origem: "HMTJ/HEAL/GEMOD", destino: "HMTJ/HEAL/GEFIN", data: dia(3), situacao: "pendente" },
+        { origem: "HMTJ/HEAL/DIR", destino: "HMTJ/HEAL/GEMOD", data: dia(5), situacao: "cancelado" },
+      ]);
+      const [cancelado] = (await c.query("select detalhe from andamento where processo_id = $1 and acao = 'retorno_cancelado'", [P.INVENTARIO])).rows;
+      expect(cancelado.detalhe).toMatchObject({ motivo: "redistribuicao_ciclo", origem: "HMTJ/HEAL/DIR", destino: "HMTJ/HEAL/GEMOD" });
+      // Nenhum processo fica com retornos pendentes em ciclo.
+      const ciclos = await c.query(`
+        with recursive cadeia as (
+          select processo_id, area_origem_id as inicio, area_destino_id as atual, 1 as passos
+          from retorno_programado where situacao = 'pendente'
+          union all
+          select r.processo_id, c.inicio, r.area_destino_id, c.passos + 1
+          from cadeia c join retorno_programado r
+            on r.processo_id = c.processo_id and r.area_origem_id = c.atual and r.situacao = 'pendente'
+          where c.passos < 20
+        ) select count(*)::int as n from cadeia where atual = inicio`);
+      expect(ciclos.rows[0].n).toBe(0);
+    });
+  });
+
+  it("área que herda a cobrança do retorno vê o processo e o acompanha, sem ler o conteúdo (IMPORTANTE 3)", async () => {
+    await cenario(async (quem) => {
+      await quem(U.juliana);
+      await c.query(TRAMITAR, [PF.juliana, P.METAS, [A.HEAL_GEFIN], false, dia(5)]); // a GEMOD sai e espera
+      await quem(U.marta);
+      await c.query("select public.redistribuir_processos($1, $2, $3)", [PF.marta, A.HEAL_GEMOD, A.HEAL_GEPES]);
+      await moverPerfil(PF.juliana, A.HEAL_GEPES); // alguém na GEPES, que nunca recebeu o processo
+      await quem(U.juliana);
+      expect((await linha(P.METAS, A.HEAL_GEPES))).toBeUndefined();
+      const ret = (await c.query("select id, destino_caminho from vw_retorno where processo_id = $1 and area_origem_id = $2", [P.METAS, A.HEAL_GEPES])).rows;
+      expect(ret).toMatchObject([{ destino_caminho: "HMTJ/HEAL/GEFIN" }]);
+      expect((await c.query("select count(*)::int as n from processo where id = $1", [P.METAS])).rows[0].n).toBe(1);
+      await c.query("select public.prorrogar_retorno($1, $2, $3)", [PF.juliana, ret[0].id, dia(9)]);
+      await recusa("select public.ler_documento($1, $2, $3)", [P.METAS, ID.documento.OFICIO_METAS, PF.juliana], "conteudo_restrito");
+      await recusa(TRAMITAR, [PF.juliana, P.METAS, [A.HEAL_GAS], false, null], "nao_aberto_na_area");
+      // A GEFIN devolve: a GEPES recebe o processo e passa a ler o conteúdo.
+      await quem(U.roberto);
+      await c.query(TRAMITAR, [PF.roberto, P.METAS, [A.HEAL_GEPES], false, null]);
+      await quem(U.juliana);
+      expect((await linha(P.METAS, A.HEAL_GEPES))).toMatchObject({ aberta: true });
+      expect((await c.query("select public.ler_documento($1, $2, $3) as t", [P.METAS, ID.documento.OFICIO_METAS, PF.juliana])).rows[0].t).toBeTruthy();
     });
   });
 });

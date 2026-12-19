@@ -349,6 +349,31 @@ create policy rascunho_ler on public.rascunho for select to authenticated
 revoke all on table public.retorno_programado, public.rascunho, public.evento_area from anon, authenticated;
 grant select on table public.retorno_programado, public.evento_area to authenticated;
 
+-- Visibilidade (redefinida): como na Fase 2, e também a área que é origem (cobra) ou destino
+-- (deve) de um retorno programado pendente do processo. Ex.: a área que herdou, na
+-- redistribuição, a cobrança de um retorno sem nunca ter recebido o processo. Isso dá os
+-- metadados e o acompanhamento do retorno (prorrogar, cancelar); o conteúdo dos documentos
+-- continua só para as áreas por onde o processo passou (ler_documento).
+create or replace function privado.perfil_ve_processo(p_perfil uuid, p_entidade uuid, p_unidade uuid, p_processo uuid)
+returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.perfil pf
+    where pf.id = p_perfil and pf.ativo and pf.entidade_id = p_entidade
+      and (
+        pf.papel = 'admin_entidade'
+        or (pf.papel = 'diretor' and (pf.unidade_id is null or pf.unidade_id = p_unidade))
+        or (pf.papel in ('diretor', 'area') and pf.area_id is not null and (
+              exists (select 1 from public.processo_area pa where pa.processo_id = p_processo and pa.area_id = pf.area_id)
+              or exists (select 1 from public.retorno_programado r
+                         where r.processo_id = p_processo and r.situacao = 'pendente'
+                           and pf.area_id in (r.area_origem_id, r.area_destino_id))))
+        or (pf.papel = 'monitor_liame' and exists (
+              select 1 from public.monitor_unidade mu where mu.perfil_id = pf.id and mu.unidade_id = p_unidade))
+      )
+  )
+$$;
+
 -- ---------------------------------------------------------------- apoio às funções de escrita
 
 -- Agir num processo exige estar numa área (o perfil com área). Admin e diretor sem área só consultam.
@@ -898,6 +923,26 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function privado.pendencias_da_resposta(uuid, uuid) from public;
 
+-- Confere (e trava) a minuta da área que a pessoa abriu: mesma identidade (id) e mesma versão.
+-- Sem minuta aberta (p_rascunho nulo), não pode existir minuta na área: alguém criou uma
+-- depois. Qualquer divergência recusa com minuta_alterada; nunca grava sobre o texto de outra pessoa.
+create function privado.conferir_minuta(
+  p_processo uuid, p_area uuid, p_tipo public.documento_tipo, p_rascunho uuid, p_versao integer
+) returns public.rascunho
+language plpgsql security definer set search_path = '' as $$
+declare
+  v public.rascunho;
+begin
+  select * into v from public.rascunho
+  where processo_id = p_processo and area_id = p_area and tipo = p_tipo
+  for update;
+  if v.id is distinct from p_rascunho or v.versao is distinct from p_versao then
+    raise exception 'A minuta foi alterada ou excluída por outra pessoa da área' using errcode = 'check_violation', hint = 'minuta_alterada';
+  end if;
+  return v;
+end $$;
+revoke all on function privado.conferir_minuta(uuid, uuid, public.documento_tipo, uuid, integer) from public;
+
 -- Resposta institucional: só a diretoria da unidade do processo, com ele aberto para providências.
 -- Com providências abertas em outras áreas ou retornos pendentes, só com justificativa expressa
 -- (conclusão excepcional): a justificativa vira despacho nos autos e as pendências encerradas
@@ -934,14 +979,7 @@ begin
   if char_length(btrim(coalesce(p_texto, ''))) < 10 then
     raise exception 'Escreva o ofício de resposta' using errcode = 'check_violation', hint = 'texto_vazio';
   end if;
-  if p_rascunho is not null then
-    select * into v_rasc from public.rascunho
-    where id = p_rascunho and processo_id = v_proc.id and area_id = v_perfil.area_id and tipo = 'oficio_resposta'
-    for update;
-    if v_rasc.id is null or (p_versao is not null and v_rasc.versao <> p_versao) then
-      raise exception 'A minuta foi alterada ou excluída por outra pessoa' using errcode = 'check_violation', hint = 'minuta_alterada';
-    end if;
-  end if;
+  v_rasc := privado.conferir_minuta(v_proc.id, v_perfil.area_id, 'oficio_resposta', p_rascunho, p_versao);
 
   select providencias, retornos into v_prov, v_ret from privado.pendencias_da_resposta(v_proc.id, v_perfil.area_id);
   if jsonb_array_length(v_prov) + jsonb_array_length(v_ret) > 0 then
@@ -1006,17 +1044,20 @@ begin
     order by r.tipo;
 end $$;
 
--- Salvar a minuta (cria ou atualiza). p_versao: a versão que a pessoa abriu (nula = minuta nova);
--- se outra pessoa da área gravou ou excluiu depois, recusa com minuta_alterada.
+-- Salvar a minuta (cria ou atualiza). p_rascunho/p_versao: a minuta que a pessoa abriu (ambos
+-- nulos = minuta nova). Confere identidade e versão juntas: se outra pessoa da área gravou,
+-- excluiu ou excluiu e recriou a minuta depois, recusa com minuta_alterada.
 create function public.salvar_rascunho(
-  p_perfil uuid, p_processo uuid, p_tipo public.documento_tipo, p_texto text, p_versao integer default null
-) returns uuid
+  p_perfil uuid, p_processo uuid, p_tipo public.documento_tipo, p_texto text,
+  p_rascunho uuid default null, p_versao integer default null
+) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   v_perfil public.perfil;
   v_proc public.processo;
   v_atual public.rascunho;
   v_id uuid;
+  v_versao integer;
 begin
   v_perfil := privado.perfil_atuante(p_perfil);
   v_proc := privado.processo_para_agir(v_perfil, p_processo);
@@ -1032,28 +1073,24 @@ begin
   if char_length(btrim(coalesce(p_texto, ''))) < 3 then
     raise exception 'Escreva o texto antes de salvar' using errcode = 'check_violation', hint = 'texto_vazio';
   end if;
-  select * into v_atual from public.rascunho
-  where processo_id = v_proc.id and area_id = v_perfil.area_id and tipo = p_tipo
-  for update;
-  if (v_atual.id is null) <> (p_versao is null) or v_atual.versao is distinct from p_versao then
-    raise exception 'A minuta foi alterada ou excluída por outra pessoa da área' using errcode = 'check_violation', hint = 'minuta_alterada';
-  end if;
+  v_atual := privado.conferir_minuta(v_proc.id, v_perfil.area_id, p_tipo, p_rascunho, p_versao);
   if v_atual.id is null then
     insert into public.rascunho (entidade_id, processo_id, area_id, tipo, texto, autor_nome, criado_por, atualizado_por)
     values (v_proc.entidade_id, v_proc.id, v_perfil.area_id, p_tipo, btrim(p_texto), v_perfil.nome_exibicao, v_perfil.user_id, v_perfil.user_id)
-    returning id into v_id;
+    returning id, versao into v_id, v_versao;
   else
     update public.rascunho
     set texto = btrim(p_texto), autor_nome = v_perfil.nome_exibicao, atualizado_por = v_perfil.user_id,
         atualizado_em = now(), versao = versao + 1
     where id = v_atual.id
-    returning id into v_id;
+    returning id, versao into v_id, v_versao;
   end if;
-  return v_id;
+  return jsonb_build_object('id', v_id, 'versao', v_versao);
 end $$;
 
--- Excluir a minuta: só a área autora; a exclusão fica no histórico (sem o texto).
-create function public.excluir_rascunho(p_perfil uuid, p_rascunho uuid, p_versao integer default null) returns void
+-- Excluir a minuta: só a área autora, com identidade e versão (obrigatória) conferidas;
+-- a exclusão fica no histórico (sem o texto).
+create function public.excluir_rascunho(p_perfil uuid, p_rascunho uuid, p_versao integer) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
   v_perfil public.perfil;
@@ -1065,7 +1102,7 @@ begin
   if v_rasc.id is not null and v_rasc.area_id is distinct from v_perfil.area_id then
     raise exception 'Rascunho não encontrado' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
   end if;
-  if v_rasc.id is null or (p_versao is not null and v_rasc.versao <> p_versao) then
+  if v_rasc.id is null or v_rasc.versao is distinct from p_versao then
     raise exception 'A minuta foi alterada ou excluída por outra pessoa da área' using errcode = 'check_violation', hint = 'minuta_alterada';
   end if;
   v_proc := privado.processo_para_agir(v_perfil, v_rasc.processo_id);
@@ -1073,28 +1110,27 @@ begin
   perform privado.registrar_andamento(v_perfil, v_proc.id, 'rascunho_excluido', jsonb_build_object('tipo', v_rasc.tipo));
 end $$;
 
--- Finalizar a minuta de despacho: vira documento imutável (mesmas regras do despacho).
--- A minuta de resposta é finalizada por responder.
-create function public.finalizar_rascunho(p_perfil uuid, p_rascunho uuid, p_versao integer default null) returns uuid
+-- Finalizar o despacho numa única transação: confere a minuta que a pessoa abriu (identidade
+-- e versão; ambos nulos = sem minuta, e então não pode existir uma), registra o despacho com o
+-- texto que a pessoa enviou, em nome dela, e apaga a minuta. Nunca finaliza o texto gravado
+-- por outra pessoa. A minuta de resposta é finalizada por responder.
+create function public.finalizar_despacho(
+  p_perfil uuid, p_processo uuid, p_texto text, p_rascunho uuid default null, p_versao integer default null
+) returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare
   v_perfil public.perfil;
+  v_proc public.processo;
   v_rasc public.rascunho;
   v_doc uuid;
 begin
   v_perfil := privado.perfil_atuante(p_perfil);
-  select * into v_rasc from public.rascunho where id = p_rascunho for update;
-  if v_rasc.id is not null and v_rasc.area_id is distinct from v_perfil.area_id then
-    raise exception 'Rascunho não encontrado' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
+  v_proc := privado.processo_para_agir(v_perfil, p_processo);
+  v_rasc := privado.conferir_minuta(v_proc.id, v_perfil.area_id, 'despacho', p_rascunho, p_versao);
+  v_doc := public.despachar(p_perfil, v_proc.id, p_texto);
+  if v_rasc.id is not null then
+    delete from public.rascunho where id = v_rasc.id;
   end if;
-  if v_rasc.id is null or (p_versao is not null and v_rasc.versao <> p_versao) then
-    raise exception 'A minuta foi alterada ou excluída por outra pessoa da área' using errcode = 'check_violation', hint = 'minuta_alterada';
-  end if;
-  if v_rasc.tipo <> 'despacho' then
-    raise exception 'A minuta de resposta é finalizada ao responder ao órgão' using errcode = 'check_violation', hint = 'tipo_invalido';
-  end if;
-  v_doc := public.despachar(p_perfil, v_rasc.processo_id, v_rasc.texto);
-  delete from public.rascunho where id = v_rasc.id;
   return v_doc;
 end $$;
 
@@ -1133,8 +1169,8 @@ end $$;
 
 -- ---------------------------------------------------------------- reorganização
 
--- Como na Fase 2, levando junto os retornos programados da área de origem. Cada retorno
--- transferido ou cancelado fica no andamento do processo (prazo, áreas, motivo e quem fez).
+-- Como na Fase 2, levando junto os retornos programados da área de origem, sem criar retorno
+-- circular (ver abaixo). Cada retorno transferido ou cancelado fica no andamento do processo (prazo, áreas, motivo e quem fez).
 -- Devolve o que foi afetado, para a administração conferir.
 drop function public.redistribuir_processos(uuid, uuid, uuid);
 create function public.redistribuir_processos(p_perfil uuid, p_origem uuid, p_destino uuid) returns jsonb
@@ -1149,6 +1185,9 @@ declare
   v_cancelados integer := 0;
   v_origem text;
   v_destino text;
+  v_nova_origem uuid;
+  v_novo_destino uuid;
+  v_motivo text;
 begin
   v_perfil := privado.perfil_atuante(p_perfil);
   if v_perfil.papel <> 'admin_entidade' then
@@ -1179,40 +1218,60 @@ begin
     v_total := v_total + 1;
   end loop;
 
-  -- Retornos que deixariam de fazer sentido: o destino já deve outro retorno no processo, ou
-  -- ficaria esperando por si mesmo. São cancelados, cada um com registro.
+  -- Retornos da área de origem, um a um, já com a área nova no lugar dela. Cancelados, cada um
+  -- com registro: o que deixaria a área esperando por si mesma, o que daria ao destino um
+  -- segundo retorno no mesmo processo e o que fecharia um ciclo (a área que deve devolver passaria
+  -- a esperar, pela cadeia de retornos, a própria área que cobra). Os demais passam para a área nova.
   for v_ret in
-    update public.retorno_programado r set situacao = 'cancelado', encerrado_em = now()
-    where r.situacao = 'pendente' and r.entidade_id = v_perfil.entidade_id and (
-      (r.area_destino_id = p_origem and (r.area_origem_id = p_destino or exists (
-        select 1 from public.retorno_programado o
-        where o.processo_id = r.processo_id and o.area_destino_id = p_destino and o.situacao = 'pendente')))
-      or (r.area_origem_id = p_origem and r.area_destino_id = p_destino))
-    returning r.*
+    select r.* from public.retorno_programado r
+    where r.situacao = 'pendente' and r.entidade_id = v_perfil.entidade_id
+      and p_origem in (r.area_origem_id, r.area_destino_id)
+    order by r.processo_id, r.criado_em, r.id
+    for update
   loop
-    perform privado.registrar_andamento(v_perfil, v_ret.processo_id, 'retorno_cancelado', jsonb_build_object(
-      'destino', privado.caminho_area(v_ret.area_destino_id), 'origem', privado.caminho_area(v_ret.area_origem_id),
-      'data', v_ret.data, 'motivo', 'redistribuicao', 'de', v_origem, 'para', v_destino));
-    v_cancelados := v_cancelados + 1;
-  end loop;
-  -- Os demais passam para a área de destino (quem devia devolver, ou quem esperava).
-  for v_ret in
-    update public.retorno_programado set area_destino_id = p_destino
-    where situacao = 'pendente' and entidade_id = v_perfil.entidade_id and area_destino_id = p_origem
-    returning *
-  loop
-    perform privado.registrar_andamento(v_perfil, v_ret.processo_id, 'retorno_redistribuido', jsonb_build_object(
-      'papel', 'destino', 'de', v_origem, 'para', v_destino, 'outra', privado.caminho_area(v_ret.area_origem_id), 'data', v_ret.data));
-    v_transferidos := v_transferidos + 1;
-  end loop;
-  for v_ret in
-    update public.retorno_programado set area_origem_id = p_destino
-    where situacao = 'pendente' and entidade_id = v_perfil.entidade_id and area_origem_id = p_origem
-    returning *
-  loop
-    perform privado.registrar_andamento(v_perfil, v_ret.processo_id, 'retorno_redistribuido', jsonb_build_object(
-      'papel', 'origem', 'de', v_origem, 'para', v_destino, 'outra', privado.caminho_area(v_ret.area_destino_id), 'data', v_ret.data));
-    v_transferidos := v_transferidos + 1;
+    v_nova_origem := case when v_ret.area_origem_id = p_origem then p_destino else v_ret.area_origem_id end;
+    v_novo_destino := case when v_ret.area_destino_id = p_origem then p_destino else v_ret.area_destino_id end;
+    v_motivo := null;
+    if v_nova_origem = v_novo_destino then
+      v_motivo := 'redistribuicao';
+    elsif v_novo_destino <> v_ret.area_destino_id and exists (
+      select 1 from public.retorno_programado o
+      where o.processo_id = v_ret.processo_id and o.situacao = 'pendente' and o.id <> v_ret.id
+        and (case when o.area_destino_id = p_origem then p_destino else o.area_destino_id end) = v_novo_destino
+    ) then
+      v_motivo := 'redistribuicao';
+    elsif exists (
+      with recursive arestas as (
+        select case when o.area_origem_id = p_origem then p_destino else o.area_origem_id end as origem,
+               case when o.area_destino_id = p_origem then p_destino else o.area_destino_id end as destino
+        from public.retorno_programado o
+        where o.processo_id = v_ret.processo_id and o.situacao = 'pendente' and o.id <> v_ret.id
+      ), espera (area) as (
+        select v_novo_destino
+        union
+        select a.destino from arestas a join espera e on a.origem = e.area
+      )
+      select 1 from espera where area = v_nova_origem
+    ) then
+      v_motivo := 'redistribuicao_ciclo';
+    end if;
+
+    if v_motivo is not null then
+      update public.retorno_programado set situacao = 'cancelado', encerrado_em = now() where id = v_ret.id;
+      perform privado.registrar_andamento(v_perfil, v_ret.processo_id, 'retorno_cancelado', jsonb_build_object(
+        'destino', privado.caminho_area(v_ret.area_destino_id), 'origem', privado.caminho_area(v_ret.area_origem_id),
+        'data', v_ret.data, 'motivo', v_motivo, 'de', v_origem, 'para', v_destino));
+      v_cancelados := v_cancelados + 1;
+    else
+      update public.retorno_programado set area_origem_id = v_nova_origem, area_destino_id = v_novo_destino
+      where id = v_ret.id;
+      perform privado.registrar_andamento(v_perfil, v_ret.processo_id, 'retorno_redistribuido', jsonb_build_object(
+        'papel', case when v_ret.area_destino_id = p_origem then 'destino' else 'origem' end,
+        'de', v_origem, 'para', v_destino,
+        'outra', privado.caminho_area(case when v_ret.area_destino_id = p_origem then v_ret.area_origem_id else v_ret.area_destino_id end),
+        'data', v_ret.data));
+      v_transferidos := v_transferidos + 1;
+    end if;
   end loop;
   return jsonb_build_object('processos', v_total, 'retornos_transferidos', v_transferidos, 'retornos_cancelados', v_cancelados);
 end $$;
@@ -1228,9 +1287,9 @@ revoke all on function public.cancelar_retorno(uuid, uuid) from public, anon;
 revoke all on function public.reabrir(uuid, uuid) from public, anon;
 revoke all on function public.responder(uuid, uuid, text, uuid, integer, text) from public, anon;
 revoke all on function public.minutas(uuid, uuid) from public, anon;
-revoke all on function public.salvar_rascunho(uuid, uuid, public.documento_tipo, text, integer) from public, anon;
+revoke all on function public.salvar_rascunho(uuid, uuid, public.documento_tipo, text, uuid, integer) from public, anon;
 revoke all on function public.excluir_rascunho(uuid, uuid, integer) from public, anon;
-revoke all on function public.finalizar_rascunho(uuid, uuid, integer) from public, anon;
+revoke all on function public.finalizar_despacho(uuid, uuid, text, uuid, integer) from public, anon;
 revoke all on function public.ler_documento(uuid, uuid, uuid) from public, anon;
 revoke all on function public.redistribuir_processos(uuid, uuid, uuid) from public, anon;
 grant execute on function public.receber(uuid, uuid) to authenticated;
@@ -1242,9 +1301,9 @@ grant execute on function public.cancelar_retorno(uuid, uuid) to authenticated;
 grant execute on function public.reabrir(uuid, uuid) to authenticated;
 grant execute on function public.responder(uuid, uuid, text, uuid, integer, text) to authenticated;
 grant execute on function public.minutas(uuid, uuid) to authenticated;
-grant execute on function public.salvar_rascunho(uuid, uuid, public.documento_tipo, text, integer) to authenticated;
+grant execute on function public.salvar_rascunho(uuid, uuid, public.documento_tipo, text, uuid, integer) to authenticated;
 grant execute on function public.excluir_rascunho(uuid, uuid, integer) to authenticated;
-grant execute on function public.finalizar_rascunho(uuid, uuid, integer) to authenticated;
+grant execute on function public.finalizar_despacho(uuid, uuid, text, uuid, integer) to authenticated;
 grant execute on function public.ler_documento(uuid, uuid, uuid) to authenticated;
 grant execute on function public.redistribuir_processos(uuid, uuid, uuid) to authenticated;
 

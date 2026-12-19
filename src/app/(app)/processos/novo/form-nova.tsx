@@ -60,13 +60,18 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
               className={estiloCampo}
             />
           </label>
+          <p id="orientacao-dados-pessoais" role="note" data-testid="orientacao-dados-pessoais" className="rounded-lg bg-info-suave px-3 py-2 text-sm text-info sm:col-span-2">
+            Assunto e objeto aparecem nas listas, na pesquisa e para as áreas que só têm acesso aos metadados.
+            Não escreva neles nome, CPF, prontuário, diagnóstico ou outro dado pessoal ou de saúde: descreva o
+            pedido de forma genérica (ex.: “Solicitação de prontuário de paciente”). Dados pessoais ficam só no texto do documento.
+          </p>
           <label className="sm:col-span-2">
             <span className={rotuloCampo}>Assunto</span>
-            <input name="assunto" required minLength={3} maxLength={200} className={estiloCampo} />
+            <input name="assunto" required minLength={3} maxLength={200} aria-describedby="orientacao-dados-pessoais" className={estiloCampo} />
           </label>
           <label className="sm:col-span-2">
             <span className={rotuloCampo}>Objeto (o que o órgão pede)</span>
-            <textarea name="objeto" rows={2} maxLength={2000} className={estiloCampo} />
+            <textarea name="objeto" rows={2} maxLength={2000} aria-describedby="orientacao-dados-pessoais" className={estiloCampo} />
           </label>
           <label className="sm:col-span-2">
             <span className={rotuloCampo}>Texto do documento</span>

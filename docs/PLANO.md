@@ -107,6 +107,12 @@ Dentro do modelo aprovado; nada foi enviado para fora do Liame.
 7. Migração sem inventar autores ou datas de recebimento.
 8. AGENTS.md e CLAUDE.md atualizados; testes de regressão no banco e na interface.
 
+Terceira revisão do PR #3 (corrigido no mesmo PR): despacho finalizado numa transação só,
+com identidade e versão da minuta conferidas (versão obrigatória); redistribuição sem retorno
+circular; a área que herda a cobrança de um retorno vê o processo (sem o conteúdo); orientação
+visível sobre dados pessoais em assunto e objeto. Decisões de produto registradas: metadados
+com vários perfis aceitos provisoriamente (rever na Fase 2.2); monitor continua sem o texto.
+
 Sugestão do revisor, para decisão do Rafael (não incluída): Fase 2.2 com modelos de
 documentos, marcadores, relacionamento entre processos e acompanhamento especial, antes da IA.
 
@@ -178,7 +184,7 @@ acao_andamento + 'recebido', 'atribuido', 'retorno_definido', 'retorno_prorrogad
 
 - **Funções (RPC) novas ou alteradas:**
   - `receber`, `atribuir`, `reabrir`, `salvar_rascunho`, `excluir_rascunho`,
-    `finalizar_rascunho`, `prorrogar_retorno`, `cancelar_retorno`;
+    `finalizar_despacho`, `prorrogar_retorno`, `cancelar_retorno`;
   - `tramitar` passa a receber `manter_aberto` e `retorno`;
   - `responder` só pela diretoria.
   - Todas recebem a **área em que estou** e conferem se o perfil é daquela área.

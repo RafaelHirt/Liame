@@ -135,8 +135,10 @@ Senha de todos: `LiameDemo2026`.
     envia a terceiros se devolver a quem pediu ou mantiver aberto. Quem deu o prazo prorroga ou
     cancela (`/retornos`). Cada retorno é independente (devolver cumpre só o próprio); sem
     ciclos (`retorno_circular`); nunca sobrescrito. Área/unidade com retorno pendente não é
-    desativada; a redistribuição transfere ou cancela cada retorno com registro no andamento.
-    O prazo do órgão não muda com os prazos internos.
+    desativada; a redistribuição transfere ou cancela cada retorno com registro no andamento,
+    sem criar retorno circular (motivo `redistribuicao_ciclo`). A área origem ou destino de um
+    retorno pendente vê o processo (metadados, prorrogar, cancelar) mesmo sem ter passado por
+    ele; o conteúdo continua restrito. O prazo do órgão não muda com os prazos internos.
   - Concluir na área fecha a linha; sem providências abertas, volta para a diretoria da unidade.
     **Só a diretoria da unidade responde ao órgão** (`responder`). Com providências abertas em
     outras áreas ou retornos pendentes, só com justificativa (conclusão excepcional): a
@@ -151,13 +153,16 @@ Senha de todos: `LiameDemo2026`.
     autorização específica (a definir).
   - Rascunho (minuta) é o único texto editável: da área autora, até ser finalizado (vira
     documento imutável) ou excluído (a exclusão fica no andamento, sem o texto). Leitura só por
-    `minutas(perfil, processo)`; escrita só por `salvar_rascunho`, `finalizar_rascunho`,
-    `excluir_rascunho`, `responder`. `versao` evita sobrescrever o trabalho de outra pessoa
-    (`minuta_alterada`).
+    `minutas(perfil, processo)`; escrita só por `salvar_rascunho`, `finalizar_despacho`,
+    `excluir_rascunho`, `responder`. Toda operação confere juntas a identidade (`id`) e a
+    `versao` da minuta aberta na tela (obrigatória para minuta existente; ambas nulas = não
+    havia minuta), senão `minuta_alterada`. Finalizar é uma transação só: o despacho leva o
+    texto enviado, em nome de quem finaliza, nunca o texto gravado por outra pessoa.
   - Migração de dados existentes: nunca inventar autor ou data (ex.: recebimento sem registro
     fica nulo).
   - Metadados (assunto, objeto, título) podem conter dados pessoais: não usar para dados
-    sensíveis além do necessário; cuidado ao exibir na Pesquisa e em exportações.
+    sensíveis além do necessário; cuidado ao exibir na Pesquisa e em exportações. O formulário
+    de Iniciar processo mostra essa orientação (testid `orientacao-dados-pessoais`).
 - Autuação (iniciar processo): exige área; sem área marcada, o processo fica na própria área
   (gerado, recebido e atribuído a quem iniciou). A diretoria ativa da unidade sempre recebe para conhecimento (com ou sem
   `recebe_ciencia`), salvo se já recebe para providências; demais áreas, só com `recebe_ciencia`.

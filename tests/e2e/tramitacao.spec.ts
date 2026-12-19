@@ -37,6 +37,7 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
 
     await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
     await page.getByLabel("Nº do documento").fill("Ofício nº 3.402/2026");
+    await expect(page.getByTestId("orientacao-dados-pessoais")).toContainText("Não escreva neles nome, CPF");
     await page.getByLabel("Assunto").fill(assunto);
     await page.getByLabel("Texto do documento").fill(
       "Solicitamos o plano de contingência da unidade para o período de festas, no prazo de 5 dias úteis.",

@@ -153,19 +153,28 @@ export async function minutaProcesso(_: EstadoForm, dados: FormData): Promise<Es
   }
 
   if (texto.length < 3) return { mensagem: "Escreva o texto antes de salvar." };
-  const salvo = await supabase.rpc("salvar_rascunho", {
-    p_perfil: ids.perfil_id,
-    p_processo: ids.processo_id,
-    p_tipo: tipo,
-    p_texto: texto,
-    p_versao: versao,
-  });
-  if (salvo.error) return { mensagem: mensagemDeErro(salvo.error) };
+  // Minuta aberta na tela: identidade e versão vão juntas; o banco confere as duas.
+  const aberta = { p_rascunho: rascunho_id, p_versao: rascunho_id ? versao : null };
   if (operacao === "salvar" || tipo !== "despacho") {
+    const { error } = await supabase.rpc("salvar_rascunho", {
+      p_perfil: ids.perfil_id,
+      p_processo: ids.processo_id,
+      p_tipo: tipo,
+      p_texto: texto,
+      ...aberta,
+    });
+    if (error) return { mensagem: mensagemDeErro(error) };
     refresh();
     return { ok: true, mensagem: "Minuta salva. Só a sua área vê." };
   }
-  const { error } = await supabase.rpc("finalizar_rascunho", { p_perfil: ids.perfil_id, p_rascunho: salvo.data as string });
+  // Finalizar numa única operação no banco: confere a minuta aberta, registra o despacho com
+  // o texto desta tela, em nome de quem finaliza, e apaga a minuta. Nunca o texto de outra pessoa.
+  const { error } = await supabase.rpc("finalizar_despacho", {
+    p_perfil: ids.perfil_id,
+    p_processo: ids.processo_id,
+    p_texto: texto,
+    ...aberta,
+  });
   if (error) return { mensagem: mensagemDeErro(error) };
   refresh();
   return { ok: true, mensagem: "Despacho finalizado e incluído no processo." };

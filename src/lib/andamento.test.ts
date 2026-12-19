@@ -33,6 +33,8 @@ describe("andamento", () => {
       "Atribuição de Juliana Costa removida: o perfil na área foi desativado ou transferido."],
     ["retorno_cancelado", { destino: "HMTJ/HCRI/GEMOD", origem: "HMTJ/HCRI/DIR", data: "2026-12-18", motivo: "redistribuicao", de: "HMTJ/HCRI/GEMOD", para: "HMTJ/HCRI/DIR" },
       "Retorno programado de HMTJ/HCRI/GEMOD para HMTJ/HCRI/DIR (até 18/12/2026) cancelado na reorganização da estrutura (HMTJ/HCRI/GEMOD redistribuída para HMTJ/HCRI/DIR)."],
+    ["retorno_cancelado", { destino: "HMTJ/HEAL/GEMOD", origem: "HMTJ/HEAL/DIR", data: "2026-12-24", motivo: "redistribuicao_ciclo", de: "HMTJ/HEAL/DIR", para: "HMTJ/HEAL/GEFIN" },
+      "Retorno programado de HMTJ/HEAL/GEMOD para HMTJ/HEAL/DIR (até 24/12/2026) cancelado na reorganização da estrutura, para não criar retorno circular (HMTJ/HEAL/DIR redistribuída para HMTJ/HEAL/GEFIN)."],
     ["retorno_redistribuido", { papel: "destino", de: "HMTJ/HEAL/GEFIN", para: "HMTJ/HEAL/GEPES", outra: "HMTJ/HEAL/DIR", data: "2026-12-20" },
       "Retorno programado até 20/12/2026 devido por HMTJ/HEAL/GEFIN passou para HMTJ/HEAL/GEPES (reorganização da estrutura)."],
     ["conclusao_excepcional", { documento_id: "x", providencias: ["HMTJ/HEAL/GEFIN"], retornos: [{ origem: "A", destino: "B", data: "2026-12-20" }] },

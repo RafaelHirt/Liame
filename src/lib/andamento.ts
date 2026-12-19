@@ -102,8 +102,9 @@ export function textoAndamento(acao: AcaoAndamento, detalhe: Detalhe = {}): stri
     case "retorno_cancelado": {
       const destino = texto(detalhe.destino) ?? "?";
       const data = texto(detalhe.data);
-      if (detalhe.motivo === "redistribuicao") {
-        return `Retorno programado de ${destino} para ${texto(detalhe.origem) ?? "?"}${data ? ` (até ${formatarDia(data)})` : ""} cancelado na reorganização da estrutura (${texto(detalhe.de) ?? "?"} redistribuída para ${texto(detalhe.para) ?? "?"}).`;
+      if (detalhe.motivo === "redistribuicao" || detalhe.motivo === "redistribuicao_ciclo") {
+        const porque = detalhe.motivo === "redistribuicao_ciclo" ? ", para não criar retorno circular" : "";
+        return `Retorno programado de ${destino} para ${texto(detalhe.origem) ?? "?"}${data ? ` (até ${formatarDia(data)})` : ""} cancelado na reorganização da estrutura${porque} (${texto(detalhe.de) ?? "?"} redistribuída para ${texto(detalhe.para) ?? "?"}).`;
       }
       return `Retorno programado de ${destino} cancelado.`;
     }
