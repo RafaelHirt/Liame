@@ -146,6 +146,12 @@ test("diretor vê o alerta de prazo e registra ciência num processo de conhecim
   await expect(page.getByRole("button", { name: "Registrar ciência" })).toHaveCount(0);
 });
 
+test("página além da última na caixa volta para a última que existe", async ({ page }) => {
+  await entrar(page, "carlos@hmtj.liame.test");
+  await page.goto("/demandas?pagina=999");
+  await expect(page.locator("tr", { hasText: "Relatório de metas quantitativas do 3º trimestre" })).toBeVisible();
+});
+
 test("monitora acompanha os processos sem ações de tramitação", async ({ page }) => {
   await entrar(page, "bianca@liame.test");
   await page.goto("/demandas?filtro=todos");

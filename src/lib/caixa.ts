@@ -16,3 +16,27 @@ export function somarDias(iso: string, dias: number): string {
 export function termoBusca(q: string): string {
   return q.replace(/[^\p{L}\p{N}\s./º°-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 }
+
+export type AlertaPrazo = { tom: "perigo" | "alerta"; destaque: string; complemento: string | null };
+
+/**
+ * Alerta do topo da caixa. Vencidos (ou vencendo hoje) têm prioridade; sem eles, os que vencem
+ * nos próximos 3 dias ainda geram um aviso preventivo. Null quando não há nada a avisar.
+ */
+export function alertaPrazo(vencidos: number, emRisco: number): AlertaPrazo | null {
+  if (vencidos > 0) {
+    return {
+      tom: "perigo",
+      destaque: vencidos === 1 ? "1 processo com prazo vencido ou vencendo hoje." : `${vencidos} processos com prazo vencido ou vencendo hoje.`,
+      complemento: emRisco === 0 ? null : emRisco === 1 ? "Outro vence nos próximos 3 dias." : `Outros ${emRisco} vencem nos próximos 3 dias.`,
+    };
+  }
+  if (emRisco > 0) {
+    return {
+      tom: "alerta",
+      destaque: emRisco === 1 ? "1 processo vence nos próximos 3 dias." : `${emRisco} processos vencem nos próximos 3 dias.`,
+      complemento: null,
+    };
+  }
+  return null;
+}

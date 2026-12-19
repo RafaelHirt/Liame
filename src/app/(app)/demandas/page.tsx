@@ -5,7 +5,7 @@ import { SeletorAtuacao } from "@/components/atuacao";
 import { Cabecalho, Caminho, Carregando, estiloBotao, estiloCampo, Selo } from "@/components/ui";
 import { perfilEmUso, perfisAtuantes } from "@/lib/atuacao";
 import { carregarEstrutura } from "@/lib/estrutura";
-import { FILTROS_CAIXA, type FiltroCaixa, POR_PAGINA } from "@/lib/caixa";
+import { alertaPrazo, FILTROS_CAIXA, type FiltroCaixa, POR_PAGINA } from "@/lib/caixa";
 import { contarAlertas, listarProcessos } from "@/lib/processos";
 import { formatarDia, hojeISO, situacao } from "@/lib/prazo";
 import { obterSessao, type Perfil } from "@/lib/sessao";
@@ -33,7 +33,7 @@ async function Caixa({ busca }: { busca: Promise<BuscaBruta> }) {
   const perfil = perfilEmUso(s, params.como);
   const filtro: FiltroCaixa = FILTROS_CAIXA.find((f) => f === params.filtro) ?? "abertos";
   const q = params.q ?? "";
-  const [{ itens: lista, total }, { vencidos, emRisco }, { areas }] = await Promise.all([
+  const [{ itens: lista, total, pagina: paginaAtual }, { vencidos, emRisco }, { areas }] = await Promise.all([
     listarProcessos(s.entidade.id, { filtro, q, areaId: perfil?.area_id ?? null, hoje, pagina }),
     contarAlertas(s.entidade.id, hoje),
     carregarEstrutura(s.entidade.id),
@@ -41,6 +41,7 @@ async function Caixa({ busca }: { busca: Promise<BuscaBruta> }) {
   const atuantes = perfisAtuantes(s);
   const caminhoDe = (p: Perfil) => areas.find((a) => a.id === p.area_id)?.caminho ?? s.entidade.sigla;
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+  const alerta = alertaPrazo(vencidos, emRisco);
 
   // Mudar filtro, busca ou perfil volta para a página 1.
   const link = (mudar: Partial<Busca>) => {
@@ -71,12 +72,14 @@ async function Caixa({ busca }: { busca: Promise<BuscaBruta> }) {
       </div>
       <SeletorAtuacao perfis={atuantes} atual={perfil} caminhoDe={caminhoDe} href={(id) => link({ como: id })} />
 
-      {vencidos > 0 && (
-        <p role="status" className="mb-5 rounded-lg bg-perigo-suave px-4 py-3 text-sm text-perigo" data-testid="alerta-prazo">
-          <strong>
-            {vencidos} {vencidos === 1 ? "processo com prazo vencido ou vencendo hoje." : "processos com prazo vencido ou vencendo hoje."}
-          </strong>{" "}
-          {emRisco > 0 && (emRisco === 1 ? "Outro vence nos próximos 3 dias." : `Outros ${emRisco} vencem nos próximos 3 dias.`)}
+      {alerta && (
+        <p
+          role="status"
+          className={`mb-5 rounded-lg px-4 py-3 text-sm ${alerta.tom === "perigo" ? "bg-perigo-suave text-perigo" : "bg-alerta-suave text-alerta"}`}
+          data-testid="alerta-prazo"
+        >
+          <strong>{alerta.destaque}</strong>
+          {alerta.complemento && ` ${alerta.complemento}`}
         </p>
       )}
 
@@ -172,16 +175,16 @@ async function Caixa({ busca }: { busca: Promise<BuscaBruta> }) {
       {total > POR_PAGINA && (
         <nav aria-label="Páginas" className="mt-4 flex items-center justify-between text-sm text-tinta-2">
           <span data-testid="paginacao">
-            {(pagina - 1) * POR_PAGINA + 1}–{Math.min(pagina * POR_PAGINA, total)} de {total} processos
+            {(paginaAtual - 1) * POR_PAGINA + 1}–{Math.min(paginaAtual * POR_PAGINA, total)} de {total} processos
           </span>
           <span className="flex gap-2">
-            {pagina > 1 && (
-              <Link href={link({ pagina: pagina - 1 })} className="rounded-md border border-linha bg-cartao px-3 py-1.5">
+            {paginaAtual > 1 && (
+              <Link href={link({ pagina: paginaAtual - 1 })} className="rounded-md border border-linha bg-cartao px-3 py-1.5">
                 Anterior
               </Link>
             )}
-            {pagina < paginas && (
-              <Link href={link({ pagina: pagina + 1 })} className="rounded-md border border-linha bg-cartao px-3 py-1.5">
+            {paginaAtual < paginas && (
+              <Link href={link({ pagina: paginaAtual + 1 })} className="rounded-md border border-linha bg-cartao px-3 py-1.5">
                 Próxima
               </Link>
             )}

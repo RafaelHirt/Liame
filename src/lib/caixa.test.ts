@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { somarDias, termoBusca } from "./caixa";
+import { alertaPrazo, somarDias, termoBusca } from "./caixa";
 
 describe("caixa", () => {
   it("soma dias atravessando mês e ano", () => {
@@ -13,5 +13,17 @@ describe("caixa", () => {
     expect(termoBusca('a,b)or(id.eq.1*%"\\')).toBe("a b or id.eq.1");
     expect(termoBusca("  ")).toBe("");
     expect(termoBusca("x".repeat(200))).toHaveLength(80);
+  });
+
+  it("alerta de prazo: vencidos têm prioridade; sem eles, aviso preventivo dos próximos 3 dias", () => {
+    expect(alertaPrazo(0, 0)).toBeNull();
+    expect(alertaPrazo(2, 1)).toEqual({
+      tom: "perigo",
+      destaque: "2 processos com prazo vencido ou vencendo hoje.",
+      complemento: "Outro vence nos próximos 3 dias.",
+    });
+    expect(alertaPrazo(1, 0)).toMatchObject({ tom: "perigo", complemento: null });
+    expect(alertaPrazo(0, 10)).toEqual({ tom: "alerta", destaque: "10 processos vencem nos próximos 3 dias.", complemento: null });
+    expect(alertaPrazo(0, 1)?.destaque).toBe("1 processo vence nos próximos 3 dias.");
   });
 });

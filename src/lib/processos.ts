@@ -64,26 +64,41 @@ const CAMPOS =
 export async function listarProcessos(
   entidadeId: string,
   o: { filtro: FiltroCaixa; q: string; areaId: string | null; hoje: string; pagina: number },
-): Promise<{ itens: ProcessoResumo[]; total: number }> {
+): Promise<{ itens: ProcessoResumo[]; total: number; pagina: number }> {
   const supabase = await criarClienteServidor();
-  let consulta = supabase.from("vw_processo").select(CAMPOS, { count: "exact" }).eq("entidade_id", entidadeId);
-  if (o.filtro === "abertos" || o.filtro === "minha" || o.filtro === "risco") consulta = consulta.is("concluido_em", null);
-  if (o.filtro === "respondidos") consulta = consulta.not("concluido_em", "is", null);
-  if (o.filtro === "minha") consulta = o.areaId ? consulta.contains("areas_abertas", [o.areaId]) : consulta.eq("id", "00000000-0000-0000-0000-000000000000");
-  if (o.filtro === "risco") consulta = consulta.lte("prazo", somarDias(o.hoje, 3));
   const termo = termoBusca(o.q);
-  if (termo) {
-    const v = `"*${termo}*"`;
-    consulta = consulta.or(`nup.ilike.${v},numero_documento.ilike.${v},assunto.ilike.${v},orgao_sigla.ilike.${v}`);
+  const filtrada = (head: boolean) => {
+    let c = supabase.from("vw_processo").select(CAMPOS, { count: "exact", head }).eq("entidade_id", entidadeId);
+    if (o.filtro === "abertos" || o.filtro === "minha" || o.filtro === "risco") c = c.is("concluido_em", null);
+    if (o.filtro === "respondidos") c = c.not("concluido_em", "is", null);
+    if (o.filtro === "minha") c = o.areaId ? c.contains("areas_abertas", [o.areaId]) : c.eq("id", "00000000-0000-0000-0000-000000000000");
+    if (o.filtro === "risco") c = c.lte("prazo", somarDias(o.hoje, 3));
+    if (termo) {
+      const v = `"*${termo}*"`;
+      c = c.or(`nup.ilike.${v},numero_documento.ilike.${v},assunto.ilike.${v},orgao_sigla.ilike.${v}`);
+    }
+    return c;
+  };
+  const pagina = async (n: number) => {
+    const inicio = (n - 1) * POR_PAGINA;
+    return filtrada(false)
+      .order("concluido_em", { ascending: false, nullsFirst: true })
+      .order("prazo")
+      .order("nup")
+      .range(inicio, inicio + POR_PAGINA - 1);
+  };
+  let n = Math.max(o.pagina, 1);
+  let r = await pagina(n);
+  // Página além da última (endereço antigo, lista que diminuiu): o PostgREST responde 416
+  // (PGRST103). Volta para a última página que existe.
+  if (r.error?.code === "PGRST103") {
+    const contagem = await filtrada(true);
+    if (contagem.error) throw new Error("Não foi possível carregar os processos.");
+    n = Math.max(1, Math.ceil((contagem.count ?? 0) / POR_PAGINA));
+    r = await pagina(n);
   }
-  const inicio = (Math.max(o.pagina, 1) - 1) * POR_PAGINA;
-  const { data, error, count } = await consulta
-    .order("concluido_em", { ascending: false, nullsFirst: true })
-    .order("prazo")
-    .order("nup")
-    .range(inicio, inicio + POR_PAGINA - 1);
-  if (error) throw new Error("Não foi possível carregar os processos.");
-  return { itens: (data ?? []) as ProcessoResumo[], total: count ?? 0 };
+  if (r.error) throw new Error("Não foi possível carregar os processos.");
+  return { itens: (r.data ?? []) as ProcessoResumo[], total: r.count ?? 0, pagina: n };
 }
 
 /** Contagens do alerta de prazo, feitas no banco sobre todos os processos abertos visíveis. */
