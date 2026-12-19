@@ -1,0 +1,97 @@
+# Liame — instruções para agentes (Claude Code e Codex)
+
+> Este arquivo e o `AGENTS.md` têm o MESMO conteúdo. Ao alterar um, altere o outro no mesmo commit.
+
+## Visão do produto
+
+O Liame é um SaaS de tramitação formal de demandas entre o **Ente Público** (ex.: Secretaria de
+Saúde) e as **entidades gestoras** (OS, fundações) que administram **unidades** (hospitais, UPAs).
+
+- **Hierarquia (lógica do SEI):** `ENTIDADE/UNIDADE/ÁREA`, ex.: `HMTJ/HEAL/GEMOD`. Qualquer área
+  tramita para qualquer outra, inclusive de outra unidade da mesma entidade.
+- **Entrada:** o Ente Público envia ofício, notificação ou solicitação pelo portal ou pelo e-mail
+  dedicado da entidade. A IA lê e extrai: número, órgão de origem, assunto, OBJETO, prazo (dias
+  corridos ou úteis), itens pedidos, unidade, área demandante e risco (glosa, desconto, tomada de
+  contas especial). **Um humano revisa os campos antes de autuar.**
+- **Autuação:** número próprio `LIA-AAAA.NNNNNN`. Encaminhamento SIMULTÂNEO: área demandante →
+  *providências*; diretoria da unidade e GAS → *conhecimento*.
+- **Processo:** árvore de documentos, despacho, tramitar (várias áreas ao mesmo tempo), concluir
+  na área (se nenhuma outra área tiver o processo aberto, volta para a diretoria da unidade),
+  responder ao Ente Público. Histórico imutável (quem, quando, o quê).
+- **Assistente de IA:** encontra processos anteriores parecidos e gera rascunho de resposta.
+  **A área SEMPRE revisa e envia. A IA nunca envia nada sozinha.**
+- **Machine Learning:** cada resposta aprovada vira exemplo (tema, área, texto final). Embeddings
+  (pgvector) para buscar respostas parecidas e sugerir a área. Correções da área (troca da área
+  sugerida, edição do rascunho) são gravadas como feedback. **Dados de uma entidade nunca são
+  usados para outra.**
+- **Monitor da Liame:** usuário da equipe Liame com acesso às unidades que acompanha. Huddle
+  diária: vencidos, vencendo em até 3 dias, parados há 4+ dias, pauta gerada, registro de cobrança
+  no histórico do processo.
+- **Painel da diretoria:** abertos, vencidos, % respondido no prazo, tempo médio de resposta, onde
+  está parado (por unidade e área), por órgão de origem, status de cada processo, exportação PDF.
+
+## Referências no repositório
+
+- `docs/prototipo/index.html` — **protótipo aprovado** (HTML único, dados fictícios). Define telas,
+  fluxos, vocabulário e visual. A versão real segue essa lógica. Prints em `docs/prototipo/telas/`.
+  Abrir: `python3 -m http.server 3915 --directory docs/prototipo` → http://127.0.0.1:3915
+- `public/` + `tests/fluxo.py` — MVP estático anterior (numeração `PR-NNNN`, sem hierarquia de
+  áreas). Fica como demo legada até a versão real cobrir os mesmos fluxos; não evoluir.
+
+## Stack
+
+- Next.js (App Router) + TypeScript estrito + Tailwind. Deploy no Netlify.
+- Supabase: Postgres, Auth, Storage (PDFs originais), pgvector. **RLS em TODAS as tabelas.**
+  Multi-tenant por entidade: toda tabela de negócio tem `entidade_id` e política RLS.
+- IA: API da Anthropic (Claude) para leitura, classificação e rascunho, com saída JSON validada
+  por schema (zod). Embeddings para busca semântica. **Chaves só no servidor.**
+- PDFs: extração de texto; se for imagem, OCR. Original sempre guardado no Storage.
+- Testes: Vitest (unidade) e Playwright (fluxos principais). Lint e typecheck no CI.
+- Repositório e CI: GitHub (`RafaelHirt/liame`), um Pull Request por fase.
+
+## Comandos
+
+Valem a partir da Fase 1 (o projeto Next.js ainda não existe).
+
+| Ação | Comando |
+|---|---|
+| Instalar | `npm ci` |
+| Desenvolvimento | `npm run dev` |
+| Lint | `npm run lint` |
+| Typecheck | `npm run typecheck` |
+| Testes de unidade | `npm test` |
+| Testes de fluxo | `npm run e2e` |
+| Build | `npm run build` |
+| Banco local | `npx supabase start` (Docker) · migrações em `supabase/migrations/` |
+
+## Convenções
+
+- Interface em português do Brasil; datas `dd/mm/aaaa`; fuso `America/Sao_Paulo` (armazenar em
+  UTC, exibir no fuso).
+- Vocabulário do protótipo: demanda, processo, autuar, tramitar, despacho, ciência/conhecimento,
+  providências, concluir na área, responder ao órgão, huddle, cobrança.
+- Código em inglês ou português de forma consistente por módulo; termos de domínio em português
+  (`entidade`, `unidade`, `area`, `processo`, `tramitacao`, `andamento`).
+- Toda mudança de banco por migração versionada; nunca alterar migração já mergeada.
+- Uma fase = uma branch `claude/fase-N-<tema>` = um Pull Request com: o que mudou, como testar,
+  prints das telas, testes passando.
+
+## Regras (inegociáveis)
+
+1. **LGPD:** documentos podem conter dados pessoais e de saúde. Sem dados reais em seed, logs ou
+   prompts de teste. Registrar acesso a documentos. Nada de chaves no repositório (use
+   `.env.example`).
+2. **Imutabilidade:** histórico e documentos enviados não podem ser editados nem apagados, só
+   complementados (garantir no banco, não só na interface).
+3. **IA rastreável:** toda ação da IA entra no histórico como `Liame (IA)`, com o que foi sugerido.
+4. **IA não envia:** nenhuma resposta sai para o Ente Público sem ação humana explícita.
+5. **Isolamento:** um usuário de uma entidade nunca lê nem altera dados de outra; embeddings e
+   exemplos de ML são filtrados por entidade.
+6. **Parar e perguntar** antes de decisões difíceis de desfazer: modelo de dados central, troca de
+   stack, qualquer coisa que envie e-mail ou dados para fora.
+
+## Revisão (Codex)
+
+O revisor lê este arquivo, revisa o PR contra `main` e entrega apontamentos marcados como
+BLOQUEANTE, IMPORTANTE ou SUGESTÃO, na ordem: segurança/isolamento, LGPD, regras do produto,
+casos de borda, testes, clareza. Veredito: APROVAR, APROVAR COM AJUSTES ou PEDIR MUDANÇAS.
