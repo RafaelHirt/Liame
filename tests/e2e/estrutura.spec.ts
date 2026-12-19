@@ -53,7 +53,7 @@ test("admin da HMTJ vê a estrutura, cria e desativa uma área", async ({ page }
   await linha.getByRole("button", { name: `Desativar HMTJ/HEAL/${sigla}` }).click();
   await expect(linha.getByText("Inativa")).toBeVisible();
   await page.goto("/usuarios");
-  await expect(page.getByRole("cell", { name: "Juliana Costa" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Juliana Costa", exact: true })).toBeVisible();
   await tela(page, "03-usuarios-admin");
 });
 
@@ -74,8 +74,8 @@ test("admin de outra entidade não enxerga nada da HMTJ", async ({ page }) => {
   await expect(page.getByText("FAUR/UPAN/DIR")).toBeVisible();
   await expect(page.getByText("HMTJ/HEAL/GEMOD")).toHaveCount(0);
   await page.goto("/usuarios");
-  await expect(page.getByRole("cell", { name: "Helena Duarte" })).toBeVisible();
-  await expect(page.getByRole("cell", { name: "Marta Ribeiro" })).toHaveCount(0);
+  await expect(page.getByRole("cell", { name: "Helena Duarte", exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Marta Ribeiro", exact: true })).toHaveCount(0);
 });
 
 test("usuário de área lê a estrutura sem poder alterar", async ({ page }) => {
@@ -119,7 +119,7 @@ test("troca de diretoria pela interface: transfere o diretor antes de desativar 
   await expect(antiga.getByText("Inativa")).toBeVisible();
   const nova = page.locator(`[data-caminho="HMTJ/HEAL/${sigla}"]`);
   await nova.getByRole("button", { name: `Marcar HMTJ/HEAL/${sigla} como diretoria` }).click();
-  await expect(nova.getByText("Diretoria")).toBeVisible();
+  await expect(nova.getByText("Diretoria", { exact: true })).toBeVisible();
 });
 
 test("monitora da Liame vê só as unidades que acompanha", async ({ page }) => {
