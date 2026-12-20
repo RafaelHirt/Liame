@@ -10,8 +10,9 @@ prazo e responsável, na lógica do SEI: `ENTIDADE/UNIDADE/ÁREA`.
 
 | Fase | Conteúdo | Situação |
 |---|---|---|
-| 1 · Base | Next.js, Supabase, login, 5 perfis, cadastro de estrutura, RLS, seed | nesta branch |
-| 2 · Tramitação | autuar, tramitar, concluir, responder, prazos | a fazer |
+| 1 · Base | Next.js, Supabase, login, 5 perfis, cadastro de estrutura, RLS, seed | feita |
+| 2 · Tramitação (2.1 a 2.3) | autuar, tramitar, concluir, responder, prazos, ferramentas da área, usabilidade | feita |
+| 2.5a · Implantação | Ambiente Liame (equipe com segundo fator), estados da entidade, especialidades, organograma, registro administrativo | nesta branch |
 | 3 · IA | leitura de PDF, sugestão de área e resposta | a fazer |
 | 4 · Monitor e diretoria | huddle, cobranças, painel, PDF | a fazer |
 | 5 · ML | aprendizado por entidade | a fazer |
@@ -31,6 +32,27 @@ npm run dev                 # http://127.0.0.1:3000
 
 Entre com `marta@hmtj.liame.test` / `LiameDemo2026` (administração, fictício).
 Demais usuários de teste no `AGENTS.md`.
+
+### Ambiente Liame (`/liame`)
+
+Área da equipe Liame: cria entidades, monta unidades, áreas e organograma, mantém o catálogo de
+especialidades e consulta o registro administrativo. Conta de teste: `implantacao@liame.test`
+(mesma senha fictícia). Exige **segundo fator** (aplicativo autenticador, TOTP) e **dois fatores
+cadastrados** (o principal e o de contingência); no primeiro acesso a tela pede os dois.
+
+- Entrar e sair da equipe é **só por SQL**, pelo Rafael (não há tela que conceda o papel):
+  `insert into public.equipe_liame (user_id, nome) values ('<id da conta>', '<nome>');`
+  Uma conta da equipe nunca tem perfil de cliente, e vice-versa (o banco recusa).
+- **Perdeu um fator:** entre com o outro, vá em "Meu segundo fator", remova o perdido e cadastre
+  um novo. Fica no registro administrativo.
+- **Perdeu os dois (recuperação de identidade):** não há recuperação pela tela.
+  1. Quem tem acesso ao painel do Supabase (com o próprio segundo fator) confirma a identidade da
+     pessoa por um canal combinado previamente, nunca só pelo chat ou pelo e-mail que pediu.
+  2. No painel: Authentication › Users › a conta › remover os fatores e encerrar as sessões.
+  3. Registrar o procedimento, com justificativa, no registro administrativo (SQL guiado).
+  4. No próximo acesso a pessoa cadastra os dois fatores de novo.
+- Homologação: a faixa "Ambiente de homologação · dados fictícios" aparece com
+  `NEXT_PUBLIC_LIAME_AMBIENTE=homologacao` (só visual; nenhuma proteção depende dela).
 
 ## Testes
 

@@ -35,6 +35,8 @@ async function login(page: Page, email: string) {
   await page.getByLabel("E-mail").fill(email);
   await page.getByLabel("Senha").fill(SENHA);
   await page.getByRole("button", { name: "Entrar" }).click();
+  // Espera o login concluir antes de navegar: um goto logo depois do clique corre com o redirect.
+  await page.waitForURL((url) => url.pathname !== "/login");
 }
 
 async function banco<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {

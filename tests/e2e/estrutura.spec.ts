@@ -184,7 +184,9 @@ test("usuário sem perfil vê o aviso no login, sem ciclo de redirecionamento", 
 test("sair encerra a sessão", async ({ page }) => {
   await entrar(page, "bianca@liame.test");
   await expect(page.getByTestId("perfis")).toContainText("Monitor da Liame");
-  await page.getByRole("button", { name: "Sair" }).click();
+  // "Sair" fica no menu do nome do usuário.
+  await page.getByTestId("menu-usuario").click();
+  await page.getByRole("menuitem", { name: "Sair" }).click();
   await expect(page).toHaveURL(/\/login/);
   await page.goto("/");
   await expect(page).toHaveURL(/\/login/);
