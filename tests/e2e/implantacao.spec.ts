@@ -4,7 +4,7 @@ import { codigoTotp, proximoPasso } from "./totp";
 
 // Fase 2.5a · Implantação (precisa do Supabase local, com TOTP ligado no config). Roda depois de
 // estrutura.spec.ts e antes de tramitacao.spec.ts (ordem alfabética). A entidade criada aqui é
-// nova; as mudanças na HMTJ (ligação da GEFIN) não alteram nenhum fluxo dos testes seguintes, e os
+// nova; as mudanças na HMTJ (ligação da GEMOD no organograma) não alteram nenhum fluxo dos testes seguintes, e os
 // perfis extras da Helena são desativados no fim.
 test.skip(!process.env.E2E_SUPABASE, "requer Supabase local em execução (npx supabase start)");
 test.describe.configure({ mode: "serial" });
@@ -99,14 +99,15 @@ test("conta de cliente não abre o Ambiente Liame", async ({ page }) => {
 test("administração do cliente edita área, liga no organograma e pede especialidade", async ({ page }) => {
   await login(page, "marta@hmtj.liame.test");
   await page.goto("/estrutura");
-  const gefin = page.locator('[data-caminho="HMTJ/HEAL/GEFIN"]');
-  await expect(gefin).toContainText("FIN · Financeiro");
-  await gefin.getByText("Editar nome, especialidade ou ligação").click();
-  await gefin.getByLabel("GEFIN ligada a").selectOption({ label: "Ligada a DIREX" });
-  await gefin.getByRole("button", { name: "Salvar GEFIN" }).click();
-  await expect(gefin.getByRole("status")).toHaveText("Salvo.");
-  // Organograma: GEFIN aparece abaixo da DIREX.
-  await expect(page.locator('[data-org="DIREX"] [data-org="GEFIN"]')).toBeVisible();
+  // GEMOD (a GEFIN da HEAL é desativada em estrutura.spec.ts; área inativa não se edita).
+  const gemod = page.locator('[data-caminho="HMTJ/HEAL/GEMOD"]');
+  await expect(gemod).toContainText("PLA · Planejamento");
+  await gemod.getByText("Editar nome, especialidade ou ligação").click();
+  await gemod.getByLabel("GEMOD ligada a").selectOption({ label: "Ligada a DIREX" });
+  await gemod.getByRole("button", { name: "Salvar GEMOD" }).click();
+  await expect(gemod.getByRole("status")).toHaveText("Salvo.");
+  // Organograma: GEMOD aparece abaixo da DIREX.
+  await expect(page.locator('[data-org="DIREX"] [data-org="GEMOD"]')).toBeVisible();
   await page.getByLabel("Nome da especialidade pedida").fill(`Residência ${sufixo}`);
   await page.getByLabel("Motivo do pedido").fill("Área de residência médica sem especialidade adequada (teste).");
   await page.getByRole("button", { name: "Enviar pedido" }).click();
