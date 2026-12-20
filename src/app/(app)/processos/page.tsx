@@ -94,7 +94,7 @@ function Cartao({ p, c }: { p: ControleItem; c: Contexto }) {
         <Prazos p={p} hoje={c.hoje} />
         <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs">
           <dt className="text-apagado">Com quem está</dt>
-          <dd className="flex flex-wrap gap-1" data-testid="com-quem-esta">
+          <dd className="flex flex-wrap gap-1" data-testid="cartao-com-quem-esta">
             {p.providencias_abertas.length
               ? p.providencias_abertas.map((cam) => (
                   <span key={cam} className="font-mono" title={c.nomeDe(cam)}>

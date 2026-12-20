@@ -176,7 +176,8 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     await page.getByLabel("Pessoa da área").selectOption({ label: "Carlos Mendes" });
     await page.getByRole("form", { name: "Atribuir processo" }).getByRole("button", { name: "Atribuir" }).click();
     await expect(page.getByRole("status")).toHaveText("Processo atribuído.");
-    await expect(page.getByTestId("atribuido")).toHaveText("Carlos Mendes");
+    // A navegação no cliente deixa o Controle montado (oculto): confere só o que está visível.
+    await expect(page.getByTestId("atribuido").filter({ visible: true })).toHaveText("Carlos Mendes");
     // Quem acompanha (inclusive a monitora) vê com quem está e quem não visualizou.
     await expect(page.getByTestId("com-quem-esta").locator('[data-area="HMTJ/HEAL/GEPES"]')).toContainText("Novo na área");
     // Diretoria com outras providências e retorno pendente: não é a ação principal responder.
