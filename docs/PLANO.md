@@ -595,9 +595,9 @@ unidades, milhares de usuários e dezenas de milhares de processos. Medir:
   incluindo a revisão de índices;
 - comportamento com muitos usuários simultâneos.
 
-- montagem do organograma em estruturas grandes: calcular a hierarquia (subordinadas e opções
-  de ligação) uma vez por tela e reaproveitar nos formulários, em vez de percorrer a lista para
-  cada área (sugestão do Codex na auditoria do PR #9).
+- montagem do organograma em estruturas grandes (sugestão do Codex na auditoria do PR #9): a
+  hierarquia já é calculada uma vez por tela (`hierarquia()`, entregue no próprio PR #9); aqui,
+  medir com volume real e decidir se o organograma precisa carregar sob demanda.
 
 As metas de desempenho saem dessa fase. As metas de tempo real estão na seção seguinte.
 
