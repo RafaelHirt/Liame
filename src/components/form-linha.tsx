@@ -1,19 +1,20 @@
 "use client";
 
-import { useActionState, type ReactNode } from "react";
+import { Fragment, useActionState, type ReactNode } from "react";
 import type { EstadoForm } from "@/components/formulario";
 import { estiloBotaoSecundario } from "@/components/ui";
 
 /**
  * Formulário compacto de uma linha (editar área, ativar/desativar): campos ocultos, campos
- * visíveis e o botão; a mensagem do banco aparece ao lado. `chave` remonta os campos quando os
- * dados mudam (nada de um registro passa para outro).
+ * visíveis e o botão; a mensagem do banco aparece ao lado. `chave` remonta só os campos quando os
+ * dados mudam (nada de um registro passa para outro), sem apagar a mensagem ("Salvo.") do envio.
  */
 export function FormLinha({
   acao,
   ocultos,
   rotulo,
   rotuloAcessivel,
+  chave,
   children,
   className = "",
 }: {
@@ -21,6 +22,7 @@ export function FormLinha({
   ocultos: Record<string, string>;
   rotulo: string;
   rotuloAcessivel?: string;
+  chave?: string;
   children?: ReactNode;
   className?: string;
 }) {
@@ -30,7 +32,7 @@ export function FormLinha({
       {Object.entries(ocultos).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}
-      {children}
+      <Fragment key={chave}>{children}</Fragment>
       <button type="submit" disabled={pendente} className={estiloBotaoSecundario} aria-label={rotuloAcessivel}>
         {pendente ? "…" : rotulo}
       </button>

@@ -102,7 +102,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
             <li key={e.id} className="flex flex-wrap items-center gap-3 py-2.5" data-codigo={e.codigo}>
               <span className="w-14 font-mono text-sm font-semibold">{e.codigo}</span>
               {!e.ativa && <Selo tom="alerta">Desativada</Selo>}
-              <FormLinha key={`${e.id}-${e.nome}-${e.descricao}-${e.ativa}`} acao={salvarEspecialidade} ocultos={{ id: e.id }} rotulo="Salvar" rotuloAcessivel={`Salvar ${e.codigo}`} className="flex-1">
+              <FormLinha chave={`${e.id}-${e.nome}-${e.descricao}-${e.ativa}`} acao={salvarEspecialidade} ocultos={{ id: e.id }} rotulo="Salvar" rotuloAcessivel={`Salvar ${e.codigo}`} className="flex-1">
                 <input name="nome" defaultValue={e.nome} required maxLength={80} aria-label={`Nome de ${e.codigo}`} className={`${campoPequeno} min-w-40 flex-1`} />
                 <input name="descricao" defaultValue={e.descricao ?? ""} maxLength={300} placeholder="Descrição" aria-label={`Descrição de ${e.codigo}`} className={`${campoPequeno} min-w-40 flex-1`} />
                 <label className="flex items-center gap-1.5 text-sm text-tinta-2">

@@ -96,7 +96,7 @@ async function Conteudo({ params, busca }: { params: Promise<{ id: string }>; bu
                   />
                 </span>
               </div>
-              <FormLinha key={`${a.id}-${a.nome}-${a.especialidade_id}-${a.ligada_a_id}`} acao={salvarAreaLiame} ocultos={{ ...base, id: a.id }} rotulo="Salvar" rotuloAcessivel={`Salvar ${a.sigla}`}>
+              <FormLinha chave={`${a.id}-${a.nome}-${a.especialidade_id}-${a.ligada_a_id}`} acao={salvarAreaLiame} ocultos={{ ...base, id: a.id }} rotulo="Salvar" rotuloAcessivel={`Salvar ${a.sigla}`}>
                 <input name="nome" defaultValue={a.nome} required maxLength={200} aria-label={`Nome de ${a.sigla}`} className={`${campoPequeno} min-w-40 flex-1`} />
                 <SelectEspecialidade especialidades={especialidades} atual={a.especialidade_id} rotulo={`Especialidade de ${a.sigla}`} />
                 <SelectLigacao opcoes={opcoesDeLigacao(a, areas)} atual={a.ligada_a_id} rotulo={`${a.sigla} ligada a`} />

@@ -89,7 +89,7 @@ function EditarArea({ area, ctx }: { area: AreaOrg; ctx: Contexto }) {
     <details className="w-full">
       <summary className="cursor-pointer text-xs text-marca">Editar nome, especialidade ou ligação</summary>
       <FormLinha
-        key={`${area.id}-${area.nome}-${area.especialidade_id}-${area.ligada_a_id}`}
+        chave={`${area.id}-${area.nome}-${area.especialidade_id}-${area.ligada_a_id}`}
         acao={salvarArea}
         ocultos={{ id: area.id }}
         rotulo="Salvar"
