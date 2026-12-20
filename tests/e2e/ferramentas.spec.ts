@@ -180,6 +180,7 @@ test.describe.serial("ferramentas da área", () => {
     await expect(page.getByRole("status")).toHaveText("Processo enviado.");
 
     // Marta (administração e DIREX): o Controle abre na DIREX; o processo está em vermelho.
+    await page.context().clearCookies(); // encerra a sessão da Juliana
     await entrar(page, "marta@hmtj.liame.test");
     await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Controle de Processos" }).click();
     const linha = page.getByTestId("recebidos").filter({ visible: true }).locator(`[data-nup="${nup}"]`);
