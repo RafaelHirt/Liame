@@ -76,3 +76,17 @@ export function indicadoresDePrazo(
   return devolver.data <= prazoOrgao ? [dev, orgao] : [orgao, dev];
 }
 const pick = (r: Restante) => ({ texto: r.texto, tom: r.tom });
+
+/**
+ * Retornos que a área aguarda de outras (Fase 2.3, segunda auditoria): o mais próximo fica em
+ * destaque e, quando há vários, "e mais N áreas". O aviso de prazo considera todos: diz quantas
+ * áreas devem retornar depois do prazo do órgão (null quando nenhuma).
+ */
+export function resumoAguardando(total: number, aposPrazo: number): { mais: string | null; aviso: string | null } {
+  const outras = total - 1;
+  const mais = outras <= 0 ? null : outras === 1 ? "e mais 1 área" : `e mais ${outras} áreas`;
+  if (aposPrazo <= 0) return { mais, aviso: null };
+  if (total <= 1) return { mais, aviso: "O retorno pedido vence depois do prazo do órgão." };
+  const verbo = aposPrazo === 1 ? "tem" : "têm";
+  return { mais, aviso: `${aposPrazo} de ${total} áreas aguardadas ${verbo} retorno depois do prazo do órgão.` };
+}

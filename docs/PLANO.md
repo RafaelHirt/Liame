@@ -573,3 +573,117 @@ Cada processo conta **uma vez por contador** e pode aparecer em mais de um conta
 - PR em rascunho (`claude/fase-2-3-usabilidade`), CI verde, auditoria do Codex. Sem merge pelo
   Claude, sem mexer no Supabase hospedado (a migração aditiva vai para lá só depois da aprovação),
   sem iniciar a Fase 3.
+
+### Segunda auditoria do Codex (commit 57a1bbe): correções antes do merge
+
+- **Enter na busca de áreas:** no painel "Encaminhar para outra área", Enter no campo "Buscar
+  área" só filtra e nunca envia o formulário. O envio é só pelo botão. Teste E2E: Enter com área
+  marcada não envia nada (confirmado recarregando a página).
+- **Vários retornos aguardados:** quando a área espera retorno de várias áreas no mesmo processo,
+  o retorno mais próximo continua em destaque ("Aguardando X (e mais N áreas)"). O aviso de prazo
+  considera **todos** os retornos pendentes e diz quantas áreas retornam depois do prazo do órgão
+  ("1 de 2 áreas aguardadas tem retorno depois do prazo do órgão"). `pendencias` ganha
+  `aguardando_total` e `aguardando_apos_prazo` no fim, com uma linha por processo, então os
+  contadores continuam contando cada processo uma vez. Testes de banco, de unidade e E2E.
+
+## Fase 2.3.2 · Testes de desempenho (recomendação do Codex, a planejar)
+
+Antes de produção com muitas unidades: carga com volume simulado (fictício), por exemplo 30+
+unidades, milhares de usuários e dezenas de milhares de processos. Medir:
+- tempo de resposta do Início, do Controle, da Pesquisa e do encaminhamento;
+- planos de consulta (`explain analyze`) de `pendencias`, `vw_controle` e da busca normalizada,
+  incluindo a revisão de índices;
+- comportamento com muitos usuários simultâneos.
+
+As metas de desempenho saem dessa fase. As metas de tempo real estão na seção seguinte.
+
+## Fases futuras registradas (pedido do Rafael, 20/12/2026; cada uma com plano e revisão próprios)
+
+### Tempo real: a tela reage sem F5
+
+Quando um processo é encaminhado, a tela de quem está na área destinatária (mesmo aberta há horas)
+deve se atualizar sozinha: aviso de processo novo, Recebidos +1, contadores atualizados.
+
+- **Tecnologia a avaliar:** Supabase Realtime, com **canais privados por área**, autorizados pelo
+  mesmo perfil em uso e pelas mesmas regras de acesso.
+- **Sem conteúdo nas notificações:** o evento só diz "algo mudou no processo X da área Y". A tela
+  busca de novo o que mudou, pelas regras de sempre.
+- **Eventos:**
+
+| Evento | Atualização automática |
+|---|---|
+| Processo encaminhado | Aparece na caixa da área destinatária |
+| Processo recebido | Atualiza o status para os demais integrantes |
+| Processo assumido | Exibe o novo responsável |
+| Processo devolvido | Atualiza a área solicitante |
+| Despacho finalizado | Indica nova movimentação |
+| Resposta registrada | Atualiza o status do processo |
+| Retorno prorrogado | Atualiza o prazo |
+| Processo concluído | Remove da caixa de pendências |
+
+- **Metas (a validar em teste):**
+
+| Operação | Meta |
+|---|---|
+| Confirmar encaminhamento | até 1,5 s |
+| Aparecer na tela do destinatário conectado | até 2 s |
+| Atualizar contadores | até 3 s |
+| Atualizar responsável | até 2 s |
+| Recuperar atualizações após reconexão | até 5 s |
+
+- **Sem consulta periódica da página inteira.** Com 1.000 usuários, consultar a cada 5 s dá 720 mil
+  consultas por hora, ou mais, porque uma página faz várias consultas. A estratégia é:
+  - atualizar só os componentes afetados pelo evento;
+  - fazer uma sincronização de segurança quando a conexão volta ou a pessoa retorna à aba.
+- **Nunca apagar o que está sendo escrito:** uma atualização automática não pode apagar uma minuta
+  ou um formulário em edição.
+- Substitui o item "Notificações (sino interno)" adiado na Fase 2.3. E-mail continua sendo envio
+  para fora e precisa de decisão própria.
+
+### Ambientes de homologação e produção, e domínio próprio
+
+- **Dois ambientes separados:**
+  - homologação: projeto Supabase próprio, com dados fictícios, onde cada PR é testado;
+  - produção: Supabase em plano pago, com backup diário e restauração testada.
+  - As migrações passam primeiro pela homologação.
+- **Domínio próprio** (por exemplo, liame.com.br), apontando para a hospedagem escolhida. O
+  tempo real não depende da hospedagem: a conexão é entre o navegador e o Supabase, e a Netlify
+  não impede isso. Trocar a Netlify por servidor próprio fica para quando houver motivo concreto
+  (contrato, exigência do cliente ou custo).
+- Contas e domínio são criados pelo Rafael.
+
+### Console do Liame (ambiente do criador da ferramenta)
+
+Área exclusiva da equipe do Liame, separada das entidades, para:
+- criar entidades e unidades;
+- desenhar o organograma: áreas e "ligada diretamente a";
+- manter o catálogo fechado de **especialidades**, das quais a área recebe uma (novas
+  especialidades são pedidas ao Liame);
+- acompanhar implantação e uso.
+
+Exige um papel novo (equipe Liame) acima das entidades, com acesso auditado. É mudança no modelo
+de dados central e em RLS, então precisa de aprovação. Proposta: planejar junto com a fase de
+Especialidades e organograma.
+
+### Aprendizado entre entidades (decisão do Rafael: sim, com segurança)
+
+Decisão de 20/12/2026: o aprendizado será compartilhado entre entidades. Isso muda a regra "dados
+de uma entidade nunca são usados para outra". A regra só deixa de valer quando esta fase for
+aprovada, e somente nestas condições, a detalhar no plano da fase de ML:
+- autorização em contrato de cada entidade, revogável;
+- só exemplos sem dados pessoais e de saúde: anonimização antes de sair da base da entidade, com
+  revisão;
+- base compartilhada separada das bases das entidades, com registro de origem e possibilidade de
+  retirar exemplos;
+- o que é compartilhado é o padrão de classificação (tipo de demanda → especialidade), nunca
+  documentos, nomes ou números de processos;
+- registro de cada uso, isolamento testado e avaliação de LGPD antes de ligar.
+
+Até lá, vale a regra atual (isolamento total por entidade).
+
+### Ordem proposta
+
+2.3 (em revisão) → Especialidades + organograma + Console do Liame → 2.3.2 desempenho → ambientes
+de homologação/produção → 2.4 caminho da resposta → tempo real → PDF → 3 IA → 4 Monitor e diretoria
+→ 5 ML (com aprendizado entre entidades) → 6 E-mail. A ordem é decisão do Rafael.
+

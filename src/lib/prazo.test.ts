@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diasEntre, formatarDia, hojeISO, indicadoresDePrazo, restante, rotuloPrazo, situacao } from "./prazo";
+import { diasEntre, formatarDia, hojeISO, indicadoresDePrazo, restante, resumoAguardando, rotuloPrazo, situacao } from "./prazo";
 
 describe("prazo", () => {
   it("hoje no fuso de São Paulo, mesmo quando em UTC já é o dia seguinte", () => {
@@ -68,5 +68,20 @@ describe("prazo", () => {
       "Devolver a HMTJ/HEAL",
     ]);
     expect(indicadoresDePrazo("2026-12-20", null, "2026-12-19")).toHaveLength(1);
+  });
+});
+
+describe("resumoAguardando", () => {
+  it("um retorno: aviso só se vencer depois do prazo", () => {
+    expect(resumoAguardando(1, 0)).toEqual({ mais: null, aviso: null });
+    expect(resumoAguardando(1, 1)).toEqual({ mais: null, aviso: "O retorno pedido vence depois do prazo do órgão." });
+  });
+  it("vários retornos: conta as outras áreas e quantas ultrapassam o prazo, mesmo que não seja o mais próximo", () => {
+    expect(resumoAguardando(2, 0)).toEqual({ mais: "e mais 1 área", aviso: null });
+    expect(resumoAguardando(3, 1)).toEqual({ mais: "e mais 2 áreas", aviso: "1 de 3 áreas aguardadas tem retorno depois do prazo do órgão." });
+    expect(resumoAguardando(3, 2).aviso).toBe("2 de 3 áreas aguardadas têm retorno depois do prazo do órgão.");
+  });
+  it("sem retorno pendente: nada", () => {
+    expect(resumoAguardando(0, 0)).toEqual({ mais: null, aviso: null });
   });
 });

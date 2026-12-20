@@ -64,6 +64,11 @@ export function SeletorDestinos({ grupos, selecionados, onChange }: {
         type="search"
         value={filtro}
         onChange={(e) => setFiltro(e.target.value)}
+        // Enter aqui só busca: nunca envia o encaminhamento (o envio é só pelo botão).
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.preventDefault();
+        }}
+        enterKeyHint="search"
         placeholder="Buscar área por sigla ou nome"
         aria-label="Buscar área"
         className={`${estiloCampo} max-w-sm`}

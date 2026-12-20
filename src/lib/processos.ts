@@ -374,6 +374,9 @@ export type PendenciaItem = {
   parado: boolean;
   aguardando: boolean;
   urgencia: string;
+  /** Retornos pendentes que a área aguarda neste processo e quantos vencem depois do prazo do órgão. */
+  aguardando_total: number;
+  aguardando_apos_prazo: number;
 };
 
 /** Contadores do Início, contados no banco na área do perfil em uso. */

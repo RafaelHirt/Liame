@@ -7,7 +7,7 @@ import { perfilDeLeitura, perfilEmUso, perfisAtuantes } from "@/lib/atuacao";
 import { alertaPrazo, POR_PAGINA } from "@/lib/caixa";
 import { carregarEstrutura } from "@/lib/estrutura";
 import { formatarData, ROTULO_PAPEL } from "@/lib/formato";
-import { formatarDia, hojeISO, indicadoresDePrazo, restante } from "@/lib/prazo";
+import { formatarDia, hojeISO, indicadoresDePrazo, restante, resumoAguardando } from "@/lib/prazo";
 import {
   contarAlertas,
   contarPendencias,
@@ -60,6 +60,7 @@ function caminhoDoPerfil(s: Sessao, areas: { id: string; caminho: string }[], un
 }
 
 function ItemPendencia({ p, hoje, href }: { p: PendenciaItem; hoje: string; href: string }) {
+  const aguardo = resumoAguardando(p.aguardando_total, p.aguardando_apos_prazo);
   const prazos = indicadoresDePrazo(
     p.prazo,
     p.devolver_para && p.devolver_data ? { para: p.devolver_para, data: p.devolver_data } : null,
@@ -94,10 +95,13 @@ function ItemPendencia({ p, hoje, href }: { p: PendenciaItem; hoje: string; href
         </span>
         {p.aguardando && p.aguardando_de && p.aguardando_data && (
           <span className="text-tinta-2" data-testid="aguardando">
-            Aguardando {p.aguardando_de} — {restante(p.aguardando_data, hoje).texto} ({formatarDia(p.aguardando_data)})
-            {p.aguardando_data > p.prazo && (
+            {/* O mais próximo em destaque; o aviso de prazo considera todos os retornos pendentes. */}
+            Aguardando {p.aguardando_de}
+            {aguardo.mais && <span className="text-apagado"> ({aguardo.mais})</span>} — {restante(p.aguardando_data, hoje).texto} (
+            {formatarDia(p.aguardando_data)})
+            {aguardo.aviso && (
               <strong className="block text-alerta" data-testid="retorno-depois-do-prazo">
-                O retorno pedido vence depois do prazo do órgão.
+                {aguardo.aviso}
               </strong>
             )}
           </span>

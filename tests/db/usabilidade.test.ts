@@ -197,6 +197,39 @@ describe("pendências da área: contadores", () => {
     });
   });
 
+  it("vários retornos aguardados: o mais próximo em destaque, conta os que passam do prazo e o processo conta uma vez", async () => {
+    await cenario(async (quem, banco) => {
+      // Prazo do órgão em 10 dias. A GEMOD espera três áreas: a mais próxima (D+2) dentro do prazo,
+      // as outras (D+12 e D+15) depois dele. Só olhar o mais próximo esconderia o problema.
+      const id = await processo(banco, 10, [
+        { area: A.HEAL_GEMOD, aberta: false },
+        { area: A.HEAL_GEFIN, atribuida: U.roberto },
+        { area: A.HEAL_GEPES, atribuida: null },
+        { area: A.HEAL_DITEC, atribuida: null },
+      ]);
+      await quem(U.juliana);
+      const antes = await um("select * from public.pendencias_da_area($1)", [PF.juliana]);
+      for (const [destino, dias] of [[A.HEAL_GEPES, 12], [A.HEAL_GEFIN, 2], [A.HEAL_DITEC, 15]] as const) {
+        await banco(
+          "insert into retorno_programado (entidade_id, processo_id, area_origem_id, area_destino_id, data) values ($1, $2, $3, $4, privado.hoje() + $5::int)",
+          [HMTJ, id, A.HEAL_GEMOD, destino, dias],
+        );
+      }
+      const linhas = (await pend(PF.juliana)).filter((r) => r.id === id);
+      expect(linhas).toHaveLength(1);
+      expect(linhas[0]).toMatchObject({ aguardando: true, aguardando_de: "HMTJ/HEAL/GEFIN", aguardando_total: 3, aguardando_apos_prazo: 2 });
+      expect(linhas[0].aguardando_data).toEqual((await um("select privado.hoje() + 2 as d")).d);
+      expect(linhas[0].urgencia).toEqual(linhas[0].aguardando_data);
+      expect((await pend(PF.juliana, "aguardando")).filter((r) => r.id === id)).toHaveLength(1);
+      const depois = await um("select * from public.pendencias_da_area($1)", [PF.juliana]);
+      expect(depois.aguardando - antes.aguardando).toBe(1);
+
+      // Cada área destino ainda vê só o próprio retorno a devolver; nenhuma "aguarda" nada.
+      await quem(U.roberto);
+      expect(await linhaDe(PF.roberto, id)).toMatchObject({ para_devolver: true, devolver_para: "HMTJ/HEAL/GEMOD", aguardando: false, aguardando_total: 0, aguardando_apos_prazo: 0 });
+    });
+  });
+
   it("filtro inválido é recusado; perfil sem área não tem lista", async () => {
     await cenario(async (quem) => {
       await quem(U.juliana);

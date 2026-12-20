@@ -245,6 +245,60 @@ test("encaminhar para três áreas escolhidas em três buscas diferentes: as tr�
   await expect(page.getByTestId("andamento")).toContainText("HMTJ/HCRI/GEMOD, HMTJ/HEAL/DITEC e HMTJ/HEAL/GEPES");
 });
 
+test("Enter na busca de áreas não encaminha; vários retornos aguardados avisam quantos passam do prazo", async ({ page }) => {
+  const assunto = `Conferência de escalas (teste ${sufixo})`;
+  await entrar(page, "juliana@hmtj.liame.test");
+  await page.goto("/processos/novo");
+  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
+  await page.getByLabel("Assunto").fill(assunto);
+  await page.getByLabel("Texto do documento").fill("Solicitamos a conferência das escalas (texto fictício).");
+  await page.getByLabel("Prazo em dias").fill("15");
+  await page.getByRole("button", { name: "Iniciar processo" }).click();
+  await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
+  const urlProcesso = page.url();
+
+  // Enter no campo de busca, com área marcada: nada é enviado.
+  await page.getByRole("button", { name: "Encaminhar para outra área" }).click();
+  let form = page.getByRole("form", { name: "Encaminhar para outra área" });
+  await form.getByLabel("Buscar área").fill("gepes");
+  await form.getByLabel("Enviar para HMTJ/HEAL/GEPES").check();
+  await form.getByLabel("Buscar área").press("Enter");
+  await page.waitForTimeout(800);
+  await expect(form).toBeVisible();
+  await expect(form.getByTestId("destinos-selecionados")).toContainText("1 área selecionada");
+  expect(page.url()).toBe(urlProcesso);
+  await page.reload();
+  await expect(page.getByTestId("providencias").filter({ visible: true })).not.toContainText("HMTJ/HEAL/GEPES");
+
+  // Dois retornos pedidos, mantendo aberto: GEPES dentro do prazo do órgão, DITEC muito depois dele.
+  for (const [termo, area, dias] of [
+    ["gepes", "HMTJ/HEAL/GEPES", 3],
+    ["ditec", "HMTJ/HEAL/DITEC", 60],
+  ] as const) {
+    await page.getByRole("button", { name: "Encaminhar para outra área" }).click();
+    form = page.getByRole("form", { name: "Encaminhar para outra área" });
+    await form.getByLabel("Buscar área").fill(termo);
+    await form.getByLabel(`Enviar para ${area}`).check();
+    await form.getByLabel("Retorno programado").fill(daquiA(dias));
+    await form.getByLabel(/Manter aberto na minha área/).check();
+    await form.getByRole("button", { name: "Encaminhar para 1 área" }).click();
+    await expect(page.getByRole("status")).toHaveText("Processo enviado.");
+  }
+
+  // Início, contador "Aguardando": uma linha só; o mais próximo (GEPES) em destaque, e o aviso
+  // vem do retorno da DITEC, que não é o mais próximo.
+  await page.goto("/");
+  await page.locator('[data-contador="aguardando"]').click();
+  await expect(page).toHaveURL(/filtro=aguardando/);
+  const item = visivel(page, "lista-pendencias").locator("li", { hasText: assunto });
+  await expect(item).toHaveCount(1);
+  await expect(item.getByTestId("aguardando")).toContainText("Aguardando HMTJ/HEAL/GEPES");
+  await expect(item.getByTestId("aguardando")).toContainText("e mais 1 área");
+  await expect(item.getByTestId("retorno-depois-do-prazo")).toHaveText(
+    "1 de 2 áreas aguardadas tem retorno depois do prazo do órgão.",
+  );
+});
+
 test("busca do cabeçalho mantém a área resolvida pela tela, mesmo sem ?como= (Marta na DIREX)", async ({ page }) => {
   await entrar(page, "marta@hmtj.liame.test");
   // Sem ?como=, o Controle abre na DIREX (área em que ela atua), não na administração.

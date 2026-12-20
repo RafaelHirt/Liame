@@ -154,7 +154,8 @@ returns table (
   atribuida_nome text, providencias_abertas text[], parado_desde timestamptz,
   devolver_data date, devolver_para text, aguardando_data date, aguardando_de text,
   vencido boolean, vence_hoje boolean, proximos boolean, para_devolver boolean,
-  novo boolean, sem_responsavel boolean, parado boolean, aguardando boolean, urgencia date
+  novo boolean, sem_responsavel boolean, parado boolean, aguardando boolean, urgencia date,
+  aguardando_total integer, aguardando_apos_prazo integer
 )
 language plpgsql stable security definer set search_path = '' as $$
 #variable_conflict use_column
@@ -186,6 +187,16 @@ begin
       from public.retorno_programado r
       where r.area_origem_id = v_perfil.area_id and r.situacao = 'pendente'
       order by r.processo_id, r.data
+    ), aguardar_resumo as (
+      -- Vários retornos pendentes da área no mesmo processo: o mais próximo fica em destaque
+      -- (aguardar), e aqui se conta quantos são e quantos vencem depois do prazo do órgão.
+      -- Uma linha por processo: os contadores continuam contando o processo uma vez.
+      select r.processo_id, count(*)::integer as total,
+             (count(*) filter (where r.data > p.prazo))::integer as apos_prazo
+      from public.retorno_programado r
+      join public.processo p on p.id = r.processo_id
+      where r.area_origem_id = v_perfil.area_id and r.situacao = 'pendente'
+      group by r.processo_id
     ), ids as (
       select processo_id from linha union select processo_id from devolver union select processo_id from aguardar
     ), m as (
@@ -198,12 +209,14 @@ begin
              (l.processo_id is not null and l.recebida_em is null) as f_novo,
              (l.papel = 'providencias' and l.atribuida_a is null) as f_sem,
              (l.papel = 'providencias' and v_hoje - (l.desde at time zone 'America/Sao_Paulo')::date >= 4) as f_parado,
-             (g.processo_id is not null) as f_aguardando
+             (g.processo_id is not null) as f_aguardando,
+             gr.total as g_total, gr.apos_prazo as g_apos
       from ids
       join public.processo p on p.id = ids.processo_id
       left join linha l on l.processo_id = p.id
       left join devolver d on d.processo_id = p.id
       left join aguardar g on g.processo_id = p.id
+      left join aguardar_resumo gr on gr.processo_id = p.id
       where p.entidade_id = v_perfil.entidade_id and p.concluido_em is null
         and privado.perfil_ve_processo(v_perfil.id, p.entidade_id, p.unidade_id, p.id)
     )
@@ -214,7 +227,8 @@ begin
            m.desde, m.d_data, privado.caminho_area(m.d_area), m.g_data, privado.caminho_area(m.g_area),
            coalesce(m.f_vencido, false), coalesce(m.f_hoje, false), coalesce(m.f_proximos, false), m.f_devolver,
            m.f_novo, coalesce(m.f_sem, false), coalesce(m.f_parado, false), m.f_aguardando,
-           least(m.prazo, m.d_data, m.g_data)
+           least(m.prazo, m.d_data, m.g_data),
+           coalesce(m.g_total, 0), coalesce(m.g_apos, 0)
     from m
     where case p_filtro
             when 'vencidos' then coalesce(m.f_vencido, false)

@@ -227,7 +227,10 @@ Senha de todos: `LiameDemo2026`.
   - Perfil da tela: cada página registra o perfil que resolveu (`RegistrarPerfil`); a busca do
     cabeçalho usa esse perfil (mesmo sem `?como=`), nunca o padrão da Pesquisa.
   - Encaminhar: a seleção de áreas é um estado próprio (`SeletorDestinos`), separado da busca; os
-    ids vão por campos ocultos e as escolhidas ficam à vista, com remoção.
+    ids vão por campos ocultos e as escolhidas ficam à vista, com remoção. Enter na busca de
+    áreas nunca envia o formulário.
+  - Vários retornos aguardados no mesmo processo: o mais próximo em destaque; o aviso de prazo
+    considera todos (`aguardando_total`, `aguardando_apos_prazo`, uma linha por processo).
   - Links que abrem um processo levam `volta=<endereço de origem>`; o processo só aceita caminhos
     internos conhecidos (`voltaDoProcesso`), senão volta ao Controle com o perfil em uso.
   - Cartões e itens de lista inteiros clicáveis com link estendido (um ponto de foco por cartão) e
