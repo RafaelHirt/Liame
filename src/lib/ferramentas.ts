@@ -98,9 +98,16 @@ export function listarMarcadores(perfilId: string, todos = false) {
 export const LIMITE_PROCESSOS = 200;
 
 /** Marcações da área nos processos informados (a página que está na tela, ou um processo). */
-export async function listarMarcacoes(perfilId: string, processoIds: string[]) {
+export async function listarMarcacoes(perfilId: string, processoIds: string[]): Promise<Marcacao[]> {
   if (!processoIds.length) return [];
-  return chamar<Marcacao>(perfilId, "marcacoes", { p_processos: processoIds }, "Não foi possível carregar os marcadores.");
+  // O banco devolve uma linha por processo (marcadores agrupados): nunca passa de 200 linhas.
+  const linhas = await chamar<{ processo_id: string; marcadores: Omit<Marcacao, "processo_id">[] }>(
+    perfilId,
+    "marcacoes",
+    { p_processos: processoIds },
+    "Não foi possível carregar os marcadores.",
+  );
+  return linhas.flatMap((l) => l.marcadores.map((m) => ({ ...m, processo_id: l.processo_id })));
 }
 
 export function historicoMarcadores(perfilId: string, processoId: string) {

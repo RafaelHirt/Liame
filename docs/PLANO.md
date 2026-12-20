@@ -346,4 +346,12 @@ Liame. Nada passa de uma entidade para outra.
   carrega marcações/anotações só da página; alerta de anotação prioritária contado no banco;
   Acompanhamento especial paginado no banco; links levam o perfil resolvido; relacionados sem
   acesso só com o NUP. Modelo padrão da resposta: decisão posterior (segue o texto da Fase 2.1).
+- Segunda auditoria do PR #5 (Codex): `marcacoes` devolve uma linha por processo com os
+  marcadores em JSON (100 processos × 11 marcadores não perdem marcador no limite de 1.000
+  linhas); o andamento de relacionar/desfazer não leva mais o id do vínculo.
+- Dados do evento × dados do processo relacionado: no andamento de um processo, a data, o autor
+  e a área do evento de relacionar/desfazer são a auditoria **desse** processo e ficam visíveis a
+  quem o vê (rastreabilidade). O que identifica ou descreve o **outro** processo (id, id do
+  vínculo, assunto, prazo, situação, quem o relacionou do lado de lá) só aparece para quem também
+  vê o outro processo; para os demais, apenas o NUP, como no SEI.
 

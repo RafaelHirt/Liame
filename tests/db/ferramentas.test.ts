@@ -318,7 +318,11 @@ describe("marcadores da área", () => {
       await um("select public.marcar($1, $2, $3, 'ver hoje')", [PF.juliana, P.METAS, a]); // sem mudança: nada novo
       await um("select public.marcar($1, $2, $3)", [PF.juliana, P.METAS, b]);
       await um("select public.marcar($1, $2, $3, 'ver amanhã')", [PF.juliana, P.METAS, a]);
-      expect(await q("select nome, cor, texto from public.marcacoes($1, $2)", [PF.juliana, [P.METAS]])).toEqual([
+      // Uma linha por processo, marcadores agrupados (em ordem de nome).
+      const linhas = await q("select processo_id, marcadores from public.marcacoes($1, $2)", [PF.juliana, [P.METAS]]);
+      expect(linhas.length).toBe(1);
+      expect(linhas[0].processo_id).toBe(P.METAS);
+      expect((linhas[0].marcadores as Record<string, unknown>[]).map(({ nome, cor, texto }) => ({ nome, cor, texto }))).toEqual([
         { nome: "Aguardando", cor: "amarelo", texto: null },
         { nome: "Urgente", cor: "vermelho", texto: "ver amanhã" },
       ]);
@@ -330,7 +334,7 @@ describe("marcadores da área", () => {
       await um("select public.alterar_marcador($1, $2, 'Prioridade', 'roxo')", [PF.juliana, a]);
       await um("select public.ativar_marcador($1, $2, false)", [PF.juliana, a]);
       await recusa("select public.marcar($1, $2, $3)", [PF.juliana, P.METAS, a], "marcador_inativo");
-      expect((await q("select nome from public.marcacoes($1, $2)", [PF.juliana, [P.METAS]])).map((r) => r.nome)).toEqual(["Aguardando"]);
+      expect((await q("select m->>'nome' as nome from public.marcacoes($1, $2), jsonb_array_elements(marcadores) m", [PF.juliana, [P.METAS]])).map((r) => r.nome)).toEqual(["Aguardando"]);
       expect((await q("select nome, ativo from public.marcadores($1, true)", [PF.juliana]))).toEqual([
         { nome: "Aguardando", ativo: true },
         { nome: "Prioridade", ativo: false },
@@ -425,7 +429,7 @@ describe("anotação da área", () => {
 describe("relacionar processos", () => {
   const andamentos = async (processo: string, acao: string) =>
     (await q("select detalhe from andamento where processo_id = $1 and acao = $2 order by criado_em, ordem", [processo, acao])).map(
-      (r) => r.detalhe as { nup: string; relacionamento_id: string },
+      (r) => r.detalhe as { nup: string },
     );
 
   it("registra nos dois processos, sem duplicata invertida, e permite relacionar de novo depois de desfazer", async () => {
@@ -433,8 +437,8 @@ describe("relacionar processos", () => {
       await quem(U.carlos); // diretoria da HEAL: vê todos os da unidade; MANUTENCAO e INVENTARIO abertos na DIR
       const nups = Object.fromEntries((await q("select id, nup from processo")).map((r) => [r.id, r.nup]));
       const r1 = (await um("select public.relacionar($1, $2, $3) as id", [PF.carlos, P.MANUTENCAO, P.INVENTARIO])).id;
-      expect(await andamentos(P.MANUTENCAO, "relacionado")).toEqual([{ nup: nups[P.INVENTARIO], relacionamento_id: r1 }]);
-      expect(await andamentos(P.INVENTARIO, "relacionado")).toEqual([{ nup: nups[P.MANUTENCAO], relacionamento_id: r1 }]);
+      expect(await andamentos(P.MANUTENCAO, "relacionado")).toEqual([{ nup: nups[P.INVENTARIO] }]);
+      expect(await andamentos(P.INVENTARIO, "relacionado")).toEqual([{ nup: nups[P.MANUTENCAO] }]);
       await recusa("select public.relacionar($1, $2, $3)", [PF.carlos, P.INVENTARIO, P.MANUTENCAO], "ja_relacionado");
       await recusa("select public.relacionar($1, $2, $2)", [PF.carlos, P.MANUTENCAO], "relacionamento_invalido");
       expect((await q("select outro_id, com_acesso from public.relacionados($1, $2)", [PF.carlos, P.INVENTARIO]))).toEqual([
@@ -493,6 +497,12 @@ describe("relacionar processos", () => {
       });
       await quem(U.roberto);
       expect((await um("select public.processo_por_nup($1, $2) as id", [PF.roberto, nupMetas])).id).toBeNull();
+      // O andamento do processo que Roberto vê registra o evento (data, autor e área: auditoria do
+      // próprio processo) e o NUP do outro, mas nenhum identificador do vínculo ou do outro processo.
+      const evento = await um("select detalhe from andamento where processo_id = $1 and acao = 'relacionado'", [P.MANUTENCAO]);
+      expect(evento.detalhe).toEqual({ nup: nupMetas });
+      expect(JSON.stringify(evento.detalhe)).not.toContain(r);
+      expect(JSON.stringify(evento.detalhe)).not.toContain(P.METAS);
       await recusa("select public.desfazer_relacionamento($1, $2)", [PF.roberto, r], "sem_permissao");
       await recusa("select * from public.relacionados($1, $2)", [PF.roberto, P.METAS], "sem_permissao");
       // Restrições da tabela: mesma entidade e par ordenado.
@@ -705,6 +715,32 @@ describe("listas grandes (mais de 1.000 registros)", () => {
       await recusa("select * from public.anotacoes($1, $2)", [PF.juliana, grande], "lista_grande");
       // O alerta conta todas as prioritárias da área no banco (não só as de uma página).
       expect((await um("select public.contar_anotacoes_prioritarias($1) as n", [PF.juliana])).n).toBe(Math.floor(N / 2));
+    });
+  });
+
+  it("página cheia com muitos marcadores por processo: nenhum marcador some no limite da API", async () => {
+    await cenario(async (quem, banco) => {
+      await muitos(banco);
+      await quem(U.juliana);
+      const marcadores: string[] = [];
+      for (let i = 1; i <= 11; i++) {
+        marcadores.push((await um("select public.criar_marcador($1, $2, 'azul') as id", [PF.juliana, `Lote ${String(i).padStart(2, "0")}`])).id);
+      }
+      // 100 processos na tela (duas colunas de 50) × 11 marcadores = 1.100 marcações.
+      await banco(
+        `insert into processo_marcador (entidade_id, processo_id, area_id, marcador_id, marcado_por)
+         select $1, ('7e000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, $2, m, $3
+         from generate_series(1, 100) n, unnest($4::uuid[]) m`,
+        [ID.entidade.HMTJ, A.HEAL_GEMOD, U.juliana, marcadores],
+      );
+      const pagina = Array.from({ length: 100 }, (_, i) => idDe(i + 1));
+      // Simula o max_rows de 1.000 do PostgREST sobre o resultado da função.
+      const linhas = await q("select processo_id, marcadores from public.marcacoes($1, $2) limit 1000", [PF.juliana, pagina]);
+      expect(linhas.length).toBe(100);
+      const todas = linhas.flatMap((l) => (l.marcadores as { marcador_id: string }[]).map((m) => m.marcador_id));
+      expect(todas.length).toBe(1100);
+      expect(new Set(todas).size).toBe(11);
+      expect(linhas.every((l) => (l.marcadores as unknown[]).length === 11)).toBe(true);
     });
   });
 

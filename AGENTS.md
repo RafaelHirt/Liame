@@ -182,7 +182,9 @@ Senha de todos: `LiameDemo2026`.
   Links internos levam sempre o perfil resolvido (`?como=<perfil>`): navegar nunca troca a área.
 - Listas: o PostgREST corta em 1.000 linhas. Nada de trazer "todos" para filtrar no app: filtro,
   contagem e paginação no banco (`count: "exact"` + `range`, ordem estável com desempate). Dados
-  auxiliares (marcações, anotações) só dos processos da página (`p_processos uuid[]`, até 200).
+  auxiliares (marcações, anotações) só dos processos da página (`p_processos uuid[]`, até 200),
+  com **uma linha por processo** (vários itens agrupados em JSON), para que o limite de linhas
+  nunca corte itens de um processo.
 - Ferramentas da área (Fase 2.2), sem leitura direta das tabelas (só funções com o perfil em uso,
   que conferem a visibilidade a cada consulta, inclusive contagens):
   - Modelos (`modelo_documento` + `modelo_documento_versao` imutável): da entidade (gerido pela
@@ -200,7 +202,9 @@ Senha de todos: `LiameDemo2026`.
   - Relacionar: o perfil em uso vê os dois processos e tem o de origem aberto na área; mesma
     entidade por FK; par ordenado e índice único do vínculo ativo; registra no andamento dos dois;
     desfazer só marca a data (nunca apaga). Sem acesso ao outro, só o NUP e `com_acesso = false`
-    (ids, data e área do vínculo vêm nulos).
+    (ids, data e área do vínculo vêm nulos). O andamento (visível a quem vê cada processo) guarda
+    só o NUP do outro: data, autor e área do evento são auditoria do próprio processo e ficam;
+    id do vínculo e dados do outro processo não entram no `detalhe`.
   - Acompanhamento especial: por área, com `grupo_acompanhamento`; não amplia acesso (some quando
     a área deixa de ver o processo).
   - Funções `returns table` em plpgsql usam `#variable_conflict use_column`.

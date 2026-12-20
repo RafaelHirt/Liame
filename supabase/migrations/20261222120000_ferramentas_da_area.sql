@@ -810,8 +810,10 @@ begin
 end $$;
 
 -- Marcações da área nos processos pedidos (a página que está na tela: até 200), só nos que o perfil vê.
+-- Uma linha por processo, com os marcadores agrupados em JSON: no máximo 200 linhas, qualquer que
+-- seja o número de marcadores por processo (o limite de 1.000 linhas da API nunca corta marcadores).
 create function public.marcacoes(p_perfil uuid, p_processos uuid[])
-returns table (processo_id uuid, marcador_id uuid, nome text, cor public.cor_marcador, texto text, marcado_em timestamptz)
+returns table (processo_id uuid, marcadores jsonb)
 language plpgsql stable security definer set search_path = '' as $$
 #variable_conflict use_column
 declare
@@ -823,13 +825,16 @@ begin
     return;
   end if;
   return query
-    select pm.processo_id, m.id, m.nome, m.cor, pm.texto, pm.marcado_em
+    select pm.processo_id,
+           jsonb_agg(jsonb_build_object('marcador_id', m.id, 'nome', m.nome, 'cor', m.cor, 'texto', pm.texto, 'marcado_em', pm.marcado_em)
+                     order by m.nome, m.id)
     from public.processo_marcador pm
     join public.marcador m on m.id = pm.marcador_id
     join public.processo p on p.id = pm.processo_id
     where pm.area_id = v_perfil.area_id and pm.processo_id = any (p_processos)
       and privado.perfil_ve_processo(v_perfil.id, p.entidade_id, p.unidade_id, p.id)
-    order by m.nome;
+    group by pm.processo_id
+    order by pm.processo_id;
 end $$;
 
 -- Processos da área do perfil em uso marcados com um marcador da área (para o filtro do Controle).
@@ -1070,8 +1075,10 @@ begin
   insert into public.processo_relacionado (entidade_id, processo_a, processo_b, criado_por, criado_area_id)
   values (v_proc.entidade_id, least(v_proc.id, v_outro.id), greatest(v_proc.id, v_outro.id), v_perfil.user_id, v_perfil.area_id)
   returning id into v_id;
-  perform privado.registrar_andamento(v_perfil, v_proc.id, 'relacionado', jsonb_build_object('nup', v_outro.nup, 'relacionamento_id', v_id));
-  perform privado.registrar_andamento(v_perfil, v_outro.id, 'relacionado', jsonb_build_object('nup', v_proc.nup, 'relacionamento_id', v_id));
+  -- Andamento (visível a quem vê cada processo): só o NUP do outro. Data, autor e área do evento
+  -- são a auditoria do próprio processo; o id do vínculo e os dados do outro processo, não.
+  perform privado.registrar_andamento(v_perfil, v_proc.id, 'relacionado', jsonb_build_object('nup', v_outro.nup));
+  perform privado.registrar_andamento(v_perfil, v_outro.id, 'relacionado', jsonb_build_object('nup', v_proc.nup));
   return v_id;
 end $$;
 
@@ -1107,8 +1114,8 @@ begin
   update public.processo_relacionado
   set desfeito_em = now(), desfeito_por = v_perfil.user_id, desfeito_area_id = v_perfil.area_id
   where id = v_rel.id;
-  perform privado.registrar_andamento(v_perfil, v_a.id, 'relacionamento_desfeito', jsonb_build_object('nup', v_b.nup, 'relacionamento_id', v_rel.id));
-  perform privado.registrar_andamento(v_perfil, v_b.id, 'relacionamento_desfeito', jsonb_build_object('nup', v_a.nup, 'relacionamento_id', v_rel.id));
+  perform privado.registrar_andamento(v_perfil, v_a.id, 'relacionamento_desfeito', jsonb_build_object('nup', v_b.nup));
+  perform privado.registrar_andamento(v_perfil, v_b.id, 'relacionamento_desfeito', jsonb_build_object('nup', v_a.nup));
 end $$;
 
 -- Relacionados de um processo (vínculos ativos). Assunto e situação só se o perfil em uso vê o outro.
