@@ -688,193 +688,413 @@ de homologação/produção → 2.4 caminho da resposta → tempo real → PDF �
 → 5 ML (com aprendizado entre entidades) → 6 E-mail. A ordem é decisão do Rafael.
 
 
-## Fase 2.5 · Implantação: ambiente Liame e ambiente do cliente (PLANO para revisão, 20/12/2026)
+## Fase 2.5 · Implantação: ambiente Liame e ambiente do cliente (PLANO v2 para revisão, 20/12/2026)
 
-Pedido do Rafael (20/12/2026). Roda **antes** da 2.4 (caminho da resposta), por decisão de ordem do
-Rafael. Hoje só os dados de teste criam entidades, e a configuração de cada cliente depende de
-quem tem acesso ao banco. Esta fase permite **implantar um cliente pela tela**:
+Pedido do Rafael (20/12/2026). Hoje só os dados de teste criam entidades, e configurar um cliente
+depende de acesso ao banco. Esta fase permite **implantar um cliente pela tela**:
 - a equipe Liame monta a entidade e as unidades;
 - a administração do cliente cuida do dia a dia da estrutura.
 
 **É mudança no modelo de dados central e nas regras de acesso:** plano → revisão do Codex →
-aprovação do Rafael → implementação em PRs separados (2.5a, 2.5b, 2.5c). Migrações novas e
-aditivas; nenhuma migração incorporada é editada.
+aprovação do Rafael → implementação em três PRs (2.5a, 2.5b, 2.5c). Migrações novas e aditivas;
+nenhuma migração incorporada é editada.
+
+**v2: o que mudou desde a v1.** A primeira auditoria do Codex (commit 74aadf2) pediu mudanças no
+plano: 3 bloqueantes, 6 importantes e 3 sugestões. Tudo foi incorporado abaixo:
+
+| Apontamento | Onde está |
+|---|---|
+| B1 · Separar a equipe Liame dos perfis dos clientes | "Equipe Liame: identidade separada e poderes delimitados" |
+| B2 · Ciclo de vida do convite | 2.5b |
+| B3 · "Ver como" realmente passivo | 2.5c: consulta de suporte própria, sem as telas operacionais |
+| I1 · Login da equipe sem perfil de cliente | "Sessão administrativa própria" |
+| I2 · Regras do organograma | "Organograma" |
+| I3 · Trocar de área sem perder trabalho | "Menu no nome do usuário" |
+| I4 · Registro administrativo completo | "Registro administrativo" |
+| I5 · Proteção da chave do Supabase | "Chave de servidor" |
+| I6 · O que cada etapa entrega | "Entregas por etapa" |
+| S1 · Painel de implantação | 2.5a, com estados da entidade (D6) |
+| S2 · Código permanente da especialidade | "Especialidades" |
+| S3 · Paginação no Ambiente Liame | "Desempenho" |
+
+### Decisões do Rafael
+
+| # | Decisão | Recomendação (Claude e Codex) | Situação |
+|---|---|---|---|
+| D1 | Como criar usuários | Link de convite individual, de uso único, válido por 72 horas, que a administração manda pelo canal da entidade. Nada sai do Liame por e-mail. | Codex: aprovar com as condições da 2.5b. **Aguarda o Rafael.** |
+| D2 | Chave de servidor do Supabase | Variável secreta da Netlify, só no servidor, com os controles da seção "Chave de servidor". | Codex: aprovar com condições. **Aguarda o Rafael.** |
+| D3 | Quem configura no cliente | Só a administração da entidade. Administração por unidade fica na Caixa das Ideias. | Codex: aprovar. **Aguarda o Rafael.** |
+| D4 | "Ver como" | Só na homologação, bloqueado fora dela no servidor e no banco. | Codex: aprovar. **Aguarda o Rafael.** |
+| D5 | Segundo fator (MFA) da equipe Liame | **Obrigatório desde a 2.5a**, mesmo na homologação. Usa o TOTP do Supabase Auth, que funciona com aplicativos autenticadores e não tem custo. Assim o hábito e os testes já existem antes de haver dados reais. | Proposta do Codex. **Aguarda o Rafael.** |
+| D6 | Estados da entidade | `implantacao` → `ativa` ⇄ `suspensa`, com as regras da seção "Estados da entidade". | Proposta do Codex. **Aguarda o Rafael.** |
 
 ### Onde roda
 
 - **Homologação = o Supabase e a Netlify de demonstração de hoje.** Produção fica na Caixa das
-  Ideias (decisão do Rafael: não agora).
-- Faixa fixa no topo: "Ambiente de homologação · dados fictícios". Ela aparece quando a variável
-  pública `NEXT_PUBLIC_LIAME_AMBIENTE=homologacao` estiver definida; quem define na Netlify é o
-  Rafael. Sem a variável, não há faixa.
+  Ideias (decisão do Rafael).
+- Faixa fixa "Ambiente de homologação · dados fictícios", ligada pela variável pública
+  `NEXT_PUBLIC_LIAME_AMBIENTE=homologacao`, que o Rafael define na Netlify.
+- O que é **bloqueio**, como o "ver como", nunca depende de variável pública. O servidor lê
+  `LIAME_AMBIENTE`, sem `NEXT_PUBLIC_`. O banco lê `plataforma_config`, que só muda por SQL,
+  pelo Rafael.
 
 ### O que já existe (não muda)
 
 A administração da entidade (`admin_entidade`) já:
 - cria unidades, áreas e órgãos;
-- marca a diretoria da unidade;
-- desativa áreas e unidades (nada é apagado);
+- marca a diretoria;
+- desativa (nada é apagado);
 - redistribui processos;
 - transfere lotação e liga ou desliga perfis.
 
 Continuam valendo:
 - a área não muda de unidade;
 - a entidade de um registro nunca muda;
-- o andamento guarda o "retrato" do caminho da área (`ator_rotulo`), então renomear não reescreve
-  o histórico.
+- o andamento guarda o retrato do caminho da área (`ator_rotulo`).
 
-### Decisões pendentes do Rafael
+### Equipe Liame: identidade separada e poderes delimitados (B1)
 
-| # | Decisão | Opções | Recomendação |
-|---|---|---|---|
-| D1 | Como criar usuários | (a) Convite por e-mail do Supabase Auth: **envia e-mail para fora**. (b) A administração define uma senha inicial, com troca obrigatória no primeiro acesso. (c) O Liame gera um link de convite de uso único, com validade, que a administração copia e manda pelo canal da entidade. | (c) na homologação: nada sai do Liame sozinho, e a pessoa escolhe a própria senha. |
-| D2 | Chave de servidor para criar contas | Criar conta no Supabase Auth exige a chave secreta do projeto **no servidor**: variável da Netlify, só no servidor, criada pelo Rafael, nunca no repositório. A alternativa é uma Edge Function do Supabase com a chave lá dentro. | Variável de servidor na Netlify, usada só pela ação "criar usuário", que confere no banco se quem pede pode criar. |
-| D3 | Quem configura no cliente | (a) Só a administração da entidade, como hoje. (b) Também um papel novo de "administração da unidade", que edita só a própria unidade. | (a) agora. (b) fica na Caixa das Ideias até um cliente pedir. |
-| D4 | "Ver como" em produção | (a) Só na homologação. (b) Também em produção, com autorização da entidade (a administração liga e desliga). | (a) agora. Produção decide depois. |
+- **Identidade separada.** Uma conta da equipe (`equipe_liame`) **nunca** tem perfil ativo em
+  entidade, e uma conta com perfil ativo nunca entra na equipe. O banco garante isso dos dois
+  lados, com gatilhos em `perfil` (incluir ou ativar) e em `equipe_liame` (incluir ou ativar).
+  - Para viver a experiência do cliente na homologação, a equipe usa contas fictícias de cliente,
+    separadas, ou o "ver como" (2.5c).
+  - A monitora Liame (`monitor_liame`) é um perfil **operacional** dentro da entidade (vê as
+    unidades que acompanha). Por isso usa uma conta de cliente, nunca a conta administrativa.
+- **Entrar e sair da equipe só por SQL, pelo Rafael.** Não há tela que conceda o papel de equipe,
+  e o Rafael é guiado como nas migrações.
+- **Desativação imediata.** `privado.e_equipe_liame()` confere a cada requisição se a conta está
+  ativa **e** se a sessão passou pelo segundo fator (`aal2`, D5). Desativar um integrante corta o
+  acesso administrativo na próxima requisição e encerra as sessões de "ver como" dele.
+- **O que a equipe pode e não pode:**
 
-### 2.5a · Estrutura: equipe Liame, especialidades, organograma, menu do usuário
+| Ação | Equipe Liame |
+|---|---|
+| Criar entidade; mudar o estado dela (D6) | ✅ com justificativa |
+| Criar e editar unidades, áreas, diretoria, organograma de qualquer entidade | ✅ |
+| Manter o catálogo de especialidades; responder pedidos | ✅ |
+| Convidar o **administrador** da entidade (2.5b) | ✅ com justificativa |
+| Conceder ou retirar `monitor_liame` | ✅ com justificativa, só para contas de cliente |
+| Conceder `area` ou `diretor` | ❌ (é da administração do cliente) |
+| Conceder papel de equipe; conceder algo a si mesma | ❌ (o banco recusa) |
+| Ler processos, documentos, minutas, anotações, assunto ou objeto | ❌ |
+| "Ver como" | só a consulta de suporte da 2.5c |
 
-**Equipe Liame (papel acima das entidades)**
-- Tabela nova `equipe_liame` (usuário, ativo, desde). Fica separada de `perfil`, porque o perfil
-  pertence a uma entidade e a equipe está acima delas.
-- Ninguém se coloca na equipe pela tela. Entrar e sair é feito por SQL, pelo Rafael, guiado como
-  as migrações. Isso evita que um erro de tela crie um superusuário.
-- A equipe Liame **não lê processos nem documentos** dos clientes. Ela vê estrutura (entidades,
-  unidades, áreas, perfis, especialidades) e contagens. A única exceção é o "ver como" (2.5c),
-  com regras próprias.
-- Tudo o que a equipe faz vai para `registro_liame`: só inclusão, sem editar nem apagar (como o
-  andamento). Cada registro tem quem fez, o quê, em qual entidade e quando.
+- **Sem autoconcessão.** Ninguém concede perfil ou privilégio à própria conta. Valem a separação
+  de identidades e a conferência `usuário convidado ≠ quem convida`, também para a administração
+  do cliente.
+- **Justificativa obrigatória** (texto de 10 a 500 caracteres) nas concessões privilegiadas:
+  administrador, monitor, mudança de estado da entidade e abertura de "ver como". Ela fica no
+  registro administrativo.
 
-**Ambiente Liame** (`/liame`, com layout e menu próprios, só para a equipe)
-- **Entidades:** lista e criação (sigla, nome). Ao criar, também se criam o primeiro usuário de
-  administração da entidade (depende da 2.5b) e os órgãos externos iniciais.
-- **Entidade › unidades e áreas:** as mesmas operações que a administração do cliente já tem,
-  feitas pela equipe durante a implantação.
-- **Especialidades:** catálogo **único do Liame**, igual para todas as entidades (nome,
-  descrição, ativa). Só a equipe cria, edita e desativa.
-- **Pedidos de especialidade:** a administração do cliente pede uma especialidade nova. A equipe
-  aprova (cria no catálogo) ou recusa, com motivo.
-- **Monitores:** o papel `monitor_liame` ("concedido só pela Liame") passa a ser dado por aqui.
-- **Registro:** consulta ao `registro_liame`.
-- A pessoa entra pelo mesmo login. Quem é da equipe vê "Ambiente Liame" no menu do usuário.
+### Sessão administrativa própria (I1)
 
-**Especialidade da área**
-- A área ganha a coluna `especialidade_id`, que referencia o catálogo. Pode ser nula, com o
-  rótulo "A definir", para não travar as áreas que já existem.
-- Só aceita especialidade ativa. Desativar uma especialidade não mexe nas áreas que já a usam:
-  elas continuam mostrando a especialidade, com o selo "desativada".
-- Na tela de áreas: "Gerência de Planejamento · Financeiro".
-- Serve de base para a classificação manual (exemplos rotulados para o ML, Fase 5). Isso não
-  entra nesta fase.
+- Hoje, quem entra sem perfil ativo volta ao login (`sessao.ts`). Fica assim para o app do
+  cliente, e o `/liame` ganha uma sessão própria (`obterSessaoLiame`), autorizada só pela equipe.
+- Depois do login:
+  - quem é da equipe vai para `/liame`, passando antes pela tela do segundo fator se ainda não
+    passou;
+  - quem tem perfil vai para o Início;
+  - quem não tem nenhum dos dois vê "sem acesso".
+- E2E: uma pessoa da equipe sem nenhum vínculo com cliente entra e usa o `/liame`; uma conta de
+  cliente que tenta abrir `/liame` é recusada.
 
-**Organograma ("ligada diretamente a")**
-- A área ganha a coluna `ligada_a_id`, que referencia outra área. Pode ser nula: é o topo da
-  unidade ou da entidade.
-- O banco garante:
+### Estados da entidade (D6, S1)
+
+| Estado | Quem acessa | Observações |
+|---|---|---|
+| `implantacao` | Equipe Liame (estrutura); administração da entidade (estrutura e usuários) | Perfis `area` e `diretor` podem ser criados, mas **não entram** no app operacional até a ativação. Sem processos. |
+| `ativa` | Todos, conforme as regras de hoje | Estado das entidades que já existem (a migração marca HMTJ e FAUR como `ativa`). |
+| `suspensa` | Nenhum usuário da entidade entra. A equipe vê só a estrutura. | Os dados ficam preservados, e nada é apagado. Voltar a `ativa` exige justificativa. |
+
+- A regra entra no ajudante central de acesso (`privado.entidades_do_usuario`). Por isso tem teste
+  de banco de cada estado em cada tabela operacional.
+- **Painel de implantação** (S1) na tela da entidade, no `/liame`, calculado dos dados: cadastro,
+  unidades, áreas, diretorias, especialidades, organograma, administrador ativado e monitores.
+  Mostra o percentual e o que falta. **Ativar exige os itens obrigatórios** (unidade com
+  diretoria, áreas com especialidade, administrador ativado).
+
+### Ambiente Liame (`/liame`, layout e menu próprios)
+
+- **Entidades:** lista paginada, com busca e filtro por estado; criação com sigla, nome e órgãos
+  externos iniciais. Nasce em `implantacao`.
+- **Entidade › painel de implantação, unidades, áreas, organograma consolidado.**
+- **Especialidades:** o catálogo, e os pedidos dos clientes (aprovar cria no catálogo; recusar
+  pede motivo).
+- **Monitores:** conceder e retirar `monitor_liame`.
+- **Registro administrativo:** consulta filtrada e paginada.
+- **Suporte** (2.5c).
+
+### Especialidades (S2)
+
+- Catálogo **único do Liame**: `codigo` permanente (ex.: FIN, ASS, PLA, JUR, ENG, RH; 2 a 6
+  letras maiúsculas, único, imutável), nome, descrição e ativa. O nome pode mudar; o código nunca
+  muda. É o código que o ML e os indicadores vão usar.
+- A área ganha `especialidade_id`, que pode ser nula ("A definir", para não travar as áreas que
+  já existem). Só aceita especialidade ativa. Desativar não mexe nas áreas que já a usam: elas
+  mostram o selo "desativada".
+- Pedido de especialidade nova: a administração do cliente pede, com nome e motivo, e a equipe
+  responde. Fica paginado.
+
+### Organograma (I2)
+
+- A área ganha `ligada_a_id`, que pode ser nula: é o topo. Regras **no banco**:
   - mesma entidade;
-  - se a área é de uma unidade, ela se liga a uma área da mesma unidade ou a uma área da
-    entidade sem unidade (ex.: superintendência);
-  - sem ciclos (uma área não pode ficar abaixo de si mesma);
-  - não liga a área desativada.
-- Desativar uma área que tem áreas ligadas a ela: a tela avisa e pede para religar antes.
-- Tela **Organograma** (por unidade): árvore recuada e navegável por teclado (sigla, nome,
-  especialidade, quantas pessoas). Um desenho gráfico fica para depois, na Caixa das Ideias.
-- **Não muda tramitação nem visibilidade.** O organograma é informação. Quem vê qual processo
-  continua igual.
+  - área **corporativa** (sem unidade) só se liga a outra área corporativa;
+  - área de **unidade** se liga a uma área da própria unidade ou a uma área corporativa;
+  - sem ciclos, **também com edições ao mesmo tempo**: o gatilho pega uma trava da entidade
+    (`pg_advisory_xact_lock`) antes de percorrer a cadeia, então duas edições da mesma entidade
+    nunca validam em paralelo;
+  - não liga a área desativada, e **não desativa área com subordinadas ativas** (o banco recusa
+    e a tela pede para religar antes);
+  - toda mudança de subordinação vai para o registro administrativo (antes → depois).
+- Exemplo de forma esperada (convenção, não obrigação):
 
-**Administração do cliente**
-- Na tela "Unidades e áreas":
+```
+HMTJ
+├── Diretoria Executiva            (corporativa)
+│   ├── Superintendência Financeira
+│   └── Superintendência Assistencial
+├── HEAL
+│   └── Diretoria Geral
+│       ├── GEMOD · GEFIN · GEPES
+└── HCRI
+    └── Diretoria Geral
+        ├── GEMOD · GEFIN
+```
+
+- Telas: organograma **da unidade** e **consolidado da entidade**, como árvore recuada,
+  navegável por teclado, com sigla, nome, especialidade e quantidade de pessoas. Em organograma
+  grande, carrega por unidade e expande sob demanda.
+- **Não dá acesso a processos.** O organograma é informação; quem vê qual processo continua igual.
+
+### Administração do cliente
+
+- Em "Unidades e áreas":
   - editar o nome, a especialidade e o "ligada a" da área;
   - pedir especialidade nova;
   - ver o organograma.
-- A sigla continua como está hoje. Mudar sigla fica de fora, para não confundir a busca e os
-  usuários; o histórico já está protegido pelo retrato.
+- A sigla não muda (fica de fora). Toda alteração vai para o registro administrativo da própria
+  entidade.
 
-**Menu no nome do usuário** (canto superior direito)
-- Um botão com o nome e o papel abre o menu:
-  - **Minhas áreas:** os perfis da pessoa; escolher um troca a "Área em que estou" na tela atual,
-    mantendo o endereço e trocando só `como`;
-  - **Ambiente Liame** (só equipe);
-  - **Ver como outro usuário** (só equipe e só onde for permitido; 2.5c);
-  - **Sair**.
-- Acessibilidade: botão com `aria-expanded`, Esc fecha, foco volta ao botão, navegação por setas.
+### Menu no nome do usuário (I3)
 
-### 2.5b · Usuários (depende de D1 e D2)
+- Um botão com o nome e o papel abre o menu: **Minhas áreas** (perfis), **Ambiente Liame** (não
+  aparece para cliente, porque as identidades são separadas), **Sair**. Acessibilidade:
+  `aria-expanded`, Esc fecha, foco volta, setas navegam.
+- **Trocar de área com segurança:**
+  - **Edição em andamento:** formulários com texto digitado (despacho, resposta, anotação,
+    encaminhar) se registram como "em edição". Trocar de área pede confirmação: "Há texto não
+    salvo neste formulário. Trocar de área descarta o texto."
+  - **Destino:** nas telas de lista (Início, Controle, Pesquisa, Retornos, Acompanhamento,
+    Marcadores, Modelos), vai para a mesma tela **só com `como`**. Filtros, marcador, página e
+    `volta` da área anterior são descartados.
+  - Na tela de um processo, o servidor confere de novo o acesso com o novo perfil. Se não houver
+    acesso, vai para o Controle com o aviso "Este processo não está disponível na área
+    escolhida". **Trocar de área não registra recebimento:** o recebimento só acontece ao abrir
+    pelo Controle, e não numa troca de perfil na mesma tela.
+  - **Nada passa de um perfil para outro:** os formulários são montados de novo por perfil (chave
+    = id do perfil), então minutas e campos nunca são reaproveitados.
 
-- A administração do cliente (e a equipe, durante a implantação) cria o usuário: nome, e-mail,
-  área ou áreas e papel. Isso gera o perfil (vínculo) na mesma operação.
-- Pela opção (c) recomendada:
-  - o Liame gera um link de uso único com validade de 72 horas;
-  - quem criou copia o link e manda pelo canal da entidade;
-  - a pessoa define a própria senha.
-  - O link nunca aparece em log, e só o hash dele fica no banco.
-- Usuário que já existe em outra entidade: ganha só o perfil novo. O e-mail é único no Auth.
-- Desligar usuário = desativar todos os perfis na entidade. A conta não é apagada; o histórico
-  continua com o nome.
+### Registro administrativo (I4)
 
-### 2.5c · Ver como outro usuário (homologação; D4)
+- Tabela `registro_administrativo`, só inclusão (gatilhos recusam alterar, apagar e truncar), com:
+  - id do evento;
+  - autor real (usuário) e tipo do autor: equipe, administração da entidade ou sistema;
+  - entidade afetada;
+  - operação;
+  - tabela e id do registro afetado;
+  - **antes** e **depois**, só com uma lista de campos permitidos (ids, siglas, nomes de área,
+    papel, situação); e-mail aparece mascarado (`j***@dominio`);
+  - data e hora;
+  - justificativa;
+  - resultado (sucesso ou recusa).
+- Cobre a equipe **e** as alterações administrativas do cliente: gatilhos em unidade, área,
+  perfil, órgão, monitor, especialidade e estado da entidade; funções de convite e de "ver como".
+- **Recusas de permissão:** as funções privilegiadas conferem a permissão antes de agir. Na
+  recusa, gravam o evento como `recusa` e devolvem um erro sem desfazer esse registro (a recusa é
+  resultado, não exceção). Erros de validação de dados não são registrados.
+- **Acesso:**
+  - a equipe vê tudo;
+  - a administração da entidade vê os eventos da própria entidade, inclusive as sessões de "ver
+    como" feitas nela;
+  - ninguém mais vê.
+- **Retenção:** proposta de 5 anos, a confirmar juridicamente; fica na Caixa das Ideias para a
+  fase de produção.
+- **Nunca registrar** senhas, tokens, links de convite ou chaves.
 
-É a parte mais sensível. Por isso fica num PR próprio, depois da 2.5a e da 2.5b.
-- **Só leitura:** a equipe vê o Liame como a pessoa vê (Início, Controle, Pesquisa, processo),
-  mas qualquer ação é recusada **no banco**, não só escondida na tela.
-- **Sem conteúdo de documento:** `ler_documento` recusa enquanto o "ver como" estiver ativo.
-  Aparecem só tramitação, prazos e responsáveis.
-- **Sessão registrada:**
-  - tabela `ver_como_sessao` (quem, como quem, motivo, início, fim), com até 30 minutos;
-  - faixa fixa "Vendo como Fulano · só leitura · Encerrar";
-  - cada abertura e encerramento vai para `registro_liame`.
-- **Como funciona por dentro (para o Codex avaliar):** o login da pessoa **nunca** é assumido. O
-  servidor manda o perfil-alvo num cabeçalho próprio, e as funções de leitura aceitam esse perfil
-  somente se houver uma sessão ativa da equipe para ele. As funções que gravam continuam usando
-  quem realmente está logado e recusam durante a sessão.
-- Liga só onde D4 permitir. Na homologação, sim.
+### Chave de servidor (I5, D2)
+
+- Nome `SUPABASE_SECRET_KEY`, **sem** `NEXT_PUBLIC_`. Fica num módulo único,
+  `src/lib/supabase/admin.ts`, com `import "server-only"`.
+- Um único uso: **criar a conta no Auth ao aceitar um convite** (2.5b), e só depois de o banco
+  validar o convite. Emitir convite, revogar e o resto do Liame continuam com a identidade do
+  usuário e com RLS.
+- Na Netlify, o Rafael define a variável **só para o contexto de produção do site de
+  homologação**: sem deploy previews e sem branch deploys. Nos previews, aceitar convite mostra
+  "indisponível neste ambiente". Cada ambiente tem a sua chave, e a produção futura terá outra.
+- **Rotação:** criar uma chave nova no Supabase, trocar na Netlify, publicar e revogar a antiga.
+  O passo a passo fica no README.
+- Erros do Auth viram mensagem genérica, sem a chave e sem detalhes internos em log ou na tela.
+
+### 2.5b · Usuários e convites (B2, D1)
+
+**Modelo**
+- `convite`:
+  - `id`, `entidade_id`, `email` (normalizado em minúsculas), `nome`;
+  - `token_hash` (SHA-256; o link tem 256 bits aleatórios e **não é guardado**);
+  - `expira_em` (72 horas);
+  - `situacao`: pendente, aceito, revogado ou substituído. "Expirado" é calculado
+    (`pendente` e `expira_em < agora`), sem rotina em segundo plano;
+  - `criado_por`, `justificativa`, `aceito_por`, `aceito_em`, `revogado_por`, `revogado_em`,
+    `substituido_por`.
+- `convite_vinculo`: os perfis que o aceite cria (papel, unidade, área). Um convite pode trazer
+  várias áreas.
+- Só um convite **pendente** por entidade e e-mail (índice único parcial). **Reemitir** marca o
+  anterior como substituído e cria o novo na mesma transação.
+
+**Fluxo**
+1. **Emitir** (`public.emitir_convite`):
+   - quem pode: a administração da entidade, para os papéis de hoje, ou a equipe, só para
+     administrador, com justificativa;
+   - devolve o link **uma vez**;
+   - não cria conta no Auth;
+   - a resposta nunca diz se o e-mail já existe no Liame ou em outra entidade.
+2. **Abrir o link** (`/convite/<token>`): a consulta mostra só o nome da entidade e o e-mail
+   mascarado. Link inválido, vencido, revogado ou substituído dá a mesma mensagem: "Convite
+   inválido ou vencido. Peça um novo à administração."
+3. **Aceitar:**
+   - **Conta nova:** a pessoa define a senha. O servidor cria a conta no Auth para aquele e-mail,
+     com e-mail confirmado: ter o link é a prova de identidade, porque ele chegou pelo canal da
+     entidade. Se a conta já existir, segue o caminho de conta existente.
+   - **Conta existente:** a pessoa entra com a própria senha, que **é preservada**, assim como os
+     outros vínculos.
+   - Depois, já autenticada, `public.aceitar_convite(token)`:
+     - trava o convite (`for update`);
+     - confere se está pendente, se não venceu, se o e-mail da conta é o do convite e se a conta
+       não é da equipe;
+     - cria os perfis do convite;
+     - marca como aceito.
+     Tudo numa transação só.
+   - **O vínculo só fica ativo depois do aceite.**
+4. **Revogar:** a administração revoga um pendente.
+5. **Desligar:** desativa os perfis **só da entidade administrada**. A conta continua, e o
+   histórico segue com o nome.
+
+**Falhas e concorrência**
+- **Falha parcial (conta criada, aceite falhou):** a conta existe sem perfil, ou seja, sem
+  acesso. Repetir o mesmo link segue o caminho de conta existente e conclui. Nada duplica: o Auth
+  tem e-mail único, e o aceite é atômico e só passa uma vez.
+- **Aceite ao mesmo tempo em duas sessões:** a trava faz só uma concluir. A outra recebe
+  "convite já utilizado".
+- **Isolamento:** a administração da entidade A nunca vê vínculos da pessoa em outras entidades.
+  As listas de usuários filtram pelos perfis da própria entidade.
+- **Registro:** emissão, reemissão, aceite, revogação e tentativas recusadas, sem o link.
+
+### 2.5c · Ver como (B3, D4)
+
+**Mudança da v1:** a equipe **não navega pelas telas operacionais**, como Início, Controle e
+processo. Essas telas registram recebimento ao abrir e carregam anotações, marcadores, modelos e
+minutas. O "ver como" passa a ser uma **consulta de suporte própria**, em `/liame/suporte`,
+alimentada por funções que devolvem só os campos permitidos.
+
+| Informação ou operação | Ver como |
+|---|---|
+| Controle da área (lista), contadores, NUP, tipo, órgão, prazos, áreas atuais, responsáveis, situação da tramitação, sequência do andamento (ação, área, data) | ✅ |
+| Texto de documentos, minutas, anotações, conteúdo de despachos, **assunto e objeto** | ❌ (não são devolvidos) |
+| Registrar recebimento ou ciência; atribuir ou assumir; encaminhar; alterar cadastro; exportar | ❌ (as funções de suporte não gravam nada além do próprio registro) |
+
+- **Sessão** (`ver_como_sessao`):
+  - quem, perfil consultado, justificativa;
+  - início, `expira_em` = início + 30 minutos, **sem renovação**;
+  - encerramento e motivo: manual, expirou, equipe desativada, perfil desativado ou entidade
+    suspensa.
+- **Toda função de suporte valida a sessão no banco a cada chamada:**
+  - quem chama está ativo e com segundo fator;
+  - o perfil consultado está ativo;
+  - a entidade não está suspensa;
+  - a sessão está dentro do prazo;
+  - `plataforma_config.ver_como_habilitado` está ligado.
+  Se alguma falhar, a sessão é encerrada com o motivo.
+- **Registro:** início, justificativa, **cada consulta** (`ver_como_consulta`: sessão, função,
+  processo, quando) e encerramento. A administração da entidade vê essas sessões no registro.
+- **Fora da homologação:** desligado no servidor (`LIAME_AMBIENTE`) e no banco
+  (`plataforma_config`, só por SQL).
+- Faixa fixa: "Vendo como Fulano · só leitura · encerra em 23 min · Encerrar".
+
+### Entregas por etapa (I6)
+
+| Etapa | Resultado | Teste ponta a ponta |
+|---|---|---|
+| 2.5a | Equipe Liame com sessão própria e MFA; entidade criada em implantação, com unidades, áreas, diretorias, especialidades e organograma; painel de implantação; registro administrativo; menu do usuário; faixa de homologação | Equipe monta uma entidade fictícia até o painel mostrar só "administrador pendente" |
+| 2.5b | Primeiro administrador convidado e ativado após o aceite; administração do cliente convida as áreas; ativação da entidade | **Implantação completa até o primeiro processo** |
+| 2.5c | Suporte supervisionado por "ver como" | Sessão, consulta, expiração e registro |
+
+### Desempenho (S3)
+
+Paginação, busca e filtros **no banco** para entidades, usuários, perfis, convites, pedidos de
+especialidade, registro administrativo e consultas de suporte. Organograma carregado por unidade.
+O Ambiente Liame nunca carrega todos os usuários de todos os clientes. Índices junto com cada
+tabela nova.
 
 ### Banco (resumo)
 
 | Item | Tipo |
 |---|---|
-| `equipe_liame`, `especialidade`, `pedido_especialidade`, `registro_liame`, `ver_como_sessao` | Tabelas novas, com RLS |
-| `area.especialidade_id`, `area.ligada_a_id` | Colunas novas, que podem ser nulas |
-| `privado.e_equipe_liame()` | Ajudante de acesso |
-| `public.criar_entidade`, `public.responder_pedido_especialidade` | Funções novas, com registro |
-| Validação do organograma (mesma entidade e unidade, sem ciclos) | Gatilho novo |
-| Políticas da equipe sobre a estrutura: ler tudo; criar e alterar estrutura | Políticas novas; **nenhuma política existente é afrouxada** |
+| `equipe_liame`, `plataforma_config`, `especialidade`, `pedido_especialidade`, `registro_administrativo`, `convite`, `convite_vinculo`, `ver_como_sessao`, `ver_como_consulta` | Tabelas novas, com RLS |
+| `entidade.situacao`, `area.especialidade_id`, `area.ligada_a_id` | Colunas novas (`situacao` padrão `ativa` para as que já existem) |
+| `privado.e_equipe_liame()` (ativa + `aal2`), separação de identidades, organograma com trava, registro por gatilho | Ajudantes e gatilhos |
+| `criar_entidade`, `mudar_situacao_entidade`, `responder_pedido_especialidade`, `emitir_convite`, `revogar_convite`, `aceitar_convite`, `abrir_ver_como`, `encerrar_ver_como`, `suporte_*` | Funções novas |
+| `privado.entidades_do_usuario` passa a considerar o estado da entidade | Mudança em ajudante central, com testes de cada estado |
+| Nenhuma política existente é afrouxada | |
 
 ### Testes
 
-- **Banco:**
-  - equipe cria entidade e unidade, e a administração do cliente **não** cria entidade;
-  - a administração da entidade A não toca na B;
-  - catálogo de especialidades: só a equipe grava, e o cliente só pede;
-  - organograma: ciclo recusado, outra entidade recusada, outra unidade recusada, área
-    desativada recusada;
-  - a equipe não lê processo nem documento;
-  - `registro_liame` não aceita alteração nem exclusão;
-  - 2.5b: o link expira e só serve uma vez, e o usuário de outra entidade ganha só o perfil;
-  - 2.5c: gravação recusada, documento recusado, sessão vencida sem acesso, registro criado.
-- **Unidade:** árvore do organograma (montagem e ordem), textos do menu, validação do link.
-- **E2E:**
-  - a equipe monta uma entidade fictícia nova, do zero até o primeiro processo;
-  - a administração cria uma área com especialidade e "ligada a" e a vê no organograma;
-  - o menu troca a área em uso sem sair da tela;
-  - a faixa de homologação aparece;
-  - 2.5c: faixa "Vendo como" e ação recusada.
-- **Dados de teste:** um usuário fictício da equipe (`implantacao@liame.test`) e especialidades
-  de exemplo. Nada real.
+Além dos testes da v1 (catálogo, organograma básico, isolamento entre entidades, registro sem
+alteração), entram os cenários pedidos pelo Codex:
+
+| Cenário | Prioridade | Etapa |
+|---|---|---|
+| Autoconcessão de perfil ou privilégio recusada (equipe e cliente) | Crítica | 2.5a |
+| Conta da equipe não recebe perfil; conta com perfil não entra na equipe | Crítica | 2.5a |
+| Equipe autentica sem perfil de cliente e usa `/liame`; cliente não abre `/liame` | Alta | 2.5a |
+| Sem segundo fator, a equipe não tem acesso administrativo | Alta | 2.5a |
+| Integrante desativado perde o acesso na próxima requisição | Alta | 2.5a |
+| Estados da entidade: implantação, ativa e suspensa em cada tabela operacional | Crítica | 2.5a |
+| Organograma: corporativa × unidade, ciclo, área desativada, desativar com subordinadas, **duas edições simultâneas** | Alta | 2.5a |
+| Troca de área com formulário em edição (aviso; nada reaproveitado; sem recebimento) | Alta | 2.5a |
+| Registro: campos, mascaramento, recusa registrada, acesso por entidade | Alta | 2.5a |
+| Convite aceito ao mesmo tempo por duas sessões | Crítica | 2.5b |
+| Convite revogado, substituído ou vencido | Alta | 2.5b |
+| Falha parcial entre Auth e aceite: repetir conclui sem duplicar | Alta | 2.5b |
+| Usuário em duas entidades: senha preservada, isolamento mantido, desligamento só na entidade | Crítica | 2.5b |
+| Ver como não registra recebimento nem ciência e não altera o andamento | Crítica | 2.5c |
+| Ver como não devolve minutas, anotações, documentos, assunto ou objeto | Crítica | 2.5c |
+| Sessão de suporte vencida, encerrada ou com perfil ou equipe desativados | Crítica | 2.5c |
+| Ver como desligado fora da homologação (servidor e banco) | Crítica | 2.5c |
+
+Os dados de teste são fictícios: a conta da equipe `implantacao@liame.test` (sem perfil de
+cliente) e especialidades de exemplo.
+
+### Ordem das fases depois da 2.5 (recomendação do Codex; a decisão é do Rafael)
+
+2.5a → 2.5b → 2.5c → segurança e endurecimento da plataforma → 2.3.2 desempenho e carga →
+homologação e produção separadas → 2.4 caminho da resposta → tempo real → documentos e PDF →
+Fase 3 IA (segue suspensa até consolidar segurança, organização processual e desempenho).
 
 ### Fora desta fase (Caixa das Ideias)
 
-- Produção.
-- MFA e SSO.
+- Produção e retenção jurídica do registro.
+- SSO.
 - Organograma gráfico.
 - Administração da unidade (D3b).
 - Mudar sigla.
-- Classificação de ofícios por especialidade (ML).
-- Convite por e-mail (D1a), se não for escolhido agora.
+- Classificação por especialidade (ML).
+- Convite por e-mail (D1a).
 
 ### Entrega
 
-Este plano vai em PR de rascunho só de documentação, para revisão do Codex. Depois da aprovação
-do Rafael (com D1–D4 respondidas), vêm 2.5a, 2.5b e 2.5c, cada uma com PR em rascunho, CI verde e
-auditoria. Nada vai ao Supabase hospedado sem aprovação; a migração de cada parte é guiada para o
-Rafael rodar depois do merge.
+Este plano vai em PR de rascunho só de documentação. Depois da nova revisão do Codex e da
+aprovação do Rafael (D1–D6), vêm 2.5a, 2.5b e 2.5c, cada uma com PR em rascunho, CI verde e
+auditoria. Nada vai ao Supabase hospedado sem aprovação. A migração e a configuração na Netlify
+(variáveis, MFA) de cada parte são guiadas para o Rafael fazer depois do merge.
