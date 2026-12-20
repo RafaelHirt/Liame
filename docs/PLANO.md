@@ -687,3 +687,194 @@ Até lá, vale a regra atual (isolamento total por entidade).
 de homologação/produção → 2.4 caminho da resposta → tempo real → PDF → 3 IA → 4 Monitor e diretoria
 → 5 ML (com aprendizado entre entidades) → 6 E-mail. A ordem é decisão do Rafael.
 
+
+## Fase 2.5 · Implantação: ambiente Liame e ambiente do cliente (PLANO para revisão, 20/12/2026)
+
+Pedido do Rafael (20/12/2026). Roda **antes** da 2.4 (caminho da resposta), por decisão de ordem do
+Rafael. Hoje só os dados de teste criam entidades, e a configuração de cada cliente depende de
+quem tem acesso ao banco. Esta fase permite **implantar um cliente pela tela**:
+- a equipe Liame monta a entidade e as unidades;
+- a administração do cliente cuida do dia a dia da estrutura.
+
+**É mudança no modelo de dados central e nas regras de acesso:** plano → revisão do Codex →
+aprovação do Rafael → implementação em PRs separados (2.5a, 2.5b, 2.5c). Migrações novas e
+aditivas; nenhuma migração incorporada é editada.
+
+### Onde roda
+
+- **Homologação = o Supabase e a Netlify de demonstração de hoje.** Produção fica na Caixa das
+  Ideias (decisão do Rafael: não agora).
+- Faixa fixa no topo: "Ambiente de homologação · dados fictícios". Ela aparece quando a variável
+  pública `NEXT_PUBLIC_LIAME_AMBIENTE=homologacao` estiver definida; quem define na Netlify é o
+  Rafael. Sem a variável, não há faixa.
+
+### O que já existe (não muda)
+
+A administração da entidade (`admin_entidade`) já:
+- cria unidades, áreas e órgãos;
+- marca a diretoria da unidade;
+- desativa áreas e unidades (nada é apagado);
+- redistribui processos;
+- transfere lotação e liga ou desliga perfis.
+
+Continuam valendo:
+- a área não muda de unidade;
+- a entidade de um registro nunca muda;
+- o andamento guarda o "retrato" do caminho da área (`ator_rotulo`), então renomear não reescreve
+  o histórico.
+
+### Decisões pendentes do Rafael
+
+| # | Decisão | Opções | Recomendação |
+|---|---|---|---|
+| D1 | Como criar usuários | (a) Convite por e-mail do Supabase Auth: **envia e-mail para fora**. (b) A administração define uma senha inicial, com troca obrigatória no primeiro acesso. (c) O Liame gera um link de convite de uso único, com validade, que a administração copia e manda pelo canal da entidade. | (c) na homologação: nada sai do Liame sozinho, e a pessoa escolhe a própria senha. |
+| D2 | Chave de servidor para criar contas | Criar conta no Supabase Auth exige a chave secreta do projeto **no servidor**: variável da Netlify, só no servidor, criada pelo Rafael, nunca no repositório. A alternativa é uma Edge Function do Supabase com a chave lá dentro. | Variável de servidor na Netlify, usada só pela ação "criar usuário", que confere no banco se quem pede pode criar. |
+| D3 | Quem configura no cliente | (a) Só a administração da entidade, como hoje. (b) Também um papel novo de "administração da unidade", que edita só a própria unidade. | (a) agora. (b) fica na Caixa das Ideias até um cliente pedir. |
+| D4 | "Ver como" em produção | (a) Só na homologação. (b) Também em produção, com autorização da entidade (a administração liga e desliga). | (a) agora. Produção decide depois. |
+
+### 2.5a · Estrutura: equipe Liame, especialidades, organograma, menu do usuário
+
+**Equipe Liame (papel acima das entidades)**
+- Tabela nova `equipe_liame` (usuário, ativo, desde). Fica separada de `perfil`, porque o perfil
+  pertence a uma entidade e a equipe está acima delas.
+- Ninguém se coloca na equipe pela tela. Entrar e sair é feito por SQL, pelo Rafael, guiado como
+  as migrações. Isso evita que um erro de tela crie um superusuário.
+- A equipe Liame **não lê processos nem documentos** dos clientes. Ela vê estrutura (entidades,
+  unidades, áreas, perfis, especialidades) e contagens. A única exceção é o "ver como" (2.5c),
+  com regras próprias.
+- Tudo o que a equipe faz vai para `registro_liame`: só inclusão, sem editar nem apagar (como o
+  andamento). Cada registro tem quem fez, o quê, em qual entidade e quando.
+
+**Ambiente Liame** (`/liame`, com layout e menu próprios, só para a equipe)
+- **Entidades:** lista e criação (sigla, nome). Ao criar, também se criam o primeiro usuário de
+  administração da entidade (depende da 2.5b) e os órgãos externos iniciais.
+- **Entidade › unidades e áreas:** as mesmas operações que a administração do cliente já tem,
+  feitas pela equipe durante a implantação.
+- **Especialidades:** catálogo **único do Liame**, igual para todas as entidades (nome,
+  descrição, ativa). Só a equipe cria, edita e desativa.
+- **Pedidos de especialidade:** a administração do cliente pede uma especialidade nova. A equipe
+  aprova (cria no catálogo) ou recusa, com motivo.
+- **Monitores:** o papel `monitor_liame` ("concedido só pela Liame") passa a ser dado por aqui.
+- **Registro:** consulta ao `registro_liame`.
+- A pessoa entra pelo mesmo login. Quem é da equipe vê "Ambiente Liame" no menu do usuário.
+
+**Especialidade da área**
+- A área ganha a coluna `especialidade_id`, que referencia o catálogo. Pode ser nula, com o
+  rótulo "A definir", para não travar as áreas que já existem.
+- Só aceita especialidade ativa. Desativar uma especialidade não mexe nas áreas que já a usam:
+  elas continuam mostrando a especialidade, com o selo "desativada".
+- Na tela de áreas: "Gerência de Planejamento · Financeiro".
+- Serve de base para a classificação manual (exemplos rotulados para o ML, Fase 5). Isso não
+  entra nesta fase.
+
+**Organograma ("ligada diretamente a")**
+- A área ganha a coluna `ligada_a_id`, que referencia outra área. Pode ser nula: é o topo da
+  unidade ou da entidade.
+- O banco garante:
+  - mesma entidade;
+  - se a área é de uma unidade, ela se liga a uma área da mesma unidade ou a uma área da
+    entidade sem unidade (ex.: superintendência);
+  - sem ciclos (uma área não pode ficar abaixo de si mesma);
+  - não liga a área desativada.
+- Desativar uma área que tem áreas ligadas a ela: a tela avisa e pede para religar antes.
+- Tela **Organograma** (por unidade): árvore recuada e navegável por teclado (sigla, nome,
+  especialidade, quantas pessoas). Um desenho gráfico fica para depois, na Caixa das Ideias.
+- **Não muda tramitação nem visibilidade.** O organograma é informação. Quem vê qual processo
+  continua igual.
+
+**Administração do cliente**
+- Na tela "Unidades e áreas":
+  - editar o nome, a especialidade e o "ligada a" da área;
+  - pedir especialidade nova;
+  - ver o organograma.
+- A sigla continua como está hoje. Mudar sigla fica de fora, para não confundir a busca e os
+  usuários; o histórico já está protegido pelo retrato.
+
+**Menu no nome do usuário** (canto superior direito)
+- Um botão com o nome e o papel abre o menu:
+  - **Minhas áreas:** os perfis da pessoa; escolher um troca a "Área em que estou" na tela atual,
+    mantendo o endereço e trocando só `como`;
+  - **Ambiente Liame** (só equipe);
+  - **Ver como outro usuário** (só equipe e só onde for permitido; 2.5c);
+  - **Sair**.
+- Acessibilidade: botão com `aria-expanded`, Esc fecha, foco volta ao botão, navegação por setas.
+
+### 2.5b · Usuários (depende de D1 e D2)
+
+- A administração do cliente (e a equipe, durante a implantação) cria o usuário: nome, e-mail,
+  área ou áreas e papel. Isso gera o perfil (vínculo) na mesma operação.
+- Pela opção (c) recomendada:
+  - o Liame gera um link de uso único com validade de 72 horas;
+  - quem criou copia o link e manda pelo canal da entidade;
+  - a pessoa define a própria senha.
+  - O link nunca aparece em log, e só o hash dele fica no banco.
+- Usuário que já existe em outra entidade: ganha só o perfil novo. O e-mail é único no Auth.
+- Desligar usuário = desativar todos os perfis na entidade. A conta não é apagada; o histórico
+  continua com o nome.
+
+### 2.5c · Ver como outro usuário (homologação; D4)
+
+É a parte mais sensível. Por isso fica num PR próprio, depois da 2.5a e da 2.5b.
+- **Só leitura:** a equipe vê o Liame como a pessoa vê (Início, Controle, Pesquisa, processo),
+  mas qualquer ação é recusada **no banco**, não só escondida na tela.
+- **Sem conteúdo de documento:** `ler_documento` recusa enquanto o "ver como" estiver ativo.
+  Aparecem só tramitação, prazos e responsáveis.
+- **Sessão registrada:**
+  - tabela `ver_como_sessao` (quem, como quem, motivo, início, fim), com até 30 minutos;
+  - faixa fixa "Vendo como Fulano · só leitura · Encerrar";
+  - cada abertura e encerramento vai para `registro_liame`.
+- **Como funciona por dentro (para o Codex avaliar):** o login da pessoa **nunca** é assumido. O
+  servidor manda o perfil-alvo num cabeçalho próprio, e as funções de leitura aceitam esse perfil
+  somente se houver uma sessão ativa da equipe para ele. As funções que gravam continuam usando
+  quem realmente está logado e recusam durante a sessão.
+- Liga só onde D4 permitir. Na homologação, sim.
+
+### Banco (resumo)
+
+| Item | Tipo |
+|---|---|
+| `equipe_liame`, `especialidade`, `pedido_especialidade`, `registro_liame`, `ver_como_sessao` | Tabelas novas, com RLS |
+| `area.especialidade_id`, `area.ligada_a_id` | Colunas novas, que podem ser nulas |
+| `privado.e_equipe_liame()` | Ajudante de acesso |
+| `public.criar_entidade`, `public.responder_pedido_especialidade` | Funções novas, com registro |
+| Validação do organograma (mesma entidade e unidade, sem ciclos) | Gatilho novo |
+| Políticas da equipe sobre a estrutura: ler tudo; criar e alterar estrutura | Políticas novas; **nenhuma política existente é afrouxada** |
+
+### Testes
+
+- **Banco:**
+  - equipe cria entidade e unidade, e a administração do cliente **não** cria entidade;
+  - a administração da entidade A não toca na B;
+  - catálogo de especialidades: só a equipe grava, e o cliente só pede;
+  - organograma: ciclo recusado, outra entidade recusada, outra unidade recusada, área
+    desativada recusada;
+  - a equipe não lê processo nem documento;
+  - `registro_liame` não aceita alteração nem exclusão;
+  - 2.5b: o link expira e só serve uma vez, e o usuário de outra entidade ganha só o perfil;
+  - 2.5c: gravação recusada, documento recusado, sessão vencida sem acesso, registro criado.
+- **Unidade:** árvore do organograma (montagem e ordem), textos do menu, validação do link.
+- **E2E:**
+  - a equipe monta uma entidade fictícia nova, do zero até o primeiro processo;
+  - a administração cria uma área com especialidade e "ligada a" e a vê no organograma;
+  - o menu troca a área em uso sem sair da tela;
+  - a faixa de homologação aparece;
+  - 2.5c: faixa "Vendo como" e ação recusada.
+- **Dados de teste:** um usuário fictício da equipe (`implantacao@liame.test`) e especialidades
+  de exemplo. Nada real.
+
+### Fora desta fase (Caixa das Ideias)
+
+- Produção.
+- MFA e SSO.
+- Organograma gráfico.
+- Administração da unidade (D3b).
+- Mudar sigla.
+- Classificação de ofícios por especialidade (ML).
+- Convite por e-mail (D1a), se não for escolhido agora.
+
+### Entrega
+
+Este plano vai em PR de rascunho só de documentação, para revisão do Codex. Depois da aprovação
+do Rafael (com D1–D4 respondidas), vêm 2.5a, 2.5b e 2.5c, cada uma com PR em rascunho, CI verde e
+auditoria. Nada vai ao Supabase hospedado sem aprovação; a migração de cada parte é guiada para o
+Rafael rodar depois do merge.
