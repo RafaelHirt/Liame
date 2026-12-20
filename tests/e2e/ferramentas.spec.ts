@@ -217,7 +217,10 @@ test.describe.serial("ferramentas da área", () => {
     await expect(seletor).toBeVisible();
     await expect(page.locator("tr", { hasText: METAS })).toBeVisible();
     await seletor.getByRole("link", { name: "HMTJ/DIREX" }).click();
-    await expect(page.getByText("Nenhum processo neste filtro.")).toBeVisible();
+    // Na DIREX, só o que passou por ela (o processo enviado no teste anterior), não os da HEAL.
+    await expect(page).toHaveURL(/como=/);
+    await expect(page.locator("tr", { hasText: "Consulta à direção executiva" }).filter({ visible: true })).toBeVisible();
+    await expect(page.locator("tr", { hasText: METAS }).filter({ visible: true })).toHaveCount(0);
     await tela(page, "23-perfil-em-uso");
   });
 });
