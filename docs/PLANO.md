@@ -688,7 +688,7 @@ de homologação/produção → 2.4 caminho da resposta → tempo real → PDF �
 → 5 ML (com aprendizado entre entidades) → 6 E-mail. A ordem é decisão do Rafael.
 
 
-## Fase 2.5 · Implantação: ambiente Liame e ambiente do cliente (PLANO v2 para revisão, 20/12/2026)
+## Fase 2.5 · Implantação: ambiente Liame e ambiente do cliente (PLANO v3 para revisão final, 20/12/2026)
 
 Pedido do Rafael (20/12/2026). Hoje só os dados de teste criam entidades, e configurar um cliente
 depende de acesso ao banco. Esta fase permite **implantar um cliente pela tela**:
@@ -717,16 +717,30 @@ plano: 3 bloqueantes, 6 importantes e 3 sugestões. Tudo foi incorporado abaixo:
 | S2 · Código permanente da especialidade | "Especialidades" |
 | S3 · Paginação no Ambiente Liame | "Desempenho" |
 
+**v3: o que mudou desde a v2.** A segunda auditoria do Codex (commit ffba270) pediu: 2 bloqueantes e
+5 importantes, todos incorporados abaixo. As 2 sugestões foram para a Caixa das Ideias.
+
+| Apontamento | Onde está |
+|---|---|
+| B1 · A suspensão precisa alcançar todas as regras de acesso | "Estados da entidade": regra central `privado.perfil_vigente`, matriz por operação e teste de catálogo |
+| B2 · O convite precisa garantir a identidade do destinatário | 2.5b: "Identidade do destinatário" |
+| I1 · Recuperação do segundo fator | "Segundo fator e recuperação" |
+| I2 · Último administrador | "Último administrador da entidade" |
+| I3 · Convites pendentes na retirada de acesso | 2.5b: "Retirada de acesso e convites pendentes" |
+| I4 · Sessão de suporte presa ao contexto autorizado | 2.5c: "Sessão" |
+| I5 · Preservar a regra de recebimento do SEI | "Regra de recebimento (não muda)" e "Menu no nome do usuário" |
+| S1 · Linha do tempo dos estados; S2 · separar funções da equipe | Caixa das Ideias |
+
 ### Decisões do Rafael
 
 | # | Decisão | Recomendação (Claude e Codex) | Situação |
 |---|---|---|---|
-| D1 | Como criar usuários | Link de convite individual, de uso único, válido por 72 horas, que a administração manda pelo canal da entidade. Nada sai do Liame por e-mail. | Codex: aprovar com as condições da 2.5b. **Aguarda o Rafael.** |
-| D2 | Chave de servidor do Supabase | Variável secreta da Netlify, só no servidor, com os controles da seção "Chave de servidor". | Codex: aprovar com condições. **Aguarda o Rafael.** |
-| D3 | Quem configura no cliente | Só a administração da entidade. Administração por unidade fica na Caixa das Ideias. | Codex: aprovar. **Aguarda o Rafael.** |
-| D4 | "Ver como" | Só na homologação, bloqueado fora dela no servidor e no banco. | Codex: aprovar. **Aguarda o Rafael.** |
-| D5 | Segundo fator (MFA) da equipe Liame | **Obrigatório desde a 2.5a**, mesmo na homologação. Usa o TOTP do Supabase Auth, que funciona com aplicativos autenticadores e não tem custo. Assim o hábito e os testes já existem antes de haver dados reais. | Proposta do Codex. **Aguarda o Rafael.** |
-| D6 | Estados da entidade | `implantacao` → `ativa` ⇄ `suspensa`, com as regras da seção "Estados da entidade". | Proposta do Codex. **Aguarda o Rafael.** |
+| D1 | Como criar usuários | Link de convite individual, de uso único, válido por 72 horas, que a administração manda pelo canal da entidade. Na homologação, só identidades fictícias. Antes de clientes reais, comprovação independente do e-mail (2.5b). | ✅ **Aprovada pelo Rafael (20/12/2026)**, com os ajustes da 2ª auditoria |
+| D2 | Chave de servidor do Supabase | Variável secreta da Netlify, só no servidor, com os controles da seção "Chave de servidor". | ✅ **Aprovada** |
+| D3 | Quem configura no cliente | Só a administração da entidade. Administração por unidade fica na Caixa das Ideias. | ✅ **Aprovada** |
+| D4 | "Ver como" | Só na homologação, bloqueado fora dela no servidor e no banco. | ✅ **Aprovada** |
+| D5 | Segundo fator (MFA) da equipe Liame | **Obrigatório desde a 2.5a**, mesmo na homologação: e-mail e senha → código de 6 dígitos do aplicativo autenticador (Google ou Microsoft Authenticator) → Ambiente Liame. Usa o TOTP do Supabase Auth, sem custo, com recuperação segura (seção própria). | ✅ **Aprovada** |
+| D6 | Estados da entidade | `implantacao` → `ativa` ⇄ `suspensa`, com a regra central e a matriz da seção "Estados da entidade". | ✅ **Aprovada**, com os ajustes da 2ª auditoria |
 
 ### Onde roda
 
@@ -799,6 +813,41 @@ Continuam valendo:
 - E2E: uma pessoa da equipe sem nenhum vínculo com cliente entra e usa o `/liame`; uma conta de
   cliente que tenta abrir `/liame` é recusada.
 
+### Segundo fator e recuperação (D5, I1)
+
+- **Dois fatores cadastrados por conta da equipe:** o autenticador principal (celular) e um de
+  contingência (outro aparelho ou gerenciador de senhas com TOTP). O Supabase Auth aceita mais de
+  um fator TOTP por conta. Sem os dois cadastrados, o `/liame` só mostra a tela de cadastro do
+  segundo fator.
+- **Perdeu um fator:** entra com o outro e cadastra um novo. O fator perdido é removido, e a troca
+  fica no registro administrativo.
+- **Perdeu os dois (recuperação de identidade):** procedimento documentado no README.
+  - Quem tem acesso ao painel do Supabase, que tem o próprio segundo fator, confirma a identidade
+    da pessoa por um canal combinado previamente, nunca só pelo chat ou pelo e-mail que pediu a
+    recuperação.
+  - Depois, remove os fatores da conta e **encerra todas as sessões dela** (as anteriores deixam
+    de valer).
+  - A pessoa cadastra os dois fatores de novo no próximo acesso.
+  - Tudo vai para o registro administrativo, com justificativa.
+  - O nível de segurança é o mesmo do acesso normal: ninguém recupera a própria conta sozinho
+    pela tela.
+- **Última conta da equipe:** o banco recusa desativar a última conta ativa da equipe. O Rafael
+  hoje é o único integrante, e a recuperação dele é pelo painel do Supabase. A recomendação é ter
+  uma segunda conta da equipe assim que houver outra pessoa de confiança.
+
+### Último administrador da entidade (I2)
+
+- O banco recusa desativar (ou desligar) o **último perfil `admin_entidade` ativo** de uma
+  entidade `ativa`. A mensagem orienta: "Nomeie outro administrador antes de sair."
+- **Substituição auditada:** a administração convida o substituto. Depois do aceite (e da
+  confirmação da equipe, 2.5b), a anterior pode ser desligada. A transferência fica no registro
+  administrativo.
+- **Procedimento emergencial** (ex.: a única pessoa administradora saiu ou a conta foi
+  comprometida): a equipe Liame desativa o último administrador **com justificativa** e convida o
+  substituto. Enquanto isso, a entidade aparece no painel como "sem administrador".
+- O painel de implantação alerta quando a entidade tem só um administrador. A recomendação
+  comercial é ter pelo menos dois.
+
 ### Estados da entidade (D6, S1)
 
 | Estado | Quem acessa | Observações |
@@ -807,8 +856,44 @@ Continuam valendo:
 | `ativa` | Todos, conforme as regras de hoje | Estado das entidades que já existem (a migração marca HMTJ e FAUR como `ativa`). |
 | `suspensa` | Nenhum usuário da entidade entra. A equipe vê só a estrutura. | Os dados ficam preservados, e nada é apagado. Voltar a `ativa` exige justificativa. |
 
-- A regra entra no ajudante central de acesso (`privado.entidades_do_usuario`). Por isso tem teste
-  de banco de cada estado em cada tabela operacional.
+- **Regra central (B1).** Hoje a autorização passa por vários ajudantes independentes, todos
+  lendo `perfil.ativo` diretamente. Conferido no código: `tem_papel`, `entidades_do_usuario`,
+  `entidades_acesso_pleno`, `perfis_monitor_ativos`, `unidades_monitoradas`, `perfil_em_uso`,
+  `perfil_atuante`, `perfil_ve_processo`, `pode_ver_processo` e `pode_comandar`. A 2.5a cria uma
+  regra única, `privado.perfil_vigente(perfil, operacao)`, que confere:
+  - se o perfil está ativo;
+  - se a entidade dele permite aquela operação no estado em que está (matriz abaixo).
+  Todos esses ajudantes são recriados, numa migração nova, para usar **só** essa regra. Nenhum
+  continua lendo `perfil.ativo` por conta própria.
+- **Efeito imediato.** O banco confere a cada consulta, então suspender vale na próxima requisição
+  de quem já está logado, sem esperar o login expirar.
+- **Matriz por operação:**
+
+| Operação | Implantação | Ativa | Suspensa |
+|---|---|---|---|
+| Equipe Liame consultar estrutura | ✅ | ✅ | ✅ |
+| Administração configurar estrutura | ✅ | ✅ | ❌ |
+| Administração convidar usuários | ✅ | ✅ | ❌ |
+| Usuário operacional entrar e trabalhar (Início, Controle, Pesquisa, contadores) | ❌ | ✅ | ❌ |
+| Iniciar (autuar) processo | ❌ | ✅ | ❌ |
+| Ler documentos | ❌ | conforme o perfil | ❌ |
+| Tramitar, despachar, responder, atribuir, assumir | ❌ | conforme o perfil | ❌ |
+| Monitor acompanhar unidades | ❌ | conforme o perfil | ❌ |
+| Aceitar convite (novo vínculo) | ✅ (o vínculo fica valendo só na ativação, exceto o administrador, que já configura) | ✅ | ❌ |
+
+- Uma pessoa com perfis em **duas entidades** continua trabalhando normalmente na entidade ativa
+  quando a outra é suspensa.
+- **Teste de catálogo:** um teste de banco percorre as funções dos esquemas `public` e `privado` e
+  as políticas RLS (`pg_proc`, `pg_policies`). Ele falha se alguma ler `perfil` ou `perfil.ativo`
+  sem passar por `privado.perfil_vigente`. Isso impede que uma função nova esqueça a regra.
+- **Testes de cada estado:**
+  - sessão já autenticada antes da suspensão;
+  - usuário com duas entidades;
+  - monitor;
+  - contadores do Início;
+  - todas as leituras (Controle, Pesquisa, processo, documento, retornos, marcadores, modelos);
+  - todas as escritas (autuar, tramitar, despachar, responder, atribuir, assumir, concluir,
+    reabrir, anotar, marcar, relacionar).
 - **Painel de implantação** (S1) na tela da entidade, no `/liame`, calculado dos dados: cadastro,
   unidades, áreas, diretorias, especialidades, organograma, administrador ativado e monitores.
   Mostra o percentual e o que falta. **Ativar exige os itens obrigatórios** (unidade com
@@ -877,6 +962,24 @@ HMTJ
 - A sigla não muda (fica de fora). Toda alteração vai para o registro administrativo da própria
   entidade.
 
+### Regra de recebimento (não muda; I5)
+
+O recebimento continua seguindo a abertura **intencional** do processo por um perfil operacional
+autorizado, **qualquer que seja a tela de origem**, como hoje:
+
+| Situação | Registra recebimento? |
+|---|---|
+| Abrir pelo Controle | ✅ |
+| Abrir pelo Início | ✅ |
+| Abrir pela Pesquisa com perfil operacional autorizado | ✅ |
+| Abrir por link direto com perfil operacional autorizado | ✅ |
+| Trocar de área pelo menu | ❌ |
+| Passar o mouse sobre o processo | ❌ |
+| Consulta administrativa sem área (admin ou diretor sem área) | ❌ |
+| Consulta de suporte (2.5c) | ❌ |
+
+Testes E2E cobrem cada linha. As que já existem (Controle, passar o mouse) continuam.
+
 ### Menu no nome do usuário (I3)
 
 - Um botão com o nome e o papel abre o menu: **Minhas áreas** (perfis), **Ambiente Liame** (não
@@ -889,10 +992,13 @@ HMTJ
   - **Destino:** nas telas de lista (Início, Controle, Pesquisa, Retornos, Acompanhamento,
     Marcadores, Modelos), vai para a mesma tela **só com `como`**. Filtros, marcador, página e
     `volta` da área anterior são descartados.
-  - Na tela de um processo, o servidor confere de novo o acesso com o novo perfil. Se não houver
-    acesso, vai para o Controle com o aviso "Este processo não está disponível na área
-    escolhida". **Trocar de área não registra recebimento:** o recebimento só acontece ao abrir
-    pelo Controle, e não numa troca de perfil na mesma tela.
+  - Na tela de um processo, a troca **não abre o processo na área nova**, porque isso registraria
+    um recebimento sem abertura intencional. Ela leva ao Controle da área nova.
+    - Se o processo estiver aberto lá, aparece o aviso "Você trocou para HMTJ/DIREX. Abrir
+      LIA-2026.000412 nesta área?" com um link. Clicar é abertura intencional e registra o
+      recebimento, pela regra acima.
+    - Se a área nova não tiver acesso ao processo, o aviso é "Este processo não está disponível
+      na área escolhida".
   - **Nada passa de um perfil para outro:** os formulários são montados de novo por perfil (chave
     = id do perfil), então minutas e campos nunca são reaproveitados.
 
@@ -942,9 +1048,11 @@ HMTJ
 **Modelo**
 - `convite`:
   - `id`, `entidade_id`, `email` (normalizado em minúsculas), `nome`;
+  - `motivo` da revogação ou recusa;
   - `token_hash` (SHA-256; o link tem 256 bits aleatórios e **não é guardado**);
   - `expira_em` (72 horas);
-  - `situacao`: pendente, aceito, revogado ou substituído. "Expirado" é calculado
+  - `situacao`: pendente, aceito, aguardando confirmação (só administrador), revogado ou
+    substituído. "Expirado" é calculado
     (`pendente` e `expira_em < agora`), sem rotina em segundo plano;
   - `criado_por`, `justificativa`, `aceito_por`, `aceito_em`, `revogado_por`, `revogado_em`,
     `substituido_por`.
@@ -960,19 +1068,21 @@ HMTJ
    - devolve o link **uma vez**;
    - não cria conta no Auth;
    - a resposta nunca diz se o e-mail já existe no Liame ou em outra entidade.
-2. **Abrir o link** (`/convite/<token>`): a consulta mostra só o nome da entidade e o e-mail
+2. **Abrir o link** (`/convite#<token>`): a consulta mostra só o nome da entidade e o e-mail
    mascarado. Link inválido, vencido, revogado ou substituído dá a mesma mensagem: "Convite
    inválido ou vencido. Peça um novo à administração."
 3. **Aceitar:**
-   - **Conta nova:** a pessoa define a senha. O servidor cria a conta no Auth para aquele e-mail,
-     com e-mail confirmado: ter o link é a prova de identidade, porque ele chegou pelo canal da
-     entidade. Se a conta já existir, segue o caminho de conta existente.
+   - **Conta nova:** a pessoa define a senha. O servidor cria a conta no Auth para aquele e-mail.
+     - Na homologação, que só aceita e-mails fictícios, a conta nasce com e-mail confirmado.
+     - Fora dela, só depois do código enviado ao e-mail (seção "Identidade do destinatário").
+     - Se a conta já existir, segue o caminho de conta existente.
    - **Conta existente:** a pessoa entra com a própria senha, que **é preservada**, assim como os
      outros vínculos.
    - Depois, já autenticada, `public.aceitar_convite(token)`:
      - trava o convite (`for update`);
      - confere se está pendente, se não venceu, se o e-mail da conta é o do convite e se a conta
        não é da equipe;
+     - faz a revalidação completa (seção "Identidade do destinatário");
      - cria os perfis do convite;
      - marca como aceito.
      Tudo numa transação só.
@@ -980,6 +1090,48 @@ HMTJ
 4. **Revogar:** a administração revoga um pendente.
 5. **Desligar:** desativa os perfis **só da entidade administrada**. A conta continua, e o
    histórico segue com o nome.
+
+**Identidade do destinatário (B2)**
+- **Na homologação** (como vai ser construído agora):
+  - só identidades fictícias: o banco recusa convite para e-mail fora de domínios de teste
+    configurados em `plataforma_config` (ex.: `*.liame.test`), enquanto `ambiente = homologacao`;
+  - validade máxima de 72 horas;
+  - revogação e reemissão;
+  - papéis restritos: `area` e `diretor` (pela administração do cliente); `admin_entidade` e
+    `monitor_liame` (pela equipe). Nenhum outro.
+- **Antes de clientes reais** (portão obrigatório; sem ele a produção não abre):
+  - **comprovação independente do e-mail:** ter o link não basta. No aceite, a pessoa confirma
+    um código enviado ao e-mail do convite, pelo Auth do Supabase.
+    - Isso **envia e-mail para fora**, então volta ao Rafael como decisão própria na fase de
+      produção (provedor de envio, remetente, texto).
+    - O fluxo já nasce com esse passo, desligado por `plataforma_config` só na homologação.
+  - **Confirmação reforçada para administradores:** depois do aceite, o perfil `admin_entidade`
+    fica "aguardando confirmação da equipe". A equipe confirma, com justificativa, depois de
+    validar a pessoa por um canal combinado com a entidade, e só então o perfil fica ativo. Isso
+    vale desde a homologação, para ser testado.
+- **Revalidação no aceite:**
+  - a entidade está em estado que permite aceite (matriz);
+  - quem emitiu ainda pode conceder aquele papel (continua ativo e com a mesma autorização);
+  - cada área e unidade do convite continua ativa e na mesma entidade.
+  Se algo falhou, o convite é recusado com motivo registrado, e a pessoa vê a mensagem genérica.
+- **O link nunca vai para log, análise ou relatório de erro:**
+  - o token vai no **fragmento** do endereço (`/convite#<token>`), que o navegador não manda ao
+    servidor, então não aparece em logs de acesso da Netlify;
+  - a página lê o token no navegador e o envia no corpo de uma requisição POST;
+  - a página usa `Referrer-Policy: no-referrer`;
+  - o Liame não tem ferramenta de análise; se um dia tiver, essa página fica de fora;
+  - erros nunca incluem o token nem o e-mail completo.
+
+**Retirada de acesso e convites pendentes (I3)**
+- Desligar uma pessoa na entidade **revoga os convites pendentes** dela na mesma entidade, com
+  motivo "desligamento".
+- Desativar uma área ou unidade revoga os convites pendentes que só levavam a ela. Se o convite
+  tiver outras áreas, ele continua, e o aceite cria só os vínculos que ainda valem e avisa quais
+  não foram criados.
+- Uma concessão retirada **nunca volta** por convite antigo: o aceite revalida tudo (acima) e
+  recusa convite emitido antes de um desligamento da mesma pessoa na mesma entidade.
+- Revogação e recusa sempre com motivo: desligamento, área desativada, emissor sem permissão,
+  entidade suspensa, vencido, substituído ou manual.
 
 **Falhas e concorrência**
 - **Falha parcial (conta criada, aceite falhou):** a conta existe sem perfil, ou seja, sem
@@ -1004,13 +1156,20 @@ alimentada por funções que devolvem só os campos permitidos.
 | Texto de documentos, minutas, anotações, conteúdo de despachos, **assunto e objeto** | ❌ (não são devolvidos) |
 | Registrar recebimento ou ciência; atribuir ou assumir; encaminhar; alterar cadastro; exportar | ❌ (as funções de suporte não gravam nada além do próprio registro) |
 
-- **Sessão** (`ver_como_sessao`):
-  - quem, perfil consultado, justificativa;
+- **Sessão** (`ver_como_sessao`), presa ao contexto autorizado:
+  - quem abriu (a pessoa da equipe) e a **sessão de login** dela (`session_id` do token);
+  - entidade, perfil consultado e a **lotação autorizada** (área, unidade e papel no momento da
+    abertura);
+  - justificativa: **cada sessão nova pede uma justificativa nova**, sem reaproveitar a anterior;
   - início, `expira_em` = início + 30 minutos, **sem renovação**;
-  - encerramento e motivo: manual, expirou, equipe desativada, perfil desativado ou entidade
-    suspensa.
+  - encerramento e motivo: manual, expirou, logout, equipe desativada, perfil desativado,
+    lotação ou papel alterados, ou entidade suspensa.
+  - Um gatilho em `perfil` encerra as sessões abertas daquele perfil quando a área, a unidade, o
+    papel ou a situação mudam (ex.: transferência de gerência). O logout da equipe encerra as
+    sessões dela, e uma sessão de login diferente da que abriu não usa a consulta.
 - **Toda função de suporte valida a sessão no banco a cada chamada:**
-  - quem chama está ativo e com segundo fator;
+  - quem chama é quem abriu, na mesma sessão de login, ativo e com segundo fator;
+  - o perfil consultado continua na lotação autorizada;
   - o perfil consultado está ativo;
   - a entidade não está suspensa;
   - a sessão está dentro do prazo;
@@ -1045,7 +1204,8 @@ tabela nova.
 | `entidade.situacao`, `area.especialidade_id`, `area.ligada_a_id` | Colunas novas (`situacao` padrão `ativa` para as que já existem) |
 | `privado.e_equipe_liame()` (ativa + `aal2`), separação de identidades, organograma com trava, registro por gatilho | Ajudantes e gatilhos |
 | `criar_entidade`, `mudar_situacao_entidade`, `responder_pedido_especialidade`, `emitir_convite`, `revogar_convite`, `aceitar_convite`, `abrir_ver_como`, `encerrar_ver_como`, `suporte_*` | Funções novas |
-| `privado.entidades_do_usuario` passa a considerar o estado da entidade | Mudança em ajudante central, com testes de cada estado |
+| `privado.perfil_vigente(perfil, operacao)`; os 10 ajudantes de autorização recriados para usar só essa regra | Mudança nos ajudantes centrais, com teste de catálogo e testes de cada estado |
+| Gatilhos: último administrador, última conta da equipe, encerramento de sessões de suporte, revogação de convites no desligamento | Gatilhos novos |
 | Nenhuma política existente é afrouxada | |
 
 ### Testes
@@ -1072,6 +1232,16 @@ alteração), entram os cenários pedidos pelo Codex:
 | Ver como não devolve minutas, anotações, documentos, assunto ou objeto | Crítica | 2.5c |
 | Sessão de suporte vencida, encerrada ou com perfil ou equipe desativados | Crítica | 2.5c |
 | Ver como desligado fora da homologação (servidor e banco) | Crítica | 2.5c |
+| **Teste de catálogo:** nenhuma função ou política lê `perfil` sem `privado.perfil_vigente` | Crítica | 2.5a |
+| Suspensão com sessões já autenticadas: cada leitura e escrita recusada na requisição seguinte; outra entidade da mesma pessoa intacta; monitor e contadores | Crítica | 2.5a |
+| Último administrador ativo não é desativado; substituição e procedimento emergencial registrados | Alta | 2.5a/2.5b |
+| Última conta da equipe não é desativada; fator perdido trocado com registro | Alta | 2.5a |
+| Regra de recebimento: Controle, Início, Pesquisa e link direto registram; troca de área, mouse, consulta sem área e suporte não registram | Crítica | 2.5a |
+| Convite para e-mail fora dos domínios de teste recusado na homologação; papéis fora da lista recusados | Alta | 2.5b |
+| Aceite revalida a entidade, o emissor e as áreas; convite anterior a um desligamento recusado; desligamento revoga pendentes | Crítica | 2.5b |
+| Administrador aceito só fica ativo após a confirmação da equipe | Alta | 2.5b |
+| O token não aparece em log do servidor (fica no fragmento) nem em mensagem de erro | Alta | 2.5b |
+| Sessão de suporte encerrada na transferência de lotação, na mudança de papel, no logout e em outra sessão de login | Crítica | 2.5c |
 
 Os dados de teste são fictícios: a conta da equipe `implantacao@liame.test` (sem perfil de
 cliente) e especialidades de exemplo.
