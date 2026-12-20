@@ -87,8 +87,10 @@ async function Conteudo() {
   const { unidades, areas, orgaos } = await carregarEstrutura(s.entidade.id);
   const daEntidade = areas.filter((a) => !a.unidade_id);
   // Processos com providências abertas por área (o admin vê todos os da entidade).
-  const supabase = await criarClienteServidor();
-  const { data: abertas } = s.eAdmin
+  // A contagem vale para o perfil da administração (perfil em uso no banco, Fase 2.2).
+  const admin = s.perfisNaEntidade.find((p) => p.papel === "admin_entidade");
+  const supabase = await criarClienteServidor(admin?.id);
+  const { data: abertas } = admin
     ? await supabase.from("vw_area_processos").select("area_id, abertos").eq("entidade_id", s.entidade.id)
     : { data: [] as { area_id: string; abertos: number }[] };
   const processos = new Map<string, number>((abertas ?? []).map((l) => [l.area_id, l.abertos]));

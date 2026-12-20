@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { SeletorAtuacao } from "@/components/atuacao";
+import { SeloMarcador } from "@/components/marcador";
 import { Cabecalho, Carregando, estiloBotao, Selo } from "@/components/ui";
 import { perfilEmUso, perfisAtuantes } from "@/lib/atuacao";
 import { alertaPrazo, POR_PAGINA, tomRetorno } from "@/lib/caixa";
 import { carregarEstrutura } from "@/lib/estrutura";
+import { type Anotacao, listarAnotacoes, listarMarcacoes, listarMarcadores, type Marcacao } from "@/lib/ferramentas";
 import { type ControleItem, contarAlertasArea, listarControle } from "@/lib/processos";
 import { formatarDia, hojeISO, situacao } from "@/lib/prazo";
 import { obterSessao, type Perfil } from "@/lib/sessao";
@@ -16,12 +18,14 @@ type BuscaBruta = Record<string, string | string[] | undefined>;
 const primeiro = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const numeroPagina = (v: string | undefined) => Math.max(1, Math.min(10_000, Number.parseInt(v ?? "1", 10) || 1));
 
-function Grupo({ titulo, descricao, testid, dados, hoje, href, link }: {
+function Grupo({ titulo, descricao, testid, dados, hoje, href, link, marcacoes, anotacoes }: {
   titulo: string;
   descricao: string;
   testid: string;
   dados: { itens: ControleItem[]; total: number; pagina: number };
   hoje: string;
+  marcacoes: Map<string, Marcacao[]>;
+  anotacoes: Map<string, Anotacao>;
   href: (id: string) => string;
   link: (pagina: number) => string;
 }) {
@@ -58,6 +62,14 @@ function Grupo({ titulo, descricao, testid, dados, hoje, href, link }: {
                       ({p.atribuida_nome})
                     </span>
                   )}
+                  {anotacoes.get(p.id)?.prioridade && (
+                    <Selo tom="alerta">
+                      <span title={anotacoes.get(p.id)?.texto}>Anotação prioritária</span>
+                    </Selo>
+                  )}
+                  {(marcacoes.get(p.id) ?? []).map((m) => (
+                    <SeloMarcador key={m.marcador_id} nome={m.nome} cor={m.cor} />
+                  ))}
                 </div>
                 <p className="mt-0.5 text-sm font-medium">{p.assunto}</p>
                 <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-apagado">
@@ -95,6 +107,7 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
   const b = await busca;
   const como = primeiro(b.como);
   const meus = primeiro(b.ver) === "meus";
+  const marcadorFiltro = primeiro(b.marcador) ?? null;
   const pr = numeroPagina(primeiro(b.pr));
   const pg = numeroPagina(primeiro(b.pg));
   const s = await obterSessao();
@@ -115,20 +128,35 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
 
   const hoje = hojeISO();
   const atribuidosA = meus ? s.userId : null;
+  // Marcadores e anotações da área (só ela vê), para os selos, o filtro e o alerta de prioridade.
+  const [marcadores, marcacoes, anotacoes] = await Promise.all([
+    listarMarcadores(perfil.id),
+    listarMarcacoes(perfil.id),
+    listarAnotacoes(perfil.id),
+  ]);
+  const filtroValido = marcadores.find((m) => m.id === marcadorFiltro) ? marcadorFiltro : null;
+  const somente = filtroValido ? [...new Set(marcacoes.filter((m) => m.marcador_id === filtroValido).map((m) => m.processo_id))] : undefined;
+  const base = { perfilId: perfil.id, areaId: perfil.area_id, atribuidosA, somente };
   const [recebidos, gerados, alertas, { areas }] = await Promise.all([
-    listarControle(s.entidade.id, { areaId: perfil.area_id, origem: "recebido", atribuidosA, pagina: pr }),
-    listarControle(s.entidade.id, { areaId: perfil.area_id, origem: "gerado", atribuidosA, pagina: pg }),
-    contarAlertasArea(s.entidade.id, perfil.area_id, hoje),
+    listarControle(s.entidade.id, { ...base, origem: "recebido", pagina: pr }),
+    listarControle(s.entidade.id, { ...base, origem: "gerado", pagina: pg }),
+    contarAlertasArea(s.entidade.id, perfil.id, perfil.area_id, hoje),
     carregarEstrutura(s.entidade.id),
   ]);
+  const porProcesso = new Map<string, Marcacao[]>();
+  for (const m of marcacoes) porProcesso.set(m.processo_id, [...(porProcesso.get(m.processo_id) ?? []), m]);
+  const anotacaoDe = new Map(anotacoes.map((a) => [a.processo_id, a]));
+  const abertos = new Set([...recebidos.itens, ...gerados.itens].map((i) => i.id));
+  const prioritarias = anotacoes.filter((a) => a.prioridade && abertos.has(a.processo_id)).length;
   const caminhoDe = (p: Perfil) => areas.find((a) => a.id === p.area_id)?.caminho ?? s.entidade.sigla;
   const alerta = alertaPrazo(alertas.vencidos, alertas.emRisco);
 
-  const link = (mudar: { como?: string; meus?: boolean; pr?: number; pg?: number }) => {
-    const final = { como, meus, pr: 1, pg: 1, ...mudar };
+  const link = (mudar: { como?: string; meus?: boolean; pr?: number; pg?: number; marcador?: string | null }) => {
+    const final = { como, meus, pr: 1, pg: 1, marcador: filtroValido, ...mudar };
     const u = new URLSearchParams();
     if (final.como) u.set("como", final.como);
     if (final.meus) u.set("ver", "meus");
+    if (final.marcador) u.set("marcador", final.marcador);
     if (final.pr > 1) u.set("pr", String(final.pr));
     if (final.pg > 1) u.set("pg", String(final.pg));
     const qs = u.toString();
@@ -148,9 +176,9 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
           Iniciar processo
         </Link>
       </div>
-      <SeletorAtuacao perfis={atuantes} atual={perfil} caminhoDe={caminhoDe} href={(id) => link({ como: id, meus })} />
+      <SeletorAtuacao perfis={atuantes} atual={perfil} caminhoDe={caminhoDe} href={(id) => link({ como: id, meus, marcador: null })} />
 
-      {(alerta || alertas.retornosVencidos > 0) && (
+      {(alerta || alertas.retornosVencidos > 0 || prioritarias > 0) && (
         <div className="mb-5 space-y-2">
           {alerta && (
             <p
@@ -172,6 +200,13 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
               <Link href={como ? `/retornos?como=${como}` : "/retornos"} className="underline">Ver retornos</Link>
             </p>
           )}
+          {prioritarias > 0 && (
+            <p role="status" className="rounded-lg bg-alerta-suave px-4 py-3 text-sm text-alerta" data-testid="alerta-anotacao">
+              <strong>
+                {prioritarias === 1 ? "1 processo nesta página com anotação prioritária." : `${prioritarias} processos nesta página com anotação prioritária.`}
+              </strong>
+            </p>
+          )}
         </div>
       )}
 
@@ -189,6 +224,21 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
             {f.rotulo}
           </Link>
         ))}
+        {marcadores.length > 0 && (
+          <span className="ml-2 flex flex-wrap items-center gap-2" data-testid="filtro-marcador">
+            <span className="text-xs text-apagado">Marcador:</span>
+            {marcadores.map((m) => (
+              <Link
+                key={m.id}
+                href={link({ marcador: filtroValido === m.id ? null : m.id })}
+                aria-current={filtroValido === m.id ? "true" : undefined}
+                className="rounded-full aria-[current=true]:ring-2 aria-[current=true]:ring-tinta"
+              >
+                <SeloMarcador nome={`${m.nome} (${m.em_uso})`} cor={m.cor} />
+              </Link>
+            ))}
+          </span>
+        )}
       </nav>
 
       <div className="grid gap-6 xl:grid-cols-2">
@@ -199,6 +249,8 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
           dados={recebidos}
           hoje={hoje}
           href={hrefProcesso}
+          marcacoes={porProcesso}
+          anotacoes={anotacaoDe}
           link={(n) => link({ pr: n, pg })}
         />
         <Grupo
@@ -208,6 +260,8 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
           dados={gerados}
           hoje={hoje}
           href={hrefProcesso}
+          marcacoes={porProcesso}
+          anotacoes={anotacaoDe}
           link={(n) => link({ pr, pg: n })}
         />
       </div>

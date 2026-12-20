@@ -5,8 +5,18 @@ import { Suspense } from "react";
 import { SeletorAtuacao } from "@/components/atuacao";
 import { Caminho, Carregando, Cartao, Selo } from "@/components/ui";
 import { textoAndamento } from "@/lib/andamento";
-import { perfilEmUso, perfisAtuantes } from "@/lib/atuacao";
+import { eAtuante, perfilDeLeitura } from "@/lib/atuacao";
 import { carregarEstrutura } from "@/lib/estrutura";
+import {
+  historicoMarcadores,
+  listarAcompanhamentos,
+  listarAnotacoes,
+  listarGrupos,
+  listarMarcacoes,
+  listarMarcadores,
+  listarModelos,
+  listarRelacionados,
+} from "@/lib/ferramentas";
 import { formatarData, formatarDataHora } from "@/lib/formato";
 import { tomRetorno, somarDias } from "@/lib/caixa";
 import {
@@ -20,6 +30,7 @@ import {
 import { diasEntre, formatarDia, hojeISO, rotuloPrazo, situacao } from "@/lib/prazo";
 import { obterSessao, type Perfil } from "@/lib/sessao";
 import { AcoesProcesso } from "./acoes";
+import { FerramentasDaArea } from "./ferramentas";
 
 export const metadata: Metadata = { title: "Processo" };
 
@@ -57,17 +68,41 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
   if (!UUID.test(id)) notFound();
   const como = primeiro(b.como);
   const s = await obterSessao();
-  const perfil = perfilEmUso(s, como);
+  // Perfil em uso (Fase 2.2): o banco mostra só o que ele vê. Quem age é o perfil com área;
+  // os de consulta (administração ou diretoria sem área, monitoria) só veem.
+  const leitura = perfilDeLeitura(s, como);
+  if (!leitura) notFound();
+  const perfil: Perfil | null = eAtuante(leitura) ? leitura : null;
   // Abrir o processo na área em que se está é recebê-lo (tira o vermelho do Controle, como no SEI).
-  if (perfil?.area_id) await receberNaArea(perfil.id, id);
-  const [dados, { areas }] = await Promise.all([carregarProcesso(id, s.entidade.id, perfil?.id ?? null), carregarEstrutura(s.entidade.id)]);
+  if (perfil) await receberNaArea(perfil.id, id);
+  const [dados, { areas, unidades }] = await Promise.all([
+    carregarProcesso(id, s.entidade.id, { id: leitura.id, atuante: !!perfil }),
+    carregarEstrutura(s.entidade.id),
+  ]);
   if (!dados) notFound();
+  // Ferramentas da área (só a área vê); relacionados aparecem para qualquer perfil que vê o processo.
+  const [relacionados, ferramentas] = await Promise.all([
+    listarRelacionados(leitura.id, id),
+    perfil
+      ? Promise.all([
+          listarMarcadores(perfil.id),
+          listarMarcacoes(perfil.id, id),
+          historicoMarcadores(perfil.id, id),
+          listarAnotacoes(perfil.id, id),
+          listarAcompanhamentos(perfil.id, id),
+          listarGrupos(perfil.id),
+          listarModelos(perfil.id, { tipo: "despacho" }),
+          listarModelos(perfil.id, { tipo: "oficio_resposta" }),
+        ])
+      : null,
+  ]);
   const { processo: p, documentos, andamento, linhas, retornos, rascunhos } = dados;
 
   const hoje = hojeISO();
   const sit = situacao(p.prazo, p.concluido_em, hoje);
-  const atuantes = perfisAtuantes(s);
-  const caminhoDe = (pf: Perfil) => areas.find((a) => a.id === pf.area_id)?.caminho ?? s.entidade.sigla;
+  const caminhoDe = (pf: Perfil) =>
+    areas.find((a) => a.id === pf.area_id)?.caminho ??
+    (pf.unidade_id ? `${s.entidade.sigla}/${unidades.find((u) => u.id === pf.unidade_id)?.sigla ?? "?"}` : s.entidade.sigla);
   const docAtual = documentos.find((d) => d.id === primeiro(b.doc)) ?? documentos.at(-1);
   const qs = (extra: Record<string, string>) => {
     const u = new URLSearchParams({ ...(como ? { como } : {}), ...extra });
@@ -133,11 +168,13 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
         <Selo tom={sit.tom}>{sit.rotulo}</Selo>
       </div>
 
-      <SeletorAtuacao perfis={atuantes} atual={perfil} caminhoDe={caminhoDe} href={(pid) => `/processos/${p.id}?como=${pid}`} />
+      <SeletorAtuacao perfis={s.perfisNaEntidade} atual={leitura} caminhoDe={caminhoDe} href={(pid) => `/processos/${p.id}?como=${pid}`} />
 
       {!perfil && (
         <p className="mb-4 rounded-lg bg-info-suave px-4 py-3 text-sm text-info" data-testid="sem-area">
-          Você não está lotado em nenhuma área: vê os dados e o andamento, mas não age no processo.
+          {s.perfisNaEntidade.some(eAtuante)
+            ? "Você está consultando sem área: vê os dados e o andamento. Para agir, escolha a área em que está."
+            : "Você não está lotado em nenhuma área: vê os dados e o andamento, mas não age no processo."}
         </p>
       )}
       {perfil && !linha && !p.concluido_em && (
@@ -221,6 +258,40 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
               </ul>
             </Cartao>
           )}
+          {ferramentas && perfil ? (
+            <FerramentasDaArea
+              key={`${p.id}:${perfil.id}`}
+              processoId={p.id}
+              perfilId={perfil.id}
+              como={como ?? null}
+              aberto={!!linha && !p.concluido_em}
+              marcadores={ferramentas[0]}
+              marcacoes={ferramentas[1]}
+              historico={ferramentas[2]}
+              anotacao={ferramentas[3][0] ?? null}
+              acompanhamento={ferramentas[4][0] ?? null}
+              grupos={ferramentas[5]}
+              relacionados={relacionados}
+            />
+          ) : (
+            relacionados.length > 0 && (
+              <Cartao titulo="Processos relacionados">
+                <ul className="space-y-2 text-sm" data-testid="relacionados">
+                  {relacionados.map((r) => (
+                    <li key={r.id} data-relacionado={r.nup}>
+                      {r.com_acesso ? (
+                        <Link href={como ? `/processos/${r.outro_id}?como=${como}` : `/processos/${r.outro_id}`} prefetch={false} className="font-mono text-info hover:underline">
+                          {r.nup}
+                        </Link>
+                      ) : (
+                        <span className="font-mono text-apagado">{r.nup} (sem acesso)</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </Cartao>
+            )
+          )}
           <Cartao titulo="Dados">
             <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-2 text-sm">
               <dt className="text-apagado">Tipo</dt>
@@ -269,6 +340,8 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
                 minimoRetorno={somarDias(hoje, 1)}
                 orgao={p.orgao_sigla}
                 respostaPadrao={respostaPadrao}
+                modelosDespacho={(ferramentas?.[6] ?? []).map(({ id, nome, institucional }) => ({ id, nome, institucional }))}
+                modelosResposta={(ferramentas?.[7] ?? []).map(({ id, nome, institucional }) => ({ id, nome, institucional }))}
                 minutaDespacho={podeComandar || linha ? minuta("despacho") : null}
                 minutaResposta={podeResponder ? minuta("oficio_resposta") : null}
                 pendencias={pendencias}

@@ -62,7 +62,7 @@ export async function autuarProcesso(_: EstadoForm, dados: FormData): Promise<Es
   if (!perfisAtuantes(s).some((p) => p.id === r.data.perfil_id)) return { mensagem: "Escolha a área em que está para iniciar o processo." };
 
   const v = r.data;
-  const supabase = await criarClienteServidor();
+  const supabase = await criarClienteServidor(v.perfil_id);
   const { data, error } = await supabase.rpc("autuar", {
     p_perfil: v.perfil_id,
     p_unidade: v.unidade_id,

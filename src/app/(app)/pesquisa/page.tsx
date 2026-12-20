@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { SeletorAtuacao } from "@/components/atuacao";
 import { Cabecalho, Caminho, Carregando, estiloCampo, Selo } from "@/components/ui";
+import { perfilDeLeitura } from "@/lib/atuacao";
+import { carregarEstrutura } from "@/lib/estrutura";
 import { alertaPrazo, FILTROS_CAIXA, type FiltroCaixa, POR_PAGINA } from "@/lib/caixa";
 import { contarAlertas, listarProcessos } from "@/lib/processos";
 import { formatarDia, hojeISO, situacao } from "@/lib/prazo";
-import { obterSessao } from "@/lib/sessao";
+import { obterSessao, type Perfil } from "@/lib/sessao";
 
 export const metadata: Metadata = { title: "Pesquisa" };
 
@@ -16,29 +19,38 @@ const ROTULO_FILTRO: Record<FiltroCaixa, string> = {
   todos: "Todos",
 };
 
-type Busca = { filtro?: string; q?: string; pagina?: number };
+type Busca = { filtro?: string; q?: string; pagina?: number; como?: string };
 type BuscaBruta = Record<string, string | string[] | undefined>;
 const primeiro = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 async function Pesquisa({ busca }: { busca: Promise<BuscaBruta> }) {
   const bruta = await busca;
   const pagina = Math.max(1, Math.min(10_000, Number.parseInt(primeiro(bruta.pagina) ?? "1", 10) || 1));
-  const params: Busca = { filtro: primeiro(bruta.filtro), q: primeiro(bruta.q), pagina };
+  const params: Busca = { filtro: primeiro(bruta.filtro), q: primeiro(bruta.q), pagina, como: primeiro(bruta.como) };
   const s = await obterSessao();
+  // A Pesquisa mostra o que o perfil em uso vê (inclui perfis de consulta, sem área).
+  const perfil = perfilDeLeitura(s, params.como);
+  if (!perfil) return null;
   const hoje = hojeISO();
   const filtro: FiltroCaixa = FILTROS_CAIXA.find((f) => f === params.filtro) ?? "abertos";
   const q = params.q ?? "";
-  const [{ itens: lista, total, pagina: paginaAtual }, { vencidos, emRisco }] = await Promise.all([
-    listarProcessos(s.entidade.id, { filtro, q, hoje, pagina }),
-    contarAlertas(s.entidade.id, hoje),
+  const [{ itens: lista, total, pagina: paginaAtual }, { vencidos, emRisco }, { areas, unidades }] = await Promise.all([
+    listarProcessos(s.entidade.id, perfil.id, { filtro, q, hoje, pagina }),
+    contarAlertas(s.entidade.id, perfil.id, hoje),
+    carregarEstrutura(s.entidade.id),
   ]);
+  const comoAtual = params.como && params.como === perfil.id ? perfil.id : undefined;
+  const caminhoDe = (p: Perfil) =>
+    areas.find((a) => a.id === p.area_id)?.caminho ??
+    (p.unidade_id ? `${s.entidade.sigla}/${unidades.find((u) => u.id === p.unidade_id)?.sigla ?? "?"}` : s.entidade.sigla);
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
   const alerta = alertaPrazo(vencidos, emRisco);
 
   // Mudar filtro ou busca volta para a página 1.
   const link = (mudar: Partial<Busca>) => {
     const u = new URLSearchParams();
-    const final = { filtro, q, ...mudar };
+    const final = { filtro, q, como: comoAtual, ...mudar };
+    if (final.como) u.set("como", final.como);
     if (final.filtro && final.filtro !== "abertos") u.set("filtro", final.filtro);
     if (final.q) u.set("q", final.q);
     if (final.pagina && final.pagina > 1) u.set("pagina", String(final.pagina));
@@ -52,6 +64,14 @@ async function Pesquisa({ busca }: { busca: Promise<BuscaBruta> }) {
         contexto={s.entidade.sigla}
         titulo="Pesquisa"
         descricao="Processos da entidade que você pode ver, inclusive os concluídos. O texto dos documentos abre só para as áreas por onde o processo passou."
+      />
+
+      <SeletorAtuacao
+        perfis={s.perfisNaEntidade}
+        atual={perfil}
+        caminhoDe={caminhoDe}
+        href={(id) => link({ como: id, pagina: 1 })}
+        rotulo="Consultar como"
       />
 
       {alerta && (
@@ -80,6 +100,7 @@ async function Pesquisa({ busca }: { busca: Promise<BuscaBruta> }) {
         </nav>
         <form action="/pesquisa" className="ml-auto flex gap-2" role="search">
           {filtro !== "abertos" && <input type="hidden" name="filtro" value={filtro} />}
+          {comoAtual && <input type="hidden" name="como" value={comoAtual} />}
           <input
             name="q"
             defaultValue={q}
@@ -109,7 +130,7 @@ async function Pesquisa({ busca }: { busca: Promise<BuscaBruta> }) {
                 return (
                   <tr key={p.id} className="align-top" data-nup={p.nup}>
                     <td className="px-5 py-3">
-                      <Link href={`/processos/${p.id}`} prefetch={false} className="font-mono text-info hover:underline">
+                      <Link href={comoAtual ? `/processos/${p.id}?como=${comoAtual}` : `/processos/${p.id}`} prefetch={false} className="font-mono text-info hover:underline">
                         {p.nup}
                       </Link>
                       <p className="text-xs text-apagado">{p.tipo}</p>

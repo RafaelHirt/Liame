@@ -52,4 +52,9 @@ describe("andamento", () => {
   ] as const)("%s", (acao, detalhe, esperado) => {
     expect(textoAndamento(acao, detalhe)).toBe(esperado);
   });
+
+  it("relacionar e desfazer citam o NUP do outro processo", () => {
+    expect(textoAndamento("relacionado", { nup: "LIA-2026.000431" })).toBe("Relacionado ao processo LIA-2026.000431.");
+    expect(textoAndamento("relacionamento_desfeito", { nup: "LIA-2026.000431" })).toBe("Desfeito o vínculo com o processo LIA-2026.000431.");
+  });
 });
