@@ -8,7 +8,15 @@ import { textoAndamento } from "@/lib/andamento";
 import { perfilEmUso, perfisAtuantes } from "@/lib/atuacao";
 import { carregarEstrutura } from "@/lib/estrutura";
 import { formatarData, formatarDataHora } from "@/lib/formato";
-import { abrirDocumento, carregarProcesso, type DocumentoItem, ROTULO_DOCUMENTO } from "@/lib/processos";
+import { tomRetorno, somarDias } from "@/lib/caixa";
+import {
+  abrirDocumento,
+  carregarProcesso,
+  type DocumentoItem,
+  pessoasDaArea,
+  receberNaArea,
+  ROTULO_DOCUMENTO,
+} from "@/lib/processos";
 import { diasEntre, formatarDia, hojeISO, rotuloPrazo, situacao } from "@/lib/prazo";
 import { obterSessao, type Perfil } from "@/lib/sessao";
 import { AcoesProcesso } from "./acoes";
@@ -20,16 +28,24 @@ const primeiro = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Texto do documento aberto. O acesso é registrado (LGPD) antes de mostrar o conteúdo. */
-async function Documento({ processoId, doc }: { processoId: string; doc: DocumentoItem }) {
-  const texto = await abrirDocumento(processoId, doc.id);
-  if (texto === null) return <p className="p-5 text-sm text-apagado">Documento não encontrado.</p>;
+async function Documento({ processoId, doc, perfilId }: { processoId: string; doc: DocumentoItem; perfilId: string | null }) {
+  const aberto = await abrirDocumento(processoId, doc.id, perfilId);
+  if (aberto === null) return <p className="p-5 text-sm text-apagado">Documento não encontrado.</p>;
+  if ("restrito" in aberto) {
+    return (
+      <p className="p-5 text-sm text-apagado" data-testid="conteudo-restrito">
+        Como no SEI, o conteúdo dos documentos é só das áreas por onde o processo passou, e vale a área em que você está.
+        Daqui você vê os dados e o andamento.
+      </p>
+    );
+  }
   return (
     <article className="px-6 py-5" aria-label={`${ROTULO_DOCUMENTO[doc.tipo]}: ${doc.titulo}`}>
       <p className="mb-4 font-mono text-xs text-apagado">
         {ROTULO_DOCUMENTO[doc.tipo]} · {doc.titulo} · {doc.autor_caminho} · {formatarData(doc.criado_em)}
       </p>
       <div className="whitespace-pre-wrap text-[15px] leading-relaxed" data-testid="texto-documento">
-        {texto}
+        {aberto.texto}
       </div>
       <p className="mt-6 text-[11px] text-apagado">Seu acesso a este documento foi registrado.</p>
     </article>
@@ -41,39 +57,60 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
   if (!UUID.test(id)) notFound();
   const como = primeiro(b.como);
   const s = await obterSessao();
-  const [dados, { areas }] = await Promise.all([carregarProcesso(id, s.entidade.id), carregarEstrutura(s.entidade.id)]);
+  const perfil = perfilEmUso(s, como);
+  // Abrir o processo na área em que se está é recebê-lo (tira o vermelho do Controle, como no SEI).
+  if (perfil?.area_id) await receberNaArea(perfil.id, id);
+  const [dados, { areas }] = await Promise.all([carregarProcesso(id, s.entidade.id, perfil?.id ?? null), carregarEstrutura(s.entidade.id)]);
   if (!dados) notFound();
-  const { processo: p, documentos, andamento, linhas } = dados;
+  const { processo: p, documentos, andamento, linhas, retornos, rascunhos } = dados;
 
   const hoje = hojeISO();
   const sit = situacao(p.prazo, p.concluido_em, hoje);
   const atuantes = perfisAtuantes(s);
-  const perfil = perfilEmUso(s, como);
   const caminhoDe = (pf: Perfil) => areas.find((a) => a.id === pf.area_id)?.caminho ?? s.entidade.sigla;
   const docAtual = documentos.find((d) => d.id === primeiro(b.doc)) ?? documentos.at(-1);
   const qs = (extra: Record<string, string>) => {
     const u = new URLSearchParams({ ...(como ? { como } : {}), ...extra });
-    return `/demandas/${p.id}?${u}`;
+    return `/processos/${p.id}?${u}`;
   };
 
   // Permissões para mostrar as ações (o banco revalida cada uma).
-  const linha = perfil?.area_id ? linhas.find((l) => l.area_id === perfil.area_id && l.aberta) : undefined;
-  const podeComandar =
-    !!perfil &&
-    (perfil.papel === "admin_entidade" ||
-      (perfil.papel === "diretor" && (!perfil.unidade_id || perfil.unidade_id === p.unidade_id)) ||
-      linha?.papel === "providencias");
+  // Como no SEI, quem age é a área em que se está, e só com o processo aberto nela.
+  const minhaLinha = perfil?.area_id ? linhas.find((l) => l.area_id === perfil.area_id) : undefined;
+  const linha = minhaLinha?.aberta ? minhaLinha : undefined;
+  const podeComandar = linha?.papel === "providencias";
   const diretoria = areas.find((a) => a.unidade_id === p.unidade_id && a.e_diretoria && a.ativa);
   const outrasProvidencias = linhas.some((l) => l.aberta && l.papel === "providencias" && l.area_id !== perfil?.area_id);
   const diretoriaSozinha = linha?.papel === "providencias" && perfil?.area_id === diretoria?.id && !outrasProvidencias;
   const rotuloConcluir = !linha || diretoriaSozinha ? null : linha.papel === "conhecimento" ? "Registrar ciência" : "Concluir nesta área";
+  const podeResponder = podeComandar && !!diretoria && perfil?.area_id === diretoria.id;
+  const devolver = retornos.filter((r) => r.area_destino_id === perfil?.area_id);
+  const pedidos = new Set(devolver.map((r) => r.area_origem_id));
   const abertasProv = new Set(linhas.filter((l) => l.aberta && l.papel === "providencias").map((l) => l.area_id));
-  const grupos = new Map<string, { id: string; caminho: string; nome: string }[]>();
+  const grupos = new Map<string, { id: string; caminho: string; nome: string; devolver: boolean }[]>();
   for (const a of areas) {
-    if (!a.disponivel || abertasProv.has(a.id) || a.id === perfil?.area_id) continue;
+    // Quem pediu o retorno sempre aparece (a devolução vale mesmo com o processo aberto lá).
+    if (!a.disponivel || a.id === perfil?.area_id || (abertasProv.has(a.id) && !pedidos.has(a.id))) continue;
     const grupo = a.caminho.split("/").slice(0, -1).join("/");
-    grupos.set(grupo, [...(grupos.get(grupo) ?? []), { id: a.id, caminho: a.caminho, nome: a.nome }]);
+    grupos.set(grupo, [...(grupos.get(grupo) ?? []), { id: a.id, caminho: a.caminho, nome: a.nome, devolver: pedidos.has(a.id) }]);
   }
+  const minuta = (tipo: "despacho" | "oficio_resposta") => rascunhos.find((x) => x.tipo === tipo) ?? null;
+  // Pendências que a resposta encerraria (o banco exige justificativa se houver alguma).
+  const caminhoArea = (id: string) => areas.find((a) => a.id === id)?.caminho ?? "?";
+  const pendencias = podeResponder
+    ? [
+        ...linhas
+          .filter((l) => l.aberta && l.papel === "providencias" && l.area_id !== perfil?.area_id)
+          .map((l) => `Providências abertas em ${caminhoArea(l.area_id)}`)
+          .sort(),
+        ...retornos.map((r) => `Retorno de ${r.destino_caminho} para ${r.origem_caminho} até ${formatarDia(r.data)}`),
+      ]
+    : [];
+  const comQuem = linhas
+    .filter((l) => l.aberta)
+    .map((l) => ({ ...l, caminho: caminhoArea(l.area_id) }))
+    .sort((a, b) => (a.papel === b.papel ? a.caminho.localeCompare(b.caminho) : a.papel === "providencias" ? -1 : 1));
+  const pessoas = linha?.recebida_em && perfil ? await pessoasDaArea(perfil.id) : null;
   const caminhoAtual = perfil ? caminhoDe(perfil) : s.entidade.sigla;
   const respostaPadrao = `Senhor(a),\n\nEm atenção ao ${p.numero_documento ?? "documento recebido"}, encaminhamos as informações solicitadas referentes a: ${p.assunto.toLowerCase()}.\n\nColocamo-nos à disposição.\n\n${perfil?.nome_exibicao ?? s.nome} · ${caminhoAtual}`;
   const parado = p.ultima_movimentacao ? diasEntre(hojeISO(new Date(p.ultima_movimentacao)), hoje) : null;
@@ -83,8 +120,8 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
     <>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <Link href={como ? `/demandas?como=${como}` : "/demandas"} className="text-sm text-marca hover:underline">
-            ← Demandas
+          <Link href={como ? `/processos?como=${como}` : "/processos"} className="text-sm text-marca hover:underline">
+            ← Controle de Processos
           </Link>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">{p.assunto}</h1>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-apagado">
@@ -96,7 +133,33 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
         <Selo tom={sit.tom}>{sit.rotulo}</Selo>
       </div>
 
-      <SeletorAtuacao perfis={atuantes} atual={perfil} caminhoDe={caminhoDe} href={(pid) => `/demandas/${p.id}?como=${pid}`} />
+      <SeletorAtuacao perfis={atuantes} atual={perfil} caminhoDe={caminhoDe} href={(pid) => `/processos/${p.id}?como=${pid}`} />
+
+      {!perfil && (
+        <p className="mb-4 rounded-lg bg-info-suave px-4 py-3 text-sm text-info" data-testid="sem-area">
+          Você não está lotado em nenhuma área: vê os dados e o andamento, mas não age no processo.
+        </p>
+      )}
+      {perfil && !linha && !p.concluido_em && (
+        <p className="mb-4 text-sm text-apagado" data-testid="fora-da-area">
+          {minhaLinha
+            ? "O processo já foi concluído na sua área. Se precisar agir de novo, reabra-o."
+            : "O processo não está na sua área."}
+        </p>
+      )}
+      {linha && (
+        <p className="mb-4 text-sm text-apagado" data-testid="minha-area">
+          Aberto na sua área para {linha.papel === "providencias" ? "providências" : "conhecimento"}
+          {linha.atribuida_nome ? (
+            <>
+              {" "}· atribuído a <strong data-testid="atribuido">{linha.atribuida_nome}</strong>
+            </>
+          ) : (
+            " · sem atribuição"
+          )}
+          .
+        </p>
+      )}
 
       <p className={`mb-6 rounded-lg px-4 py-3 text-sm ${tomBanner}`} data-testid="resumo-processo">
         {p.concluido_em ? (
@@ -132,6 +195,32 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
               ))}
             </ul>
           </Cartao>
+          {comQuem.length > 0 && (
+            <Cartao titulo="Com quem está">
+              <ul className="space-y-2 text-sm" data-testid="com-quem-esta">
+                {comQuem.map((l) => (
+                  <li key={l.area_id} className="flex flex-wrap items-center gap-2" data-area={l.caminho}>
+                    <Caminho>{l.caminho}</Caminho>
+                    {l.papel === "conhecimento" && <Selo>Conhecimento</Selo>}
+                    {l.recebida_em ? null : <Selo tom="perigo">Não visualizado</Selo>}
+                    <span className="text-xs text-apagado">{l.atribuida_nome ? `atribuído a ${l.atribuida_nome}` : "sem atribuição"}</span>
+                  </li>
+                ))}
+              </ul>
+            </Cartao>
+          )}
+          {retornos.length > 0 && (
+            <Cartao titulo="Retorno programado">
+              <ul className="space-y-2 text-sm" data-testid="retornos">
+                {retornos.map((r) => (
+                  <li key={r.id} className="flex flex-wrap items-center gap-2">
+                    <Caminho>{r.destino_caminho}</Caminho> devolve a <Caminho>{r.origem_caminho}</Caminho>
+                    <Selo tom={tomRetorno(r.data, hoje)}>até {formatarDia(r.data)}</Selo>
+                  </li>
+                ))}
+              </ul>
+            </Cartao>
+          )}
           <Cartao titulo="Dados">
             <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-2 text-sm">
               <dt className="text-apagado">Tipo</dt>
@@ -168,17 +257,25 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
                 perfilId={perfil.id}
                 caminhoAtual={caminhoAtual}
                 podeComandar={podeComandar}
-                podeManterAberto={!!linha}
+                aberto={!!linha}
+                podeResponder={podeResponder}
+                podeReabrir={!!minhaLinha && !minhaLinha.aberta}
                 rotuloConcluir={rotuloConcluir}
                 avisoConcluir={diretoriaSozinha ? "Só a diretoria está com o processo: conclua respondendo ao órgão." : null}
                 destinos={[...grupos].map(([grupo, lista]) => ({ grupo, areas: lista }))}
+                devolverPara={devolver.map((r) => ({ caminho: r.origem_caminho, data: formatarDia(r.data) }))}
+                minimoRetorno={somarDias(hoje, 1)}
                 orgao={p.orgao_sigla}
                 respostaPadrao={respostaPadrao}
+                minutaDespacho={podeComandar || linha ? minuta("despacho") : null}
+                minutaResposta={podeResponder ? minuta("oficio_resposta") : null}
+                pendencias={pendencias}
+                atribuicao={pessoas ? { pessoas, atual: linha?.atribuida_a ?? null } : null}
               />
             )}
             {docAtual ? (
               <Suspense key={docAtual.id} fallback={<div className="p-6"><Carregando texto="Abrindo documento…" /></div>}>
-                <Documento processoId={p.id} doc={docAtual} />
+                <Documento processoId={p.id} doc={docAtual} perfilId={perfil?.id ?? null} />
               </Suspense>
             ) : (
               <p className="p-5 text-sm text-apagado">Sem documentos.</p>
@@ -204,7 +301,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
   );
 }
 
-export default function PaginaProcesso({ params, searchParams }: PageProps<"/demandas/[id]">) {
+export default function PaginaProcesso({ params, searchParams }: PageProps<"/processos/[id]">) {
   return (
     <Suspense fallback={<Carregando />}>
       <Conteudo parametros={params} busca={searchParams} />

@@ -10,9 +10,10 @@ type AreaOpcao = { id: string; caminho: string; unidade_id: string | null; e_dir
 
 const rotuloCampo = "mb-1 block text-xs font-medium uppercase tracking-wide text-apagado";
 
-export function FormNovaDemanda({ acao, perfilId, unidades, orgaos, areas, hoje }: {
+export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, areas, hoje }: {
   acao: (estado: EstadoForm, dados: FormData) => Promise<EstadoForm>;
   perfilId: string;
+  minhaArea: string;
   unidades: Opcao[];
   orgaos: Opcao[];
   areas: AreaOpcao[];
@@ -22,8 +23,7 @@ export function FormNovaDemanda({ acao, perfilId, unidades, orgaos, areas, hoje 
   const [unidade, setUnidade] = useState(unidades.length === 1 ? unidades[0]!.id : "");
   const [prazoTipo, setPrazoTipo] = useState<"corridos" | "uteis" | "data_fixa">("corridos");
   const [recebidoEm, setRecebidoEm] = useState(hoje);
-  const daUnidade = areas.filter((a) => a.unidade_id === unidade && !a.e_diretoria);
-  const diretoria = areas.find((a) => a.unidade_id === unidade && a.e_diretoria);
+  const daUnidade = areas.filter((a) => a.unidade_id === unidade);
 
   return (
     <form action={enviar} className="grid gap-6 lg:grid-cols-[1fr_380px]">
@@ -60,13 +60,18 @@ export function FormNovaDemanda({ acao, perfilId, unidades, orgaos, areas, hoje 
               className={estiloCampo}
             />
           </label>
+          <p id="orientacao-dados-pessoais" role="note" data-testid="orientacao-dados-pessoais" className="rounded-lg bg-info-suave px-3 py-2 text-sm text-info sm:col-span-2">
+            Assunto e objeto aparecem nas listas, na pesquisa e para as áreas que só têm acesso aos metadados.
+            Não escreva neles nome, CPF, prontuário, diagnóstico ou outro dado pessoal ou de saúde: descreva o
+            pedido de forma genérica (ex.: “Solicitação de prontuário de paciente”). Dados pessoais ficam só no texto do documento.
+          </p>
           <label className="sm:col-span-2">
             <span className={rotuloCampo}>Assunto</span>
-            <input name="assunto" required minLength={3} maxLength={200} className={estiloCampo} />
+            <input name="assunto" required minLength={3} maxLength={200} aria-describedby="orientacao-dados-pessoais" className={estiloCampo} />
           </label>
           <label className="sm:col-span-2">
             <span className={rotuloCampo}>Objeto (o que o órgão pede)</span>
-            <textarea name="objeto" rows={2} maxLength={2000} className={estiloCampo} />
+            <textarea name="objeto" rows={2} maxLength={2000} aria-describedby="orientacao-dados-pessoais" className={estiloCampo} />
           </label>
           <label className="sm:col-span-2">
             <span className={rotuloCampo}>Texto do documento</span>
@@ -136,8 +141,8 @@ export function FormNovaDemanda({ acao, perfilId, unidades, orgaos, areas, hoje 
                 </label>
               ))}
               <p className="pt-1 text-xs text-apagado">
-                Sem área marcada, vai para {diretoria ? diretoria.caminho : "a diretoria da unidade"}. As áreas que recebem ciência
-                entram para conhecimento.
+                Sem área marcada, o processo fica na sua área ({minhaArea}), como no SEI. A diretoria e as áreas que
+                recebem ciência entram para conhecimento.
               </p>
             </div>
           )}
@@ -150,7 +155,7 @@ export function FormNovaDemanda({ acao, perfilId, unidades, orgaos, areas, hoje 
 
         <div className="flex flex-col gap-2">
           <button type="submit" className={estiloBotao} disabled={pendente}>
-            {pendente ? "Autuando…" : "Autuar e encaminhar"}
+            {pendente ? "Iniciando…" : "Iniciar processo"}
           </button>
           {estado?.mensagem && (
             <p role={estado.ok ? "status" : "alert"} className={estado.ok ? "text-sm text-marca" : "text-sm text-perigo"}>

@@ -1,0 +1,307 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import type { EstadoForm } from "@/components/formulario";
+import { estiloBotao, estiloBotaoSecundario, estiloCampo } from "@/components/ui";
+import {
+  atribuirProcesso,
+  concluirProcesso,
+  minutaProcesso,
+  reabrirProcesso,
+  responderProcesso,
+  tramitarProcesso,
+} from "./actions";
+
+type AreaDestino = { id: string; caminho: string; nome: string; devolver: boolean };
+type Grupo = { grupo: string; areas: AreaDestino[] };
+type Minuta = { id: string; texto: string; autor_nome: string; atualizado_em: string; versao: number } | null;
+type Painel = "enviar" | "despacho" | "responder" | "atribuir" | null;
+
+function Retorno({ estado }: { estado: EstadoForm }) {
+  if (!estado?.mensagem) return null;
+  return (
+    <p role={estado.ok ? "status" : "alert"} className={estado.ok ? "text-sm text-marca" : "text-sm text-perigo"}>
+      {estado.mensagem}
+    </p>
+  );
+}
+
+function Ocultos({ processoId, perfilId }: { processoId: string; perfilId: string }) {
+  return (
+    <>
+      <input type="hidden" name="processo_id" value={processoId} />
+      <input type="hidden" name="perfil_id" value={perfilId} />
+    </>
+  );
+}
+
+function AvisoMinuta({ minuta }: { minuta: Minuta }) {
+  if (!minuta) return null;
+  return (
+    <p className="text-xs text-apagado" data-testid="minuta-salva">
+      Minuta salva por {minuta.autor_nome} em {new Date(minuta.atualizado_em).toLocaleString("pt-BR")}. Só a sua área vê; não faz
+      parte do processo até ser finalizada.
+    </p>
+  );
+}
+
+/**
+ * Barra de ações do processo na área em que o usuário está (lógica do SEI): enviar (com retorno
+ * programado), despacho com minuta, concluir/ciência, reabrir, atribuir e, só na diretoria,
+ * responder ao órgão. O banco revalida cada permissão.
+ */
+export function AcoesProcesso(props: {
+  processoId: string;
+  perfilId: string;
+  caminhoAtual: string;
+  podeComandar: boolean;
+  aberto: boolean;
+  podeResponder: boolean;
+  podeReabrir: boolean;
+  rotuloConcluir: string | null;
+  avisoConcluir: string | null;
+  destinos: Grupo[];
+  devolverPara: { caminho: string; data: string }[];
+  minimoRetorno: string;
+  orgao: string;
+  respostaPadrao: string;
+  minutaDespacho: Minuta;
+  minutaResposta: Minuta;
+  atribuicao: { pessoas: { user_id: string; nome: string }[]; atual: string | null } | null;
+  pendencias: string[];
+}) {
+  const [painel, setPainel] = useState<Painel>(null);
+  const [mensagem, setMensagem] = useState<EstadoForm>(null);
+  // Cada ação mostra o próprio retorno e fecha o painel quando dá certo.
+  const envolver =
+    (acao: (e: EstadoForm, d: FormData) => Promise<EstadoForm>) => async (e: EstadoForm, d: FormData) => {
+      const r = await acao(e, d);
+      setMensagem(r);
+      if (r?.ok) setPainel(null);
+      return r;
+    };
+  const [, enviar, pendenteE] = useActionState(envolver(tramitarProcesso), null);
+  const [, minuta, pendenteM] = useActionState(envolver(minutaProcesso), null);
+  const [, concluir, pendenteC] = useActionState(envolver(concluirProcesso), null);
+  const [, responder, pendenteR] = useActionState(envolver(responderProcesso), null);
+  const [, reabrir, pendenteA] = useActionState(envolver(reabrirProcesso), null);
+  const [, atribuir, pendenteT] = useActionState(envolver(atribuirProcesso), null);
+  const alternar = (p: Painel) => {
+    setMensagem(null);
+    setPainel((atual) => (atual === p ? null : p));
+  };
+  // Botão com formAction de função: o React usa o "name" do botão para si, então a operação
+  // vai no FormData por aqui, não pelo name/value do botão.
+  const minutaCom = (operacao: "salvar" | "excluir") => (d: FormData) => {
+    d.set("operacao", operacao);
+    minuta(d);
+  };
+  const pendente = pendenteE || pendenteM || pendenteC || pendenteR || pendenteA || pendenteT;
+
+  return (
+    <div className="border-b border-linha-2">
+      <div className="flex flex-wrap items-center gap-2 px-5 py-3">
+        {props.podeComandar && (
+          <button type="button" className={estiloBotaoSecundario} aria-expanded={painel === "enviar"} onClick={() => alternar("enviar")}>
+            Enviar processo
+          </button>
+        )}
+        {props.aberto && (
+          <button type="button" className={estiloBotaoSecundario} aria-expanded={painel === "despacho"} onClick={() => alternar("despacho")}>
+            Despacho{props.minutaDespacho ? " (minuta salva)" : ""}
+          </button>
+        )}
+        {props.atribuicao && (
+          <button type="button" className={estiloBotaoSecundario} aria-expanded={painel === "atribuir"} onClick={() => alternar("atribuir")}>
+            Atribuir
+          </button>
+        )}
+        {props.rotuloConcluir && (
+          <form action={concluir}>
+            <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
+            <button type="submit" className={estiloBotaoSecundario} disabled={pendente}>
+              {props.rotuloConcluir}
+            </button>
+          </form>
+        )}
+        {props.podeReabrir && (
+          <form action={reabrir}>
+            <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
+            <button type="submit" className={estiloBotaoSecundario} disabled={pendente}>
+              Reabrir processo na minha área
+            </button>
+          </form>
+        )}
+        {props.podeResponder && (
+          <button
+            type="button"
+            className={`${estiloBotao} ml-auto py-1.5 text-xs`}
+            aria-expanded={painel === "responder"}
+            onClick={() => alternar("responder")}
+          >
+            Responder ao órgão{props.minutaResposta ? " (minuta salva)" : ""}
+          </button>
+        )}
+      </div>
+      {props.avisoConcluir && <p className="px-5 pb-3 text-xs text-apagado">{props.avisoConcluir}</p>}
+      <div className="px-5 pb-3" aria-live="polite">
+        <Retorno estado={mensagem} />
+      </div>
+
+      {painel === "enviar" && (
+        <form action={enviar} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Enviar processo">
+          <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
+          {props.devolverPara.length > 0 && (
+            <p className="rounded-lg bg-alerta-suave px-3 py-2 text-sm text-alerta" data-testid="aviso-devolver">
+              Sua área deve devolver o processo a {props.devolverPara.map((d) => `${d.caminho} (até ${d.data})`).join(", ")}. Envie para
+              ela, ou mantenha o processo aberto na sua área para enviar a outras.
+            </p>
+          )}
+          <p className="text-sm font-medium">Enviar para (uma ou mais áreas, inclusive de outra unidade)</p>
+          <div className="grid max-h-64 gap-x-6 gap-y-1 overflow-y-auto text-sm sm:grid-cols-2">
+            {props.destinos.map((g) => (
+              <div key={g.grupo} className="mb-2">
+                <p className="mb-1 text-[11px] uppercase tracking-wider text-apagado">{g.grupo}</p>
+                {g.areas.map((a) => (
+                  <label key={a.id} className="flex items-center gap-2 py-0.5">
+                    <input type="checkbox" name="destinos" value={a.id} aria-label={`Enviar para ${a.caminho}`} />
+                    <span className="font-mono text-xs">{a.caminho}</span>
+                    <span className="truncate text-xs text-apagado">{a.devolver ? "devolver retorno" : a.nome}</span>
+                  </label>
+                ))}
+              </div>
+            ))}
+          </div>
+          <label className="block">
+            <span className="mb-1 block text-xs text-apagado">Orientação para a área (vira despacho no processo)</span>
+            <textarea name="orientacao" rows={3} maxLength={5000} className={estiloCampo} />
+          </label>
+          <div className="flex flex-wrap items-end gap-6">
+            <label className="block">
+              <span className="mb-1 block text-xs text-apagado">Retorno programado (opcional): devolver até</span>
+              <input type="date" name="retorno" min={props.minimoRetorno} aria-label="Retorno programado" className={estiloCampo} />
+            </label>
+            <label className="flex items-center gap-2 pb-2 text-sm">
+              <input type="checkbox" name="manter_aberto" /> Manter aberto na minha área ({props.caminhoAtual})
+            </label>
+          </div>
+          <button type="submit" className={estiloBotao} disabled={pendente}>
+            {pendenteE ? "Enviando…" : "Enviar"}
+          </button>
+        </form>
+      )}
+
+      {painel === "despacho" && (
+        <form action={minuta} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Despacho">
+          <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
+          <input type="hidden" name="tipo" value="despacho" />
+          <input type="hidden" name="rascunho_id" value={props.minutaDespacho?.id ?? ""} />
+          <input type="hidden" name="versao" value={props.minutaDespacho?.versao ?? ""} />
+          <label className="block">
+            <span className="mb-1 block text-xs text-apagado">Registre o que foi feito ou o que falta</span>
+            <textarea
+              name="texto"
+              rows={5}
+              maxLength={20000}
+              defaultValue={props.minutaDespacho?.texto ?? ""}
+              aria-label="Texto do despacho"
+              className={estiloCampo}
+            />
+          </label>
+          <AvisoMinuta minuta={props.minutaDespacho} />
+          <p className="text-xs text-apagado">Depois de finalizado, o despacho entra no processo e não pode mais ser alterado.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" name="operacao" value="finalizar" className={estiloBotao} disabled={pendente}>
+              {pendenteM ? "Salvando…" : "Finalizar despacho"}
+            </button>
+            <button type="submit" name="operacao" value="salvar" className={estiloBotaoSecundario} disabled={pendente}>
+              Salvar minuta
+            </button>
+            {props.minutaDespacho && (
+              <button type="submit" name="operacao" value="excluir" className={estiloBotaoSecundario} disabled={pendente}>
+                Excluir minuta
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+
+      {painel === "atribuir" && props.atribuicao && (
+        <form action={atribuir} className="flex flex-wrap items-end gap-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Atribuir processo">
+          <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
+          <label className="block">
+            <span className="mb-1 block text-xs text-apagado">Atribuir a (pessoa da sua área)</span>
+            <select name="usuario_id" defaultValue={props.atribuicao.atual ?? ""} aria-label="Pessoa da área" className={estiloCampo}>
+              <option value="">Ninguém (tirar atribuição)</option>
+              {props.atribuicao.pessoas.map((p) => (
+                <option key={p.user_id} value={p.user_id}>
+                  {p.nome}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="submit" className={estiloBotao} disabled={pendente}>
+            {pendenteT ? "Salvando…" : "Atribuir"}
+          </button>
+        </form>
+      )}
+
+      {painel === "responder" && (
+        <form action={responder} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Responder ao órgão">
+          <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
+          <input type="hidden" name="tipo" value="oficio_resposta" />
+          <input type="hidden" name="rascunho_id" value={props.minutaResposta?.id ?? ""} />
+          <input type="hidden" name="versao" value={props.minutaResposta?.versao ?? ""} />
+          <p className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-mono text-xs">{props.caminhoAtual}</span>→<span className="font-mono text-xs">{props.orgao}</span>
+          </p>
+          <label className="block">
+            <span className="mb-1 block text-xs text-apagado">Ofício de resposta</span>
+            <textarea
+              name="texto"
+              rows={10}
+              maxLength={100000}
+              defaultValue={props.minutaResposta?.texto ?? props.respostaPadrao}
+              aria-label="Texto do ofício de resposta"
+              className={estiloCampo}
+            />
+          </label>
+          <AvisoMinuta minuta={props.minutaResposta} />
+          {props.pendencias.length > 0 && (
+            <div className="space-y-2 rounded-lg bg-alerta-suave px-3 py-3 text-sm text-alerta" data-testid="pendencias">
+              <p className="font-medium">Ainda há pendências. Responder agora as encerra:</p>
+              <ul className="list-disc pl-5">
+                {props.pendencias.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+              <label className="block text-tinta">
+                <span className="mb-1 block text-xs text-apagado">
+                  Justificativa da conclusão excepcional (vai para os autos como despacho; as pendências ficam no andamento)
+                </span>
+                <textarea name="justificativa" rows={3} maxLength={5000} aria-label="Justificativa da conclusão excepcional" className={estiloCampo} />
+              </label>
+            </div>
+          )}
+          <p className="text-xs text-apagado">
+            O Liame registra a resposta, numera o ofício e conclui o processo. O envio ao órgão continua pelo canal oficial da
+            entidade: nada sai do Liame automaticamente.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" className={estiloBotao} disabled={pendente}>
+              {pendenteR ? "Registrando…" : "Registrar resposta e concluir"}
+            </button>
+            <button type="submit" formAction={minutaCom("salvar")} className={estiloBotaoSecundario} disabled={pendente}>
+              Salvar minuta
+            </button>
+            {props.minutaResposta && (
+              <button type="submit" formAction={minutaCom("excluir")} className={estiloBotaoSecundario} disabled={pendente}>
+                Excluir minuta
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
-/** Regras puras da caixa de demandas (filtros, paginação, busca). */
+/** Regras puras do Controle de Processos e da Pesquisa (filtros, paginação, busca, alertas). */
 
-export const FILTROS_CAIXA = ["abertos", "minha", "risco", "respondidos", "todos"] as const;
+export const FILTROS_CAIXA = ["abertos", "risco", "respondidos", "todos"] as const;
 export type FiltroCaixa = (typeof FILTROS_CAIXA)[number];
 export const POR_PAGINA = 50;
 
@@ -39,4 +39,10 @@ export function alertaPrazo(vencidos: number, emRisco: number): AlertaPrazo | nu
     };
   }
   return null;
+}
+
+/** Tom do retorno programado: vencido (antes de hoje), vencendo em até 3 dias, ou no prazo. */
+export function tomRetorno(data: string, hoje: string): "perigo" | "alerta" | "neutro" {
+  if (data < hoje) return "perigo";
+  return data <= somarDias(hoje, 3) ? "alerta" : "neutro";
 }

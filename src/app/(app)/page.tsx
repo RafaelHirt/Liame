@@ -16,7 +16,7 @@ async function Conteudo() {
       <Cabecalho
         contexto={`${s.entidade.sigla} · ${formatarData(new Date())}`}
         titulo={`Olá, ${s.nome.split(" ")[0]}`}
-        descricao="Acompanhe as demandas do Ente Público da sua entidade: autue o documento recebido, tramite entre as áreas e registre a resposta dentro do prazo."
+        descricao="Acompanhe os processos do Ente Público na sua entidade: inicie o processo a partir do documento recebido, envie entre as áreas e registre a resposta dentro do prazo."
       />
       <div className="grid gap-6 lg:grid-cols-3">
         <Cartao titulo="Seus perfis" className="lg:col-span-2">

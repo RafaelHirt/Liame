@@ -22,6 +22,26 @@ const POR_MOTIVO: Record<string, string> = {
   prazo_invalido: "Confira o prazo: entre 1 e 365 dias, ou uma data final depois do recebimento.",
   documento_vazio: "Cole o texto do documento recebido.",
   texto_vazio: "Escreva o texto antes de registrar.",
+  sem_area: "Escolha a área em que está. Sem área, você só consulta os dados na Pesquisa.",
+  nao_recebido: "Abra o processo na sua área (receber) antes de atribuí-lo.",
+  usuario_fora_da_area: "Essa pessoa não está lotada na sua área.",
+  retorno_invalido: "O retorno programado precisa ser uma data futura.",
+  retorno_pendente:
+    "Há retorno programado pendente: devolva o processo para a área que pediu ou mantenha-o aberto na sua área.",
+  retorno_encerrado: "Este retorno programado já foi encerrado.",
+  nao_participou: "O processo não passou pela sua área.",
+  ja_aberto: "O processo já está aberto na sua área.",
+  so_diretoria_responde: "Só a diretoria da unidade do processo responde ao órgão.",
+  tipo_invalido: "Tipo de minuta inválido.",
+  conteudo_restrito: "O conteúdo dos documentos é só das áreas por onde o processo passou.",
+  area_com_retornos:
+    "Há retorno programado pendente com esta área (devendo ou esperando). Redistribua os processos dela antes de desativá-la.",
+  unidade_com_retornos:
+    "Há retorno programado pendente com áreas desta unidade. Redistribua os processos delas antes de desativá-la.",
+  minuta_alterada: "Outra pessoa da área criou, alterou ou excluiu esta minuta depois que você abriu a página. Recarregue e confira antes de continuar.",
+  pendencias_abertas:
+    "Há providências ou retornos pendentes em outras áreas. Aguarde a conclusão ou justifique a conclusão excepcional.",
+  retorno_circular: "Essa área já espera um retorno da sua. Devolva o processo a ela, sem novo retorno programado.",
   historico_imutavel: "O histórico e os documentos não podem ser alterados, só complementados.",
 };
 

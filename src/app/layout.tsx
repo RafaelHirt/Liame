@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: "Liame", template: "%s · Liame" },
-  description: "Tramitação de demandas entre o Ente Público e as entidades gestoras.",
+  description: "Tramitação de processos entre o Ente Público e as entidades gestoras.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertaPrazo, somarDias, termoBusca } from "./caixa";
+import { alertaPrazo, FILTROS_CAIXA, somarDias, termoBusca, tomRetorno } from "./caixa";
 
 describe("caixa", () => {
   it("soma dias atravessando mês e ano", () => {
@@ -25,5 +25,16 @@ describe("caixa", () => {
     expect(alertaPrazo(1, 0)).toMatchObject({ tom: "perigo", complemento: null });
     expect(alertaPrazo(0, 10)).toEqual({ tom: "alerta", destaque: "10 processos vencem nos próximos 3 dias.", complemento: null });
     expect(alertaPrazo(0, 1)?.destaque).toBe("1 processo vence nos próximos 3 dias.");
+  });
+
+  it("retorno programado: vencido antes de hoje, alerta até 3 dias, neutro depois", () => {
+    expect(tomRetorno("2026-12-18", "2026-12-19")).toBe("perigo");
+    expect(tomRetorno("2026-12-19", "2026-12-19")).toBe("alerta");
+    expect(tomRetorno("2026-12-22", "2026-12-19")).toBe("alerta");
+    expect(tomRetorno("2026-12-23", "2026-12-19")).toBe("neutro");
+  });
+
+  it("a Pesquisa não tem filtro por área (isso é o Controle de Processos)", () => {
+    expect(FILTROS_CAIXA).toEqual(["abertos", "risco", "respondidos", "todos"]);
   });
 });
