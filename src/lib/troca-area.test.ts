@@ -24,6 +24,12 @@ describe("destinoDaTroca", () => {
     expect(destinoDaTroca("//fora.example", NOVO)).toBe(`/?como=${NOVO}`);
   });
 
+  it("perfil só de consulta: o processo consultado (não recebe) ou a Pesquisa", () => {
+    expect(destinoDaTroca(`/processos/${P}`, NOVO, { consulta: true })).toBe(`/processos/${P.toLowerCase()}?como=${NOVO}`);
+    expect(destinoDaTroca("/processos", NOVO, { consulta: true })).toBe(`/pesquisa?como=${NOVO}`);
+    expect(destinoDaTroca("/estrutura", NOVO, { consulta: true })).toBe(`/pesquisa?como=${NOVO}`);
+  });
+
   it("codifica o perfil", () => {
     expect(destinoDaTroca("/processos", "a&b")).toBe("/processos?como=a%26b");
   });

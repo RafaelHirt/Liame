@@ -226,11 +226,17 @@ test.describe("menu no nome e regra de recebimento", () => {
        on conflict (id) do update set ativo = true`,
       [HELENA_GEFIN, HELENA_DIR, HELENA, FAUR, UPAN, UPAN_GEFIN, UPAN_DIR],
     );
-    // O seed marca as linhas abertas como recebidas; aqui o processo chega "não visualizado" na GEFIN.
+    // O seed marca as linhas abertas como recebidas; aqui o processo chega "não visualizado" na GEFIN
+    // e também na diretoria da UPAN (cenário da auditoria: aguardando recebimento em outra área).
     await banco("update processo_area set recebida_em = null, recebida_por = null where processo_id = $1 and area_id = $2", [
       PROCESSO_FAUR,
       UPAN_GEFIN,
     ]);
+    await banco(
+      `insert into processo_area (processo_id, entidade_id, area_id, papel) values ($1, $2, $3, 'providencias')
+       on conflict (processo_id, area_id) do update set recebida_em = null, recebida_por = null`,
+      [PROCESSO_FAUR, FAUR, UPAN_DIR],
+    );
   });
   test.afterAll(async () => {
     await banco("update perfil set ativo = false where id in ($1, $2)", [HELENA_GEFIN, HELENA_DIR]);
@@ -279,11 +285,41 @@ test.describe("menu no nome e regra de recebimento", () => {
     await expect(page).toHaveURL(new RegExp(`/processos\\?como=${HELENA_DIR}&trocou=${PROCESSO_FAUR}`));
     await expect(page.getByTestId("aviso-troca").filter({ visible: true })).toContainText("Você trocou para");
     await tela(page, "56-troca-de-area");
-    // A troca não registrou recebimento na diretoria.
-    const naDiretoria = await banco("select recebida_em from processo_area where processo_id = $1 and area_id = $2 and recebida_em is not null", [
+    // A troca não registrou recebimento na diretoria; o aviso oferece abrir (abertura intencional).
+    expect(await recebidoEm(UPAN_DIR)).toBeNull();
+    await expect(page.getByTestId("aviso-troca").filter({ visible: true })).toContainText("nesta área?");
+
+    // Seletor "Área em que estou" da tela do processo: mesma regra do menu (auditoria do PR #9).
+    await page.goto(`/processos/${PROCESSO_FAUR}?como=${HELENA_GEFIN}`);
+    const seletor = page.getByRole("navigation", { name: "Área em que estou" }).filter({ visible: true });
+    const campo2 = page.locator("main form textarea").filter({ visible: true }).first();
+    await campo2.fill("Outro despacho em edição (teste).");
+    page.once("dialog", (d) => {
+      expect(d.message()).toContain("Há texto não salvo neste formulário");
+      void d.dismiss();
+    });
+    await seletor.locator(`[data-perfil-chip="${HELENA_DIR}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/processos/${PROCESSO_FAUR}\\?como=${HELENA_GEFIN}`));
+    page.once("dialog", (d) => void d.accept());
+    await seletor.locator(`[data-perfil-chip="${HELENA_DIR}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/processos\\?como=${HELENA_DIR}&trocou=${PROCESSO_FAUR}`));
+    expect(await recebidoEm(UPAN_DIR)).toBeNull();
+    // Já o link direto com a diretoria é abertura intencional: registra.
+    await page.goto(`/processos/${PROCESSO_FAUR}?como=${HELENA_DIR}`);
+    await expect.poll(() => recebidoEm(UPAN_DIR)).not.toBeNull();
+  });
+
+  test("seletor da tela do processo: perfil de consulta consulta o mesmo processo, sem receber", async ({ page }) => {
+    await banco("update processo_area set recebida_em = null, recebida_por = null where processo_id = $1 and area_id = $2", [
       PROCESSO_FAUR,
-      UPAN_DIR,
+      UPAN_GEFIN,
     ]);
-    expect(naDiretoria).toEqual([]);
+    await login(page, "helena@faur.liame.test");
+    await page.goto(`/processos/${PROCESSO_FAUR}?como=${HELENA_DIR}`);
+    const seletor = page.getByRole("navigation", { name: "Área em que estou" }).filter({ visible: true });
+    await seletor.locator(`[data-perfil-chip="${HELENA_ADMIN}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/processos/${PROCESSO_FAUR}\\?como=${HELENA_ADMIN}$`));
+    await expect(page.getByTestId("sem-area").filter({ visible: true })).toBeVisible();
+    expect(await recebidoEm(UPAN_GEFIN)).toBeNull();
   });
 });

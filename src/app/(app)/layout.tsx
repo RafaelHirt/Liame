@@ -3,7 +3,7 @@ import { BuscaTopo } from "@/components/busca-topo";
 import { Marca } from "@/components/marca";
 import { ListaNavegacao, Navegacao } from "@/components/navegacao";
 import { type AreaDoMenu, MenuUsuario } from "@/components/menu-usuario";
-import { perfisAtuantes } from "@/lib/atuacao";
+import { eAtuante } from "@/lib/atuacao";
 import { ROTULO_PAPEL } from "@/lib/formato";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
@@ -11,16 +11,28 @@ import { criarClienteServidor } from "@/lib/supabase/server";
 async function Topo() {
   const s = await obterSessao({ uso: "estrutura" });
   const papeis = [...new Set(s.perfisNaEntidade.map((p) => ROTULO_PAPEL[p.papel]))].join(" · ");
-  // Áreas em que a pessoa pode estar (menu no nome): só as atuantes, e só quando a entidade está ativa.
-  const atuantes = s.entidade.situacao === "ativa" ? perfisAtuantes(s) : [];
+  // Menu no nome: as áreas em que a pessoa pode estar e os perfis só de consulta (sem área), só
+  // com a entidade ativa. Mesma regra de troca do seletor "Área em que estou" (destinoDaTroca).
+  const perfis = s.entidade.situacao === "ativa" ? s.perfisNaEntidade : [];
+  const comArea = perfis.filter((p) => p.area_id);
   const supabase = await criarClienteServidor();
-  const { data: caminhos } = atuantes.length
-    ? await supabase.from("vw_area").select("id, caminho").in("id", atuantes.map((p) => p.area_id!))
-    : { data: [] as { id: string; caminho: string }[] };
-  const areas: AreaDoMenu[] = atuantes.map((p) => ({
+  const idsUnidade = [...new Set(perfis.filter((p) => !p.area_id && p.unidade_id).map((p) => p.unidade_id!))];
+  const [{ data: caminhos }, { data: siglasUnidade }] = await Promise.all([
+    comArea.length
+      ? supabase.from("vw_area").select("id, caminho").in("id", comArea.map((p) => p.area_id!))
+      : Promise.resolve({ data: [] as { id: string; caminho: string }[] }),
+    idsUnidade.length
+      ? supabase.from("unidade").select("id, sigla").in("id", idsUnidade)
+      : Promise.resolve({ data: [] as { id: string; sigla: string }[] }),
+  ]);
+  const unidades = new Map((siglasUnidade ?? []).map((u) => [u.id, u.sigla]));
+  const areas: AreaDoMenu[] = perfis.map((p) => ({
     id: p.id,
-    caminho: caminhos?.find((c) => c.id === p.area_id)?.caminho ?? s.entidade.sigla,
+    caminho:
+      caminhos?.find((c) => c.id === p.area_id)?.caminho ??
+      (p.unidade_id && unidades.get(p.unidade_id) ? `${s.entidade.sigla}/${unidades.get(p.unidade_id)}` : s.entidade.sigla),
     papel: ROTULO_PAPEL[p.papel],
+    consulta: !eAtuante(p),
   }));
   return (
     <div className="flex items-center justify-between gap-4">

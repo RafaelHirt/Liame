@@ -1,24 +1,15 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { usePerfilDaTela } from "@/components/perfil-da-tela";
 import { iniciais } from "@/lib/formato";
-import { AVISO_TEXTO_NAO_SALVO, destinoDaTroca, haTextoNaoSalvo, SELETOR_CAMPOS_EDITAVEIS } from "@/lib/troca-area";
+import { useTrocarDeArea } from "@/components/trocar-area";
+import { destinoDaTroca } from "@/lib/troca-area";
 import { sair } from "../app/login/actions";
 
-export type AreaDoMenu = { id: string; caminho: string; papel: string };
-
-/** Campos de formulários da tela principal com edição em andamento (fora buscas e filtros). */
-function edicaoEmAndamento(): boolean {
-  const raiz = document.querySelector("main") ?? document;
-  const campos = [...raiz.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(SELETOR_CAMPOS_EDITAVEIS)].map((c) => ({
-    value: c.value,
-    defaultValue: c.defaultValue,
-    semAviso: Boolean(c.closest("[data-sem-aviso], [role=search]")),
-  }));
-  return haTextoNaoSalvo(campos);
-}
+/** Perfil no menu: `consulta` = sem área (só consulta; não recebe processos). */
+export type AreaDoMenu = { id: string; caminho: string; papel: string; consulta?: boolean };
 
 /**
  * Menu no nome do usuário (Fase 2.5a, I3): minhas áreas (trocar a área em que estou) e sair.
@@ -31,7 +22,7 @@ export function MenuUsuario({ nome, papeis, areas }: { nome: string; papeis: str
   const botao = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
-  const router = useRouter();
+  const trocarDeArea = useTrocarDeArea();
   const caminho = usePathname();
   const atual = usePerfilDaTela();
 
@@ -74,11 +65,10 @@ export function MenuUsuario({ nome, papeis, areas }: { nome: string; papeis: str
     }
   };
 
-  const trocar = (perfilId: string) => {
-    if (perfilId === atual) return fechar();
-    if (edicaoEmAndamento() && !window.confirm(AVISO_TEXTO_NAO_SALVO)) return fechar();
+  const trocar = (a: AreaDoMenu) => {
+    if (a.id === atual) return fechar();
+    if (!trocarDeArea(destinoDaTroca(caminho, a.id, { consulta: a.consulta }))) return fechar();
     setAberto(false);
-    router.push(destinoDaTroca(caminho, perfilId) as Parameters<typeof router.push>[0]);
   };
 
   return (
@@ -132,13 +122,13 @@ export function MenuUsuario({ nome, papeis, areas }: { nome: string; papeis: str
                   role="menuitemradio"
                   aria-checked={a.id === atual}
                   tabIndex={-1}
-                  onClick={() => trocar(a.id)}
+                  onClick={() => trocar(a)}
                   className="flex w-full items-center justify-between gap-2 px-4 py-2 text-left text-sm hover:bg-papel focus:bg-papel focus:outline-none aria-checked:font-semibold"
                   data-perfil={a.id}
                 >
                   <span className="min-w-0">
                     <span className="block truncate font-mono text-xs">{a.caminho}</span>
-                    <span className="block text-xs text-apagado">{a.papel}</span>
+                    <span className="block text-xs text-apagado">{a.consulta ? `${a.papel} · só consulta` : a.papel}</span>
                   </span>
                   {a.id === atual && (
                     <span aria-hidden className="text-marca">

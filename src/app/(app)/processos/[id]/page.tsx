@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { RegistrarPerfil } from "@/components/perfil-da-tela";
 import { SeletorAtuacao } from "@/components/atuacao";
+import { destinoDaTroca } from "@/lib/troca-area";
 import { Caminho, Carregando, Cartao, Selo } from "@/components/ui";
 import { textoAndamento } from "@/lib/andamento";
 import { eAtuante, perfilDeLeitura } from "@/lib/atuacao";
@@ -196,7 +197,14 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
       </div>
 
       <RegistrarPerfil id={leitura.id} />
-      <SeletorAtuacao perfis={s.perfisNaEntidade} atual={leitura} caminhoDe={caminhoDe} href={(pid) => `/processos/${p.id}?como=${pid}`} />
+      {/* Mesma regra do menu no nome: trocar para outra área leva ao Controle dela (não recebe);
+          um perfil só de consulta consulta o mesmo processo. */}
+      <SeletorAtuacao
+        perfis={s.perfisNaEntidade}
+        atual={leitura}
+        caminhoDe={caminhoDe}
+        href={(pid, pf) => destinoDaTroca(`/processos/${p.id}`, pid, { consulta: !eAtuante(pf) })}
+      />
 
       {!perfil && (
         <p className="mb-4 rounded-lg bg-info-suave px-4 py-3 text-sm text-info" data-testid="sem-area">
