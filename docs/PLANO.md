@@ -206,84 +206,123 @@ acao_andamento + 'recebido', 'atribuido', 'retorno_definido', 'retorno_prorrogad
 - **Testes:** cada regra acima ganha teste de banco (inclusive as recusas) e o fluxo ponta a ponta
   ganha E2E: receber, atribuir, enviar com retorno, devolver, concluir e reabrir.
 
-## Fase 2.2 · Ferramentas da área (plano; decisões do Rafael tomadas, aguarda revisão do Codex)
+## Fase 2.2 · Ferramentas da área (aprovada com ajustes em 20/12/2026)
 
 Fecha o "motor do SEI" antes da IA (Fase 3). Sugestão do Codex na revisão da Fase 2.1, aceita
-pelo Rafael em 20/12/2026. Segue a lógica do SEI (`docs/sei-referencia.md`, seção 11) com o
-visual do Liame. Tudo é da **área em que se está** (perfil em uso), como na 2.1, e nada passa
-de uma entidade para outra.
-
-### O que entra
-
-1. **Modelos de documento** (texto padrão do SEI).
-   - Biblioteca de modelos de despacho e de ofício de resposta: da entidade (cadastrados pela
-     administração, valem para todas as áreas) e da área (só para ela).
-   - Campos automáticos preenchidos ao usar: NUP, órgão, nº do documento recebido, assunto,
-     prazo, unidade, área, nome de quem assina e data de hoje.
-   - Usar um modelo só preenche a minuta (rascunho); nada é finalizado nem enviado sozinho.
-     Substitui o texto de resposta fixo de hoje.
-   - Modelo não faz parte dos autos: pode ser editado ou desativado por quem o criou (a área ou
-     a administração), com registro de quem alterou e quando. Orientação visível: modelo não leva
-     dado pessoal.
-2. **Marcadores** (SEI 3.x).
-   - Cada área cria os seus (nome e cor) e marca processos, com um texto curto opcional.
-   - Só a área vê os próprios marcadores. Filtro por marcador no Controle de Processos.
-   - Pôr, trocar ou tirar um marcador fica num histórico próprio do marcador (imutável), fora
-     do andamento do processo, como no SEI.
-3. **Anotação** (SEI 4.5).
-   - Recado interno da área sobre o processo, fora dos autos, com opção de prioridade. Só a
-     área vê. Aparece no Controle de Processos como alerta.
-4. **Relacionar processos** (SEI 6.3).
-   - Liga dois processos da mesma entidade nos dois sentidos, sem hierarquia (ex.: um ofício
-     que reitera outro). Quem relaciona é uma área com o processo aberto.
-   - Pode ser desfeito. Relacionar e desfazer ficam no andamento dos dois processos; o vínculo
-     desfeito continua registrado (nada é apagado).
-   - Na tela do processo, o relacionado aparece com NUP, assunto e situação só para quem pode
-     ver aquele processo; para os demais, só o NUP e "sem acesso".
-5. **Acompanhamento especial** (SEI 6.4).
-   - A área guarda numa lista própria processos que quer seguir depois que saíram dela, em
-     grupos, com observação. A tela mostra onde cada um está, prazo e retornos.
-   - Só processos que a área já pode ver: não amplia acesso nem dá leitura de conteúdo.
-   - Não entra no andamento do processo (como no SEI).
-6. **Listas pela área em uso** (pendência aceita provisoriamente na 2.1).
-   - Hoje o banco libera os metadados pela soma de todos os perfis da pessoa; as telas já
-     filtram pela área em uso, mas a regra fica só na tela.
-   - Na 2.2 as listas (Controle, Pesquisa, Retorno programado, Acompanhamento) passam a ser
-     filtradas no banco pelo perfil em uso, como já acontece com o conteúdo dos documentos.
-
-### Fica para depois
-
-- **Anexar processos** (junção permanente, SEI 6.3): é irreversível; decidir com o uso real.
-- Sobrestar, blocos internos, operações em lote e nível de acesso sigiloso.
-- Assinatura eletrônica (gov.br ou provedor como DocuSign/Clicksign): fase própria depois da 3,
-  porque envia documentos para fora do Liame.
-
-### Banco (modelo de dados: precisa de OK)
-
-- Tabelas novas, todas com `entidade_id`, RLS e escrita só por funções (RPC):
-  - `modelo_documento` (entidade ou área, tipo, nome, texto, ativo, quem e quando alterou);
-  - `marcador` (área, nome, cor, ativo), `processo_marcador` (estado atual por área) e
-    `marcador_evento` (histórico imutável);
-  - `anotacao` (área, processo, texto, prioridade; editável pela área, fora dos autos);
-  - `processo_relacionado` (par de processos sem ordem, quem relacionou, quando, desfeito
-    em/por; nunca apagado);
-  - `acompanhamento` (área, processo, grupo, observação).
-- `acao_andamento` + `relacionado`, `relacionamento_desfeito`.
-- Funções novas recebem a área em que se está (`p_perfil`) e conferem se o perfil é dela.
-- Listas pela área em uso: funções de leitura com `p_perfil` (como `minutas` e
-  `ler_documento`), usando `privado.perfil_ve_processo`.
-- Migrações novas; as já mergeadas não são editadas.
-
-### Testes
-
-- Banco: cada regra e cada recusa (área errada, outra entidade, processo sem acesso,
-  marcador/anotação/modelo de outra área, relacionamento duplicado ou consigo mesmo,
-  histórico imutável), e isolamento entre entidades.
-- E2E: usar modelo na minuta, marcar e filtrar, anotar, relacionar e desfazer, acompanhar.
-- Seed fictício ganha modelos, marcadores, um par de processos relacionados e acompanhamentos.
+pelo Rafael em 20/12/2026; plano revisado pelo Codex (APROVAR COM AJUSTES) e ajustes
+incorporados abaixo. Segue a lógica do SEI (`docs/sei-referencia.md`, seção 11) com o visual do
+Liame. Nada passa de uma entidade para outra.
 
 ### Decisões do Rafael (20/12/2026)
 
 1. **Anotação** entra na 2.2.
 2. **Anexar processos** fica para depois; relacionar cobre a reiteração de ofícios.
 3. **Modelos** da entidade (administração) e da área.
+
+### Visibilidade (regra de produto, revisão do Codex)
+
+| Informação | Quem vê |
+|---|---|
+| Anotação, marcadores e acompanhamento especial | Só a própria área (nunca outras áreas, a administração sem área ou o monitor) |
+| Modelo institucional | Áreas da entidade; gerido pela administração |
+| Modelo da área | Só a própria área |
+| Tramitação, responsável e prazo | Conforme o acesso ao processo pelo perfil em uso |
+| Conteúdo dos documentos | Só áreas por onde o processo passou (Fase 2.1) |
+
+### 1. Perfil em uso aplicado no banco (bloqueante 1)
+
+- O perfil em uso vai em cada requisição ao banco (cabeçalho `x-liame-perfil`).
+  `privado.perfil_em_uso()` só o aceita se for do usuário autenticado, ativo e da entidade.
+  Sem cabeçalho: vale o único perfil ativo da pessoa; com mais de um perfil e sem cabeçalho, o
+  banco não devolve processo nenhum (fail-closed).
+- `privado.pode_ver_processo` (usada pelo RLS de processo, linhas, documentos, andamento,
+  retornos, passagens e pelas views `vw_controle`/`vw_retorno`) passa a olhar só o perfil em uso,
+  não a soma dos perfis. Vale para detalhe do processo, listas, contagens, alertas, Pesquisa e
+  relacionamentos.
+- Funções com `p_perfil` recusam um perfil diferente do perfil em uso da requisição
+  (`perfil_divergente`). `ler_documento` passa a conferir a visibilidade pelo próprio `p_perfil`.
+- Permissões institucionais continuam pelo perfil usado: administração vê a entidade, diretoria
+  a sua unidade, monitor as unidades que acompanha. O seletor "Área em que estou" passa a listar
+  também os perfis sem área (administração, diretoria e monitor, só consulta), para a pessoa
+  escolher com qual perfil consulta.
+- Testes: pessoa com dois perfis na mesma entidade (GEMOD e GEFIN) e pessoa com perfis em duas
+  entidades.
+
+### 2. Modelos de documento, com versões (importante 1, sugestão 1)
+
+- `modelo_documento` (situação, tipo, nome, versão atual; institucional quando `area_id` é nulo)
+  e `modelo_documento_versao` (cada versão, imutável: nome, texto, quem e quando).
+- Institucional: criado e alterado pela administração. Da área: pela própria área.
+- Alterar cria uma versão nova, com a versão aberta conferida (`modelo_alterado`). Desativar não
+  apaga versões nem afeta textos já preenchidos.
+- Campos automáticos numa lista fechada: `{{nup}}`, `{{orgao}}`, `{{numero_documento}}`,
+  `{{assunto}}`, `{{prazo}}`, `{{unidade}}`, `{{area}}`, `{{responsavel}}` (nome do responsável
+  pela elaboração; ainda não há assinatura formal) e `{{data}}`. Outra variável é recusada
+  (`variavel_invalida`).
+- A minuta e o documento final guardam a referência opcional à versão do modelo usada.
+- Na tela, aplicar um modelo numa minuta já escrita pede escolha: inserir no cursor, substituir
+  (com confirmação) ou cancelar. Nunca sobrescreve em silêncio.
+- Orientação visível: modelo não leva dado pessoal.
+
+### 3. Marcadores (importante 3, sugestão 2)
+
+- `marcador` (da área; nome, cor de uma paleta fixa com contraste, ativo), `processo_marcador`
+  (marcações atuais: vários por processo, o mesmo marcador uma vez só) e `marcador_evento`
+  (histórico imutável, com o nome e a cor do momento).
+- Chaves compostas `(marcador, área)` garantem no banco que um marcador da GEMOD não é usado pela
+  GEFIN, mesmo na mesma unidade.
+- Desativar o marcador tira as marcações atuais (com evento) e preserva o histórico, que continua
+  visível só para a área. A cor sempre aparece com o nome.
+- Filtro por marcador no Controle de Processos.
+
+### 4. Anotação (importante 2)
+
+- Uma anotação ativa por área e processo, editável por quem está na área, com autoria, última
+  alteração e versão (`anotacao_alterada` se outra pessoa gravou antes). Pode ser removida.
+- Continua lá quando o processo sai e volta à área. Nunca aparece no andamento, para outras
+  áreas ou para o monitor. Orientação visível sobre dados pessoais e de saúde.
+- Prioridade aparece como alerta no Controle de Processos.
+
+### 5. Relacionar processos (bloqueante 2)
+
+- `processo_relacionado`: par sem ordem (`processo_a < processo_b`), mesma entidade por chave
+  estrangeira composta, sem autorrelacionamento e sem duplicidade em qualquer sentido (índice
+  único nos vínculos ativos). Desfazer marca quando e por quem; o vínculo antigo fica, e um novo
+  pode ser criado depois.
+- Criar exige: perfil em uso com acesso aos **dois** processos e o processo de origem aberto na
+  área. Processo sem acesso responde como inexistente (não revela que existe).
+- Desfazer exige acesso aos dois e um deles aberto na área.
+- O vínculo e o andamento dos dois processos são gravados na mesma transação, com os dois
+  processos travados em ordem fixa.
+- Na tela: NUP, assunto e situação para quem vê o relacionado; só o NUP e "sem acesso" para
+  quem não vê.
+
+### 6. Acompanhamento especial (importante 4)
+
+- `grupo_acompanhamento` (da área; renomear e desativar sem perder as associações) e
+  `acompanhamento` (área, processo, grupo, observação).
+- Só processos que o perfil em uso vê. O acesso é conferido de novo a cada consulta, inclusive
+  nas contagens: quando a área perde o acesso (ex.: o retorno herdado foi cancelado), o processo
+  some da lista. Nada é ampliado.
+- Não entra no andamento do processo.
+
+### Fica para depois
+
+- Anexar processos, sobrestar, blocos internos, operações em lote e nível de acesso sigiloso.
+- Assinatura eletrônica (gov.br ou provedor como DocuSign/Clicksign): fase própria depois da 3,
+  porque envia documentos para fora do Liame.
+
+### Banco
+
+- Migração nova; as já mergeadas não são editadas. Tabelas novas com `entidade_id`, RLS e
+  escrita só por funções (RPC). Anotação, marcadores, grupos e acompanhamentos não têm leitura
+  direta: saem por funções com `p_perfil`. `acao_andamento` + `relacionado`,
+  `relacionamento_desfeito`.
+
+### Testes
+
+- Banco: cada regra e recusa; isolamento (dois perfis na mesma entidade, perfis em entidades
+  diferentes, outra área da mesma unidade); concorrência (versão de modelo e de anotação,
+  relacionamento duplicado); versionamento de modelos; perda de acesso no acompanhamento.
+- E2E: aplicar modelo, marcar e filtrar, anotar, relacionar e desfazer, acompanhar.
+- Seed fictício ganha modelos, marcadores, anotação, processos relacionados e acompanhamentos.
