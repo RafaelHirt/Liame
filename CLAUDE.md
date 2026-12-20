@@ -159,7 +159,13 @@ Senha de todos: `LiameDemo2026`.
     `excluir_rascunho`, `responder`. Toda operação confere juntas a identidade (`id`) e a
     `versao` da minuta aberta na tela (obrigatória para minuta existente; ambas nulas = não
     havia minuta), senão `minuta_alterada`. Finalizar é uma transação só: o despacho leva o
-    texto enviado, em nome de quem finaliza, nunca o texto gravado por outra pessoa.
+    texto enviado, em nome de quem finaliza, nunca o texto gravado por outra pessoa. Na tela,
+    id, versão e texto da minuta são fixados quando o painel abre, e o formulário recomeça ao
+    trocar de área ou de processo.
+  - Migração que já entrou na `main` não é editada: correção vai numa migração nova, com
+    `create or replace` (ex.: `20261221120000_retorno_trava_processo.sql`).
+  - Concorrência: funções que alteram um registro ligado ao processo (ex.: retorno) travam o
+    processo primeiro e só então releem o registro com trava, para não agir sobre um retrato antigo.
   - Migração de dados existentes: nunca inventar autor ou data (ex.: recebimento sem registro
     fica nulo).
   - Metadados (assunto, objeto, título) podem conter dados pessoais: não usar para dados

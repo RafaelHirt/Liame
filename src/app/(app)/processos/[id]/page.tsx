@@ -253,6 +253,8 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
           <section className="rounded-cartao border border-linha bg-cartao">
             {!p.concluido_em && perfil && (
               <AcoesProcesso
+                // Outra área (ou outro processo) = outro estado de edição: o formulário recomeça.
+                key={`${p.id}:${perfil.id}`}
                 processoId={p.id}
                 perfilId={perfil.id}
                 caminhoAtual={caminhoAtual}
