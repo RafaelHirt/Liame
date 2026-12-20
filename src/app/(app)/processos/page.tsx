@@ -7,7 +7,7 @@ import { Cabecalho, Carregando, estiloBotao, Selo } from "@/components/ui";
 import { perfilEmUso, perfisAtuantes } from "@/lib/atuacao";
 import { alertaPrazo, POR_PAGINA, tomRetorno } from "@/lib/caixa";
 import { carregarEstrutura } from "@/lib/estrutura";
-import { type Anotacao, listarAnotacoes, listarMarcacoes, listarMarcadores, type Marcacao } from "@/lib/ferramentas";
+import { type Anotacao, contarAnotacoesPrioritarias, listarAnotacoes, listarMarcacoes, listarMarcadores, type Marcacao } from "@/lib/ferramentas";
 import { type ControleItem, contarAlertasArea, listarControle } from "@/lib/processos";
 import { formatarDia, hojeISO, situacao } from "@/lib/prazo";
 import { obterSessao, type Perfil } from "@/lib/sessao";
@@ -128,31 +128,29 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
 
   const hoje = hojeISO();
   const atribuidosA = meus ? s.userId : null;
-  // Marcadores e anotações da área (só ela vê), para os selos, o filtro e o alerta de prioridade.
-  const [marcadores, marcacoes, anotacoes] = await Promise.all([
-    listarMarcadores(perfil.id),
-    listarMarcacoes(perfil.id),
-    listarAnotacoes(perfil.id),
-  ]);
+  // Marcadores da área (só ela vê) para o filtro; o filtro por marcador, a contagem e a paginação
+  // ficam no banco. Selos e anotações só dos processos da página que está na tela.
+  const marcadores = await listarMarcadores(perfil.id);
   const filtroValido = marcadores.find((m) => m.id === marcadorFiltro) ? marcadorFiltro : null;
-  const somente = filtroValido ? [...new Set(marcacoes.filter((m) => m.marcador_id === filtroValido).map((m) => m.processo_id))] : undefined;
-  const base = { perfilId: perfil.id, areaId: perfil.area_id, atribuidosA, somente };
-  const [recebidos, gerados, alertas, { areas }] = await Promise.all([
+  const base = { perfilId: perfil.id, areaId: perfil.area_id, atribuidosA, marcadorId: filtroValido };
+  const [recebidos, gerados, alertas, prioritarias, { areas }] = await Promise.all([
     listarControle(s.entidade.id, { ...base, origem: "recebido", pagina: pr }),
     listarControle(s.entidade.id, { ...base, origem: "gerado", pagina: pg }),
     contarAlertasArea(s.entidade.id, perfil.id, perfil.area_id, hoje),
+    contarAnotacoesPrioritarias(perfil.id),
     carregarEstrutura(s.entidade.id),
   ]);
+  const naPagina = [...new Set([...recebidos.itens, ...gerados.itens].map((i) => i.id))];
+  const [marcacoes, anotacoes] = await Promise.all([listarMarcacoes(perfil.id, naPagina), listarAnotacoes(perfil.id, naPagina)]);
   const porProcesso = new Map<string, Marcacao[]>();
   for (const m of marcacoes) porProcesso.set(m.processo_id, [...(porProcesso.get(m.processo_id) ?? []), m]);
-  const anotacaoDe = new Map(anotacoes.map((a) => [a.processo_id, a]));
-  const abertos = new Set([...recebidos.itens, ...gerados.itens].map((i) => i.id));
-  const prioritarias = anotacoes.filter((a) => a.prioridade && abertos.has(a.processo_id)).length;
+  const anotacaoDe = new Map<string, Anotacao>(anotacoes.map((a) => [a.processo_id, a]));
   const caminhoDe = (p: Perfil) => areas.find((a) => a.id === p.area_id)?.caminho ?? s.entidade.sigla;
   const alerta = alertaPrazo(alertas.vencidos, alertas.emRisco);
 
   const link = (mudar: { como?: string; meus?: boolean; pr?: number; pg?: number; marcador?: string | null }) => {
-    const final = { como, meus, pr: 1, pg: 1, marcador: filtroValido, ...mudar };
+    // O perfil resolvido vai sempre no link: navegar não troca a área em que a pessoa está.
+    const final = { como: perfil.id, meus, pr: 1, pg: 1, marcador: filtroValido, ...mudar };
     const u = new URLSearchParams();
     if (final.como) u.set("como", final.como);
     if (final.meus) u.set("ver", "meus");
@@ -162,7 +160,7 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
     const qs = u.toString();
     return qs ? `/processos?${qs}` : "/processos";
   };
-  const hrefProcesso = (id: string) => (como ? `/processos/${id}?como=${como}` : `/processos/${id}`);
+  const hrefProcesso = (id: string) => `/processos/${id}?como=${perfil.id}`;
 
   return (
     <>
@@ -172,7 +170,7 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
           titulo="Controle de Processos"
           descricao="Processos abertos na sua área. Em vermelho, os que ninguém da área abriu ainda: abrir registra o recebimento."
         />
-        <Link href={como ? `/processos/novo?como=${como}` : "/processos/novo"} className={estiloBotao}>
+        <Link href={`/processos/novo?como=${perfil.id}`} className={estiloBotao}>
           Iniciar processo
         </Link>
       </div>
@@ -197,13 +195,13 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
                   ? "1 retorno programado vencido."
                   : `${alertas.retornosVencidos} retornos programados vencidos.`}
               </strong>{" "}
-              <Link href={como ? `/retornos?como=${como}` : "/retornos"} className="underline">Ver retornos</Link>
+              <Link href={`/retornos?como=${perfil.id}`} className="underline">Ver retornos</Link>
             </p>
           )}
           {prioritarias > 0 && (
             <p role="status" className="rounded-lg bg-alerta-suave px-4 py-3 text-sm text-alerta" data-testid="alerta-anotacao">
               <strong>
-                {prioritarias === 1 ? "1 processo nesta página com anotação prioritária." : `${prioritarias} processos nesta página com anotação prioritária.`}
+                {prioritarias === 1 ? "1 processo aberto na área com anotação prioritária." : `${prioritarias} processos abertos na área com anotação prioritária.`}
               </strong>
             </p>
           )}

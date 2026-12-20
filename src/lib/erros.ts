@@ -44,7 +44,9 @@ const POR_MOTIVO: Record<string, string> = {
   retorno_circular: "Essa área já espera um retorno da sua. Devolva o processo a ela, sem novo retorno programado.",
   historico_imutavel: "O histórico e os documentos não podem ser alterados, só complementados.",
   // Fase 2.2 · perfil em uso e ferramentas da área
+  perfil_nao_selecionado: "Escolha a área em que está antes de continuar. Recarregue a página e tente de novo.",
   perfil_divergente: "A ação usa outra área que não a selecionada. Recarregue a página e confira a área em que está.",
+  lista_grande: "Lista grande demais para carregar de uma vez. Recarregue a página.",
   modelo_alterado: "Outra pessoa alterou este modelo depois que você abriu a página. Recarregue e confira antes de salvar.",
   variavel_invalida: "O modelo usa um campo automático que não existe. Use só os campos da lista.",
   modelo_invalido: "Modelo não encontrado ou não disponível para a sua área.",

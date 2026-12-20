@@ -6,7 +6,7 @@ import { Formulario } from "@/components/formulario";
 import { Cabecalho, Caminho, Carregando, Cartao, estiloCampo, Selo } from "@/components/ui";
 import { perfilEmUso, perfisAtuantes } from "@/lib/atuacao";
 import { carregarEstrutura } from "@/lib/estrutura";
-import { type Acompanhamento, listarAcompanhamentos, listarGrupos } from "@/lib/ferramentas";
+import { type Acompanhamento, listarAcompanhamentos, listarGrupos, POR_PAGINA_ACOMPANHAMENTO } from "@/lib/ferramentas";
 import { formatarDia, hojeISO, situacao } from "@/lib/prazo";
 import { obterSessao, type Perfil } from "@/lib/sessao";
 import { alterarGrupo, criarGrupo } from "./actions";
@@ -15,9 +15,12 @@ export const metadata: Metadata = { title: "Acompanhamento especial" };
 
 type BuscaBruta = Record<string, string | string[] | undefined>;
 const primeiro = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+const numeroPagina = (v: string | undefined) => Math.max(1, Math.min(10_000, Number.parseInt(v ?? "1", 10) || 1));
 
 async function Conteudo({ busca }: { busca: Promise<BuscaBruta> }) {
-  const como = primeiro((await busca).como);
+  const b = await busca;
+  const como = primeiro(b.como);
+  const paginaPedida = numeroPagina(primeiro(b.pagina));
   const s = await obterSessao();
   const perfil = perfilEmUso(s, como);
   if (!perfil?.area_id) {
@@ -30,8 +33,9 @@ async function Conteudo({ busca }: { busca: Promise<BuscaBruta> }) {
       </>
     );
   }
-  const [lista, grupos, { areas }] = await Promise.all([
-    listarAcompanhamentos(perfil.id),
+  // Paginado e contado no banco (a lista pode passar de 1.000 processos).
+  const [{ itens: lista, total, pagina }, grupos, { areas }] = await Promise.all([
+    listarAcompanhamentos(perfil.id, paginaPedida),
     listarGrupos(perfil.id),
     carregarEstrutura(s.entidade.id),
   ]);
@@ -42,7 +46,9 @@ async function Conteudo({ busca }: { busca: Promise<BuscaBruta> }) {
     const chave = a.grupo_nome ?? "Sem grupo";
     porGrupo.set(chave, [...(porGrupo.get(chave) ?? []), a]);
   }
-  const href = (id: string) => (como ? `/processos/${id}?como=${como}` : `/processos/${id}`);
+  const href = (id: string) => `/processos/${id}?como=${perfil.id}`;
+  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA_ACOMPANHAMENTO));
+  const linkPagina = (n: number) => `/acompanhamento?${new URLSearchParams({ como: perfil.id, ...(n > 1 ? { pagina: String(n) } : {}) })}`;
 
   return (
     <>
@@ -54,13 +60,13 @@ async function Conteudo({ busca }: { busca: Promise<BuscaBruta> }) {
       <SeletorAtuacao perfis={perfisAtuantes(s)} atual={perfil} caminhoDe={caminhoDe} href={(id) => `/acompanhamento?como=${id}`} />
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6" data-testid="acompanhados">
-          {lista.length === 0 && (
+          {total === 0 && (
             <Cartao>
               <p className="text-sm text-apagado">Nenhum processo em acompanhamento. Use “Acompanhar” na tela do processo.</p>
             </Cartao>
           )}
           {[...porGrupo].map(([grupo, itens]) => (
-            <Cartao key={grupo} titulo={`${grupo} (${itens.length})`}>
+            <Cartao key={grupo} titulo={grupo}>
               <ul className="divide-y divide-linha-2">
                 {itens.map((a) => {
                   const sit = situacao(a.prazo, a.concluido_em, hoje);
@@ -87,6 +93,17 @@ async function Conteudo({ busca }: { busca: Promise<BuscaBruta> }) {
               </ul>
             </Cartao>
           ))}
+          {total > POR_PAGINA_ACOMPANHAMENTO && (
+            <nav aria-label="Páginas do acompanhamento" className="flex items-center justify-between text-sm">
+              <span className="text-apagado" data-testid="paginacao">
+                {(pagina - 1) * POR_PAGINA_ACOMPANHAMENTO + 1}–{Math.min(pagina * POR_PAGINA_ACOMPANHAMENTO, total)} de {total}
+              </span>
+              <span className="flex gap-2">
+                {pagina > 1 && <Link href={linkPagina(pagina - 1)} className="rounded-md border border-linha px-3 py-1">Anterior</Link>}
+                {pagina < paginas && <Link href={linkPagina(pagina + 1)} className="rounded-md border border-linha px-3 py-1">Próxima</Link>}
+              </span>
+            </nav>
+          )}
         </div>
         <div className="space-y-6">
           <Cartao titulo="Grupos da área">

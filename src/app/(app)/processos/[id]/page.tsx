@@ -9,7 +9,7 @@ import { eAtuante, perfilDeLeitura } from "@/lib/atuacao";
 import { carregarEstrutura } from "@/lib/estrutura";
 import {
   historicoMarcadores,
-  listarAcompanhamentos,
+  acompanhamentoDoProcesso,
   listarAnotacoes,
   listarGrupos,
   listarMarcacoes,
@@ -86,10 +86,10 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
     perfil
       ? Promise.all([
           listarMarcadores(perfil.id),
-          listarMarcacoes(perfil.id, id),
+          listarMarcacoes(perfil.id, [id]),
           historicoMarcadores(perfil.id, id),
-          listarAnotacoes(perfil.id, id),
-          listarAcompanhamentos(perfil.id, id),
+          listarAnotacoes(perfil.id, [id]),
+          acompanhamentoDoProcesso(perfil.id, id),
           listarGrupos(perfil.id),
           listarModelos(perfil.id, { tipo: "despacho" }),
           listarModelos(perfil.id, { tipo: "oficio_resposta" }),
@@ -105,7 +105,8 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
     (pf.unidade_id ? `${s.entidade.sigla}/${unidades.find((u) => u.id === pf.unidade_id)?.sigla ?? "?"}` : s.entidade.sigla);
   const docAtual = documentos.find((d) => d.id === primeiro(b.doc)) ?? documentos.at(-1);
   const qs = (extra: Record<string, string>) => {
-    const u = new URLSearchParams({ ...(como ? { como } : {}), ...extra });
+    // O perfil resolvido vai sempre no link: navegar não troca a área em que a pessoa está.
+    const u = new URLSearchParams({ como: leitura.id, ...extra });
     return `/processos/${p.id}?${u}`;
   };
 
@@ -155,7 +156,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
     <>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <Link href={como ? `/processos?como=${como}` : "/processos"} className="text-sm text-marca hover:underline">
+          <Link href={`/processos?como=${leitura.id}`} className="text-sm text-marca hover:underline">
             ← Controle de Processos
           </Link>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">{p.assunto}</h1>
@@ -263,7 +264,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
               key={`${p.id}:${perfil.id}`}
               processoId={p.id}
               perfilId={perfil.id}
-              como={como ?? null}
+              como={leitura.id}
               aberto={!!linha && !p.concluido_em}
               marcadores={ferramentas[0]}
               marcacoes={ferramentas[1]}
@@ -278,9 +279,9 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
               <Cartao titulo="Processos relacionados">
                 <ul className="space-y-2 text-sm" data-testid="relacionados">
                   {relacionados.map((r) => (
-                    <li key={r.id} data-relacionado={r.nup}>
-                      {r.com_acesso ? (
-                        <Link href={como ? `/processos/${r.outro_id}?como=${como}` : `/processos/${r.outro_id}`} prefetch={false} className="font-mono text-info hover:underline">
+                    <li key={r.id ?? r.nup} data-relacionado={r.nup}>
+                      {r.com_acesso && r.outro_id ? (
+                        <Link href={`/processos/${r.outro_id}?como=${leitura.id}`} prefetch={false} className="font-mono text-info hover:underline">
                           {r.nup}
                         </Link>
                       ) : (

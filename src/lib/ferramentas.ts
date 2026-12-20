@@ -45,16 +45,17 @@ export type Anotacao = {
   atualizado_em: string;
 };
 
+/** Sem acesso ao outro processo (com_acesso = false), o banco devolve só o NUP: os demais campos vêm nulos. */
 export type Relacionado = {
-  id: string;
-  outro_id: string;
+  id: string | null;
+  outro_id: string | null;
   nup: string;
   com_acesso: boolean;
   assunto: string | null;
   concluido_em: string | null;
   prazo: string | null;
-  criado_em: string;
-  area_caminho: string;
+  criado_em: string | null;
+  area_caminho: string | null;
 };
 
 export type GrupoAcompanhamento = { id: string; nome: string; ativo: boolean };
@@ -93,16 +94,31 @@ export function listarMarcadores(perfilId: string, todos = false) {
   return chamar<Marcador>(perfilId, "marcadores", { p_todos: todos }, "Não foi possível carregar os marcadores.");
 }
 
-export function listarMarcacoes(perfilId: string, processoId: string | null = null) {
-  return chamar<Marcacao>(perfilId, "marcacoes", { p_processo: processoId }, "Não foi possível carregar os marcadores.");
+/** Até 200 processos por chamada (a página na tela): o banco recusa listas maiores. */
+export const LIMITE_PROCESSOS = 200;
+
+/** Marcações da área nos processos informados (a página que está na tela, ou um processo). */
+export async function listarMarcacoes(perfilId: string, processoIds: string[]) {
+  if (!processoIds.length) return [];
+  return chamar<Marcacao>(perfilId, "marcacoes", { p_processos: processoIds }, "Não foi possível carregar os marcadores.");
 }
 
 export function historicoMarcadores(perfilId: string, processoId: string) {
   return chamar<EventoMarcador>(perfilId, "historico_marcadores", { p_processo: processoId }, "Não foi possível carregar o histórico dos marcadores.");
 }
 
-export function listarAnotacoes(perfilId: string, processoId: string | null = null) {
-  return chamar<Anotacao>(perfilId, "anotacoes", { p_processo: processoId }, "Não foi possível carregar a anotação.");
+/** Anotações da área nos processos informados (a página que está na tela, ou um processo). */
+export async function listarAnotacoes(perfilId: string, processoIds: string[]) {
+  if (!processoIds.length) return [];
+  return chamar<Anotacao>(perfilId, "anotacoes", { p_processos: processoIds }, "Não foi possível carregar a anotação.");
+}
+
+/** Processos abertos na área com anotação prioritária (contado no banco, para o alerta do Controle). */
+export async function contarAnotacoesPrioritarias(perfilId: string): Promise<number> {
+  const supabase = await criarClienteServidor(perfilId);
+  const { data, error } = await supabase.rpc("contar_anotacoes_prioritarias", { p_perfil: perfilId });
+  if (error) throw new Error("Não foi possível carregar as anotações.");
+  return (data as number | null) ?? 0;
 }
 
 export function listarRelacionados(perfilId: string, processoId: string) {
@@ -113,6 +129,41 @@ export function listarGrupos(perfilId: string) {
   return chamar<GrupoAcompanhamento>(perfilId, "grupos_acompanhamento", {}, "Não foi possível carregar os grupos.");
 }
 
-export function listarAcompanhamentos(perfilId: string, processoId: string | null = null) {
+/** Acompanhamento especial de um processo (zero ou uma linha). */
+export function acompanhamentoDoProcesso(perfilId: string, processoId: string) {
   return chamar<Acompanhamento>(perfilId, "acompanhamentos", { p_processo: processoId }, "Não foi possível carregar o acompanhamento especial.");
+}
+
+export const POR_PAGINA_ACOMPANHAMENTO = 50;
+
+/**
+ * Acompanhamento especial da área, paginado e contado no banco (sem o limite de 1.000 linhas da
+ * API). Ordem estável: grupo (sem grupo primeiro), prazo, NUP.
+ */
+export async function listarAcompanhamentos(
+  perfilId: string,
+  pagina: number,
+): Promise<{ itens: Acompanhamento[]; total: number; pagina: number }> {
+  const supabase = await criarClienteServidor(perfilId);
+  const consulta = (n: number) => {
+    const inicio = (n - 1) * POR_PAGINA_ACOMPANHAMENTO;
+    return supabase
+      .rpc("acompanhamentos", { p_perfil: perfilId }, { count: "exact" })
+      .order("grupo_nome", { nullsFirst: true })
+      .order("prazo", { nullsFirst: false })
+      .order("nup")
+      .order("processo_id")
+      .range(inicio, inicio + POR_PAGINA_ACOMPANHAMENTO - 1);
+  };
+  let n = Math.max(pagina, 1);
+  let r = await consulta(n);
+  if (r.error?.code === "PGRST103") {
+    // Página além do fim (a lista encolheu): volta para a última.
+    const contagem = await supabase.rpc("acompanhamentos", { p_perfil: perfilId }, { count: "exact", head: true });
+    if (contagem.error) throw new Error("Não foi possível carregar o acompanhamento especial.");
+    n = Math.max(1, Math.ceil((contagem.count ?? 0) / POR_PAGINA_ACOMPANHAMENTO));
+    r = await consulta(n);
+  }
+  if (r.error) throw new Error("Não foi possível carregar o acompanhamento especial.");
+  return { itens: (r.data ?? []) as Acompanhamento[], total: r.count ?? 0, pagina: n };
 }

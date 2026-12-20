@@ -39,7 +39,8 @@ async function Pesquisa({ busca }: { busca: Promise<BuscaBruta> }) {
     contarAlertas(s.entidade.id, perfil.id, hoje),
     carregarEstrutura(s.entidade.id),
   ]);
-  const comoAtual = params.como && params.como === perfil.id ? perfil.id : undefined;
+  // O perfil resolvido vai sempre nos links e no formulário: navegar não troca a área de consulta.
+  const comoAtual = perfil.id;
   const caminhoDe = (p: Perfil) =>
     areas.find((a) => a.id === p.area_id)?.caminho ??
     (p.unidade_id ? `${s.entidade.sigla}/${unidades.find((u) => u.id === p.unidade_id)?.sigla ?? "?"}` : s.entidade.sigla);
@@ -100,7 +101,7 @@ async function Pesquisa({ busca }: { busca: Promise<BuscaBruta> }) {
         </nav>
         <form action="/pesquisa" className="ml-auto flex gap-2" role="search">
           {filtro !== "abertos" && <input type="hidden" name="filtro" value={filtro} />}
-          {comoAtual && <input type="hidden" name="como" value={comoAtual} />}
+          <input type="hidden" name="como" value={comoAtual} />
           <input
             name="q"
             defaultValue={q}
@@ -130,7 +131,7 @@ async function Pesquisa({ busca }: { busca: Promise<BuscaBruta> }) {
                 return (
                   <tr key={p.id} className="align-top" data-nup={p.nup}>
                     <td className="px-5 py-3">
-                      <Link href={comoAtual ? `/processos/${p.id}?como=${comoAtual}` : `/processos/${p.id}`} prefetch={false} className="font-mono text-info hover:underline">
+                      <Link href={`/processos/${p.id}?como=${comoAtual}`} prefetch={false} className="font-mono text-info hover:underline">
                         {p.nup}
                       </Link>
                       <p className="text-xs text-apagado">{p.tipo}</p>

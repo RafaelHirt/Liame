@@ -138,15 +138,75 @@ test.describe.serial("ferramentas da área", () => {
     await expect(page.locator(`[data-relacionado="${nupInventario}"]`)).toBeVisible();
     await expect(page.getByTestId("andamento")).toContainText(`Relacionado ao processo ${nupInventario}.`);
 
-    // Abre pelo endereço do link (carregamento completo: a navegação no cliente mantém a página
-    // anterior montada por um instante).
-    const href = await page.locator(`[data-relacionado="${nupInventario}"]`).getByRole("link").getAttribute("href");
+    // Navegação por clique (como a pessoa faz): o link leva ao outro processo, mantendo o perfil.
+    // A navegação no cliente deixa a página anterior montada (oculta): confere só o que está visível.
+    const link = page.locator(`[data-relacionado="${nupInventario}"]`).getByRole("link");
+    const href = await link.getAttribute("href");
+    expect(href).toMatch(/^\/processos\/[0-9a-f-]{36}\?como=[0-9a-f-]{36}$/);
+    await link.click();
+    await expect(page).toHaveURL(href ?? "");
+    await expect(page.getByRole("heading", { name: INVENTARIO })).toBeVisible();
+    await expect(page.getByTestId("nup").filter({ visible: true })).toHaveText(nupInventario);
+    await expect(page.getByTestId("andamento").filter({ visible: true })).toContainText("Relacionado ao processo");
+
+    // E pelo endereço do link (carregamento completo).
     await page.goto(href ?? "/");
     await expect(page.getByRole("heading", { name: INVENTARIO })).toBeVisible();
     await expect(page.getByTestId("andamento")).toContainText("Relacionado ao processo");
     await page.getByTestId("relacionados").getByRole("button", { name: "Desfazer" }).click();
     await expect(page.getByTestId("relacionados")).toContainText("Nenhum processo relacionado.");
     await expect(page.getByTestId("andamento")).toContainText("Desfeito o vínculo com o processo");
+  });
+
+  test("quem tem dois perfis navega sem trocar de área: Controle → abrir → receber → agir (DIREX)", async ({ page }) => {
+    // A GEMOD inicia um processo e o envia à DIREX, mantendo-o aberto na própria área.
+    const assunto = `Consulta à direção executiva (teste ${sufixo})`;
+    await entrar(page, "juliana@hmtj.liame.test");
+    await page.goto("/processos/novo");
+    await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
+    await page.getByLabel("Nº do documento").fill(`Ofício nº ${sufixo}/2026`);
+    await page.getByLabel("Assunto").fill(assunto);
+    await page.getByLabel("Texto do documento").fill("Solicitamos manifestação da direção executiva (texto fictício).");
+    await page.getByLabel("Dias úteis").check();
+    await page.getByLabel("Prazo em dias").fill("10");
+    await page.getByRole("button", { name: "Iniciar processo" }).click();
+    await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
+    const nup = (await page.getByTestId("nup").textContent()) ?? "";
+    await page.getByRole("button", { name: "Enviar processo" }).click();
+    const enviar = page.getByRole("form", { name: "Enviar processo" });
+    await enviar.getByLabel("Enviar para HMTJ/DIREX").check();
+    await enviar.getByLabel(/Manter aberto na minha área/).check();
+    await enviar.getByRole("button", { name: "Enviar", exact: true }).click();
+    await expect(page.getByRole("status")).toHaveText("Processo enviado.");
+
+    // Marta (administração e DIREX): o Controle abre na DIREX; o processo está em vermelho.
+    await entrar(page, "marta@hmtj.liame.test");
+    await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Controle de Processos" }).click();
+    const linha = page.getByTestId("recebidos").filter({ visible: true }).locator(`[data-nup="${nup}"]`);
+    await expect(linha).toHaveAttribute("data-recebido", "nao");
+    // Abrir pelo clique leva o perfil da DIREX (não cai no perfil da administração).
+    await linha.getByRole("link", { name: nup }).click();
+    await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}\?como=[0-9a-f-]{36}$/);
+    const comoNoProcesso = new URL(page.url()).searchParams.get("como");
+    await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
+    const areaAtual = page.getByRole("navigation", { name: "Área em que estou" }).filter({ visible: true });
+    await expect(areaAtual.getByRole("link", { name: "HMTJ/DIREX" })).toHaveAttribute("aria-current", "true");
+    await expect(page.getByTestId("sem-area").filter({ visible: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Concluir nesta área" })).toBeVisible();
+
+    // Voltar pelo link mantém a DIREX, e o processo já aparece como recebido.
+    await page.getByRole("link", { name: "← Controle de Processos" }).click();
+    await expect(page).toHaveURL(new RegExp(`/processos\\?como=${comoNoProcesso}`));
+    const recebida = page.getByTestId("recebidos").filter({ visible: true }).locator(`[data-nup="${nup}"]`);
+    await expect(recebida).toHaveAttribute("data-recebido", "sim");
+
+    // Agir na DIREX: abre de novo pelo clique e conclui a parte da área.
+    await recebida.getByRole("link", { name: nup }).click();
+    await expect(page).toHaveURL(new RegExp(`como=${comoNoProcesso}$`));
+    await page.getByRole("button", { name: "Concluir nesta área" }).click();
+    await expect(page.getByRole("status").filter({ visible: true })).toHaveText("Registrado.");
+    await expect(page.getByTestId("andamento").filter({ visible: true })).toContainText("Concluído nesta área.");
+    await tela(page, "24-perfil-preservado");
   });
 
   test("quem tem dois perfis consulta como cada um: a DIREX não vê os processos da HEAL", async ({ page }) => {

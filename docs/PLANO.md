@@ -336,7 +336,14 @@ Liame. Nada passa de uma entidade para outra.
 - A estrutura (`/estrutura`) conta os processos abertos com o perfil da administração.
 - Seed: dois modelos fictícios da entidade (despacho e ofício de resposta), sem dados pessoais. O
   texto inicial da resposta (padrão da Fase 2.1) continua; o modelo é opcional.
-- Concorrência entre duas sessões reais (commits) não cabe na suíte, que desfaz cada teste: os
-  testes cobrem a conferência de versão (modelo, anotação) e o índice único (vínculo ativo,
-  marcação, anotação por área), que é o que barra a corrida no banco.
+- Concorrência: além da conferência de versão (modelo, anotação) e dos índices únicos, a corrida
+  entre desativar/alterar e aplicar marcadores tem teste com duas sessões reais do PostgreSQL
+  (`tests/db/concorrencia.test.ts`): a sessão A segura a linha do marcador, a B espera a trava
+  (conferido em `pg_stat_activity`) e, depois do commit de A, é recusada (`marcador_inativo`) ou
+  grava o nome novo. Sem a trava, o teste falha.
+- Revisão do PR #5 (Codex): perfil passado = perfil em uso em todas as funções
+  (`perfil_nao_selecionado`); Controle filtra por marcador no banco (`controle_com_marcador`) e
+  carrega marcações/anotações só da página; alerta de anotação prioritária contado no banco;
+  Acompanhamento especial paginado no banco; links levam o perfil resolvido; relacionados sem
+  acesso só com o NUP. Modelo padrão da resposta: decisão posterior (segue o texto da Fase 2.1).
 

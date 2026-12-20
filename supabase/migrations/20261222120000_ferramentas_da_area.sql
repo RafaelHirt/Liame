@@ -48,12 +48,14 @@ language sql stable security definer set search_path = '' as $$
   select coalesce(privado.perfil_ve_processo(privado.perfil_em_uso(), p_entidade, p_unidade, p_processo), false)
 $$;
 
--- Perfil de quem age: como antes, e igual ao perfil em uso da requisição quando ele é informado.
+-- Perfil de quem age (leituras e escritas das funções): da pessoa, ativo e **igual ao perfil em uso**
+-- reconhecido por perfil_em_uso(). Assim a regra do RLS vale também nas funções: quem tem mais de
+-- um perfil e não informa o perfil em uso não consulta nem age (perfil_nao_selecionado); perfil
+-- diferente do informado, perfil_divergente.
 create or replace function privado.perfil_atuante(p_perfil uuid) returns public.perfil
 language plpgsql stable security definer set search_path = '' as $$
 declare
   v public.perfil%rowtype;
-  v_cab text;
 begin
   if (select auth.uid()) is null then
     raise exception 'Sessão expirada' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
@@ -62,8 +64,10 @@ begin
   if not found then
     raise exception 'Perfil inválido para esta ação' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
   end if;
-  v_cab := privado.perfil_do_cabecalho();
-  if v_cab is not null and lower(v_cab) <> p_perfil::text then
+  if privado.perfil_em_uso() is distinct from v.id then
+    if privado.perfil_do_cabecalho() is null then
+      raise exception 'Escolha a área em que está' using errcode = 'insufficient_privilege', hint = 'perfil_nao_selecionado';
+    end if;
     raise exception 'A ação usa outra área que não a selecionada' using errcode = 'insufficient_privilege', hint = 'perfil_divergente';
   end if;
   return v;
@@ -574,6 +578,15 @@ begin
 end $$;
 revoke all on function privado.perfil_com_area(uuid) from public;
 
+-- Listas de processos pedidas pela tela: no máximo uma página (as listas grandes se paginam no banco).
+create function privado.limite_de_processos(p_processos uuid[]) returns void
+language plpgsql immutable set search_path = '' as $$
+begin
+  if coalesce(cardinality(p_processos), 0) > 200 then
+    raise exception 'Peça no máximo 200 processos de cada vez' using errcode = 'check_violation', hint = 'lista_grande';
+  end if;
+end $$;
+
 -- ---------------------------------------------------------------- marcadores (importante 3)
 
 create type public.cor_marcador as enum ('vermelho', 'laranja', 'amarelo', 'verde', 'azul', 'roxo', 'cinza');
@@ -636,18 +649,26 @@ create trigger marcador_evento_imutavel before update or delete on public.marcad
 create trigger marcador_evento_sem_truncate before truncate on public.marcador_evento
   for each statement execute function privado.impede_alteracao();
 
-create function privado.marcador_da_area(p_perfil public.perfil, p_marcador uuid) returns public.marcador
-language plpgsql stable security definer set search_path = '' as $$
+-- Marcador da área do perfil, com trava na linha: compartilhada para marcar/desmarcar (várias
+-- marcações ao mesmo tempo) e exclusiva para alterar/desativar. Quem marca espera a desativação
+-- ou a mudança de nome/cor terminar e relê o marcador já atualizado (ativo, nome e cor), então
+-- nunca fica marcação de marcador desativado nem evento com nome antigo.
+create function privado.marcador_da_area(p_perfil public.perfil, p_marcador uuid, p_exclusiva boolean) returns public.marcador
+language plpgsql volatile security definer set search_path = '' as $$
 declare
   v public.marcador;
 begin
-  select * into v from public.marcador where id = p_marcador;
-  if v.id is null or v.area_id is distinct from p_perfil.area_id then
+  if p_exclusiva then
+    select * into v from public.marcador where id = p_marcador and area_id = p_perfil.area_id for update;
+  else
+    select * into v from public.marcador where id = p_marcador and area_id = p_perfil.area_id for share;
+  end if;
+  if v.id is null then
     raise exception 'Marcador não encontrado' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
   end if;
   return v;
 end $$;
-revoke all on function privado.marcador_da_area(public.perfil, uuid) from public;
+revoke all on function privado.marcador_da_area(public.perfil, uuid, boolean) from public;
 
 create function public.criar_marcador(p_perfil uuid, p_nome text, p_cor public.cor_marcador) returns uuid
 language plpgsql security definer set search_path = '' as $$
@@ -662,9 +683,13 @@ begin
   if exists (select 1 from public.marcador m where m.area_id = v_perfil.area_id and lower(btrim(m.nome)) = lower(btrim(p_nome))) then
     raise exception 'A área já tem um marcador com esse nome' using errcode = 'unique_violation', hint = 'marcador_repetido';
   end if;
-  insert into public.marcador (entidade_id, area_id, nome, cor, criado_por)
-  values (v_perfil.entidade_id, v_perfil.area_id, btrim(p_nome), p_cor, v_perfil.user_id)
-  returning id into v_id;
+  begin
+    insert into public.marcador (entidade_id, area_id, nome, cor, criado_por)
+    values (v_perfil.entidade_id, v_perfil.area_id, btrim(p_nome), p_cor, v_perfil.user_id)
+    returning id into v_id;
+  exception when unique_violation then  -- outra pessoa criou o mesmo nome ao mesmo tempo
+    raise exception 'A área já tem um marcador com esse nome' using errcode = 'unique_violation', hint = 'marcador_repetido';
+  end;
   return v_id;
 end $$;
 
@@ -675,7 +700,7 @@ declare
   v_m public.marcador;
 begin
   v_perfil := privado.perfil_com_area(p_perfil);
-  v_m := privado.marcador_da_area(v_perfil, p_marcador);
+  v_m := privado.marcador_da_area(v_perfil, p_marcador, true);
   if char_length(btrim(coalesce(p_nome, ''))) < 2 or p_cor is null then
     raise exception 'Dê nome e cor ao marcador' using errcode = 'check_violation', hint = 'texto_vazio';
   end if;
@@ -683,7 +708,11 @@ begin
              and lower(btrim(m.nome)) = lower(btrim(p_nome))) then
     raise exception 'A área já tem um marcador com esse nome' using errcode = 'unique_violation', hint = 'marcador_repetido';
   end if;
-  update public.marcador set nome = btrim(p_nome), cor = p_cor where id = v_m.id;
+  begin
+    update public.marcador set nome = btrim(p_nome), cor = p_cor where id = v_m.id;
+  exception when unique_violation then
+    raise exception 'A área já tem um marcador com esse nome' using errcode = 'unique_violation', hint = 'marcador_repetido';
+  end;
 end $$;
 
 -- Desativar tira as marcações atuais (com evento); o histórico fica. Reativar volta a permitir marcar.
@@ -695,7 +724,7 @@ declare
   v_pm public.processo_marcador;
 begin
   v_perfil := privado.perfil_com_area(p_perfil);
-  v_m := privado.marcador_da_area(v_perfil, p_marcador);
+  v_m := privado.marcador_da_area(v_perfil, p_marcador, true);
   update public.marcador set ativo = coalesce(p_ativo, false) where id = v_m.id;
   if not coalesce(p_ativo, false) then
     for v_pm in delete from public.processo_marcador where marcador_id = v_m.id returning * loop
@@ -718,17 +747,22 @@ declare
 begin
   v_perfil := privado.perfil_com_area(p_perfil);
   v_proc := privado.processo_visivel_na_area(v_perfil, p_processo);
-  v_m := privado.marcador_da_area(v_perfil, p_marcador);
+  -- Trava compartilhada: espera desativação/alteração em curso e confere o estado já gravado.
+  v_m := privado.marcador_da_area(v_perfil, p_marcador, false);
   if not v_m.ativo then
     raise exception 'Marcador desativado' using errcode = 'check_violation', hint = 'marcador_inativo';
   end if;
-  select * into v_atual from public.processo_marcador where processo_id = v_proc.id and marcador_id = v_m.id for update;
-  if v_atual.processo_id is null then
-    insert into public.processo_marcador (entidade_id, processo_id, area_id, marcador_id, texto, marcado_por)
-    values (v_proc.entidade_id, v_proc.id, v_m.area_id, v_m.id, v_texto, v_perfil.user_id);
+  -- Duas pessoas marcando o mesmo processo ao mesmo tempo: uma insere, a outra cai na atualização.
+  insert into public.processo_marcador (entidade_id, processo_id, area_id, marcador_id, texto, marcado_por)
+  values (v_proc.entidade_id, v_proc.id, v_m.area_id, v_m.id, v_texto, v_perfil.user_id)
+  on conflict (processo_id, marcador_id) do nothing;
+  if found then
     insert into public.marcador_evento (entidade_id, processo_id, area_id, marcador_id, evento, nome, cor, texto, usuario_id, usuario_nome)
     values (v_proc.entidade_id, v_proc.id, v_m.area_id, v_m.id, 'marcado', v_m.nome, v_m.cor, v_texto, v_perfil.user_id, v_perfil.nome_exibicao);
-  elsif v_atual.texto is distinct from v_texto then
+    return;
+  end if;
+  select * into v_atual from public.processo_marcador where processo_id = v_proc.id and marcador_id = v_m.id for update;
+  if v_atual.texto is distinct from v_texto then
     update public.processo_marcador set texto = v_texto, marcado_por = v_perfil.user_id, marcado_em = now()
     where processo_id = v_proc.id and marcador_id = v_m.id;
     insert into public.marcador_evento (entidade_id, processo_id, area_id, marcador_id, evento, nome, cor, texto, usuario_id, usuario_nome)
@@ -746,7 +780,7 @@ declare
 begin
   v_perfil := privado.perfil_com_area(p_perfil);
   v_proc := privado.processo_visivel_na_area(v_perfil, p_processo);
-  v_m := privado.marcador_da_area(v_perfil, p_marcador);
+  v_m := privado.marcador_da_area(v_perfil, p_marcador, false);
   delete from public.processo_marcador where processo_id = v_proc.id and marcador_id = v_m.id returning * into v_pm;
   if v_pm.processo_id is not null then
     insert into public.marcador_evento (entidade_id, processo_id, area_id, marcador_id, evento, nome, cor, texto, usuario_id, usuario_nome)
@@ -775,8 +809,8 @@ begin
     order by m.nome;
 end $$;
 
--- Marcações da área: de um processo (p_processo) ou de todos os que o perfil vê (para o Controle).
-create function public.marcacoes(p_perfil uuid, p_processo uuid default null)
+-- Marcações da área nos processos pedidos (a página que está na tela: até 200), só nos que o perfil vê.
+create function public.marcacoes(p_perfil uuid, p_processos uuid[])
 returns table (processo_id uuid, marcador_id uuid, nome text, cor public.cor_marcador, texto text, marcado_em timestamptz)
 language plpgsql stable security definer set search_path = '' as $$
 #variable_conflict use_column
@@ -784,6 +818,7 @@ declare
   v_perfil public.perfil;
 begin
   v_perfil := privado.perfil_atuante(p_perfil);
+  perform privado.limite_de_processos(p_processos);
   if v_perfil.area_id is null then
     return;
   end if;
@@ -792,10 +827,35 @@ begin
     from public.processo_marcador pm
     join public.marcador m on m.id = pm.marcador_id
     join public.processo p on p.id = pm.processo_id
-    where pm.area_id = v_perfil.area_id and (p_processo is null or pm.processo_id = p_processo)
+    where pm.area_id = v_perfil.area_id and pm.processo_id = any (p_processos)
       and privado.perfil_ve_processo(v_perfil.id, p.entidade_id, p.unidade_id, p.id)
     order by m.nome;
 end $$;
+
+-- Processos da área do perfil em uso marcados com um marcador da área (para o filtro do Controle).
+create function privado.processos_com_marcador(p_perfil uuid, p_marcador uuid) returns setof uuid
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_perfil public.perfil;
+begin
+  v_perfil := privado.perfil_atuante(p_perfil);
+  if v_perfil.area_id is null then
+    return;
+  end if;
+  return query
+    select pm.processo_id from public.processo_marcador pm
+    where pm.marcador_id = p_marcador and pm.area_id = v_perfil.area_id;
+end $$;
+revoke all on function privado.processos_com_marcador(uuid, uuid) from public;
+grant execute on function privado.processos_com_marcador(uuid, uuid) to authenticated;
+
+-- Controle filtrado por marcador, no banco: o app pagina e conta como na própria visão (sem
+-- trazer a lista de processos marcados para a tela). security invoker: o RLS de vw_controle vale.
+create function public.controle_com_marcador(p_perfil uuid, p_marcador uuid) returns setof public.vw_controle
+language sql stable security invoker set search_path = '' as $$
+  select c.* from public.vw_controle c
+  where c.id in (select privado.processos_com_marcador(p_perfil, p_marcador));
+$$;
 
 -- Histórico dos marcadores da área num processo (inclui marcadores desativados).
 create function public.historico_marcadores(p_perfil uuid, p_processo uuid)
@@ -897,8 +957,8 @@ begin
   delete from public.anotacao where id = v_atual.id;
 end $$;
 
--- Anotações da área: de um processo ou de todos os que o perfil vê (alerta no Controle).
-create function public.anotacoes(p_perfil uuid, p_processo uuid default null)
+-- Anotações da área nos processos pedidos (a página que está na tela: até 200), só nos que o perfil vê.
+create function public.anotacoes(p_perfil uuid, p_processos uuid[])
 returns table (id uuid, processo_id uuid, texto text, prioridade boolean, versao integer,
                criado_nome text, criado_em timestamptz, atualizado_nome text, atualizado_em timestamptz)
 language plpgsql stable security definer set search_path = '' as $$
@@ -907,14 +967,31 @@ declare
   v_perfil public.perfil;
 begin
   v_perfil := privado.perfil_atuante(p_perfil);
+  perform privado.limite_de_processos(p_processos);
   if v_perfil.area_id is null or v_perfil.papel not in ('admin_entidade', 'diretor', 'area') then
     return;
   end if;
   return query
     select a.id, a.processo_id, a.texto, a.prioridade, a.versao, a.criado_nome, a.criado_em, a.atualizado_nome, a.atualizado_em
     from public.anotacao a join public.processo p on p.id = a.processo_id
-    where a.area_id = v_perfil.area_id and (p_processo is null or a.processo_id = p_processo)
+    where a.area_id = v_perfil.area_id and a.processo_id = any (p_processos)
       and privado.perfil_ve_processo(v_perfil.id, p.entidade_id, p.unidade_id, p.id);
+end $$;
+
+-- Alerta do Controle: quantos processos abertos na área têm anotação prioritária (contado no banco).
+create function public.contar_anotacoes_prioritarias(p_perfil uuid) returns integer
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_perfil public.perfil;
+begin
+  v_perfil := privado.perfil_atuante(p_perfil);
+  if v_perfil.area_id is null or v_perfil.papel not in ('admin_entidade', 'diretor', 'area') then
+    return 0;
+  end if;
+  return (select count(*)::integer
+          from public.anotacao a
+          join public.processo_area pa on pa.processo_id = a.processo_id and pa.area_id = a.area_id and pa.aberta
+          where a.area_id = v_perfil.area_id and a.prioridade);
 end $$;
 
 -- ---------------------------------------------------------------- relacionar processos (bloqueante 2)
@@ -1059,10 +1136,12 @@ begin
       select r.*, o.nup, privado.perfil_ve_processo(v_perfil.id, o.entidade_id, o.unidade_id, o.id) as ve, o.assunto, o.concluido_em, o.prazo
       from r join public.processo o on o.id = r.outro
     )
-    select v.id, v.outro, v.nup, v.ve,
+    -- Sem acesso ao outro processo: só o NUP e com_acesso = false. Nada que identifique o processo
+    -- ou o vínculo (ids), quando nem quem o relacionou (quem não vê o outro também não desfaz).
+    select case when v.ve then v.id end, case when v.ve then v.outro end, v.nup, v.ve,
            case when v.ve then v.assunto end, case when v.ve then v.concluido_em end, case when v.ve then v.prazo end,
-           v.criado_em, privado.caminho_area(v.criado_area_id)
-    from v order by v.criado_em;
+           case when v.ve then v.criado_em end, case when v.ve then privado.caminho_area(v.criado_area_id) end
+    from v order by v.criado_em, v.id;
 end $$;
 
 -- Busca, pelo NUP, um processo que o perfil em uso pode relacionar (vê). Não revela os demais.
@@ -1238,7 +1317,7 @@ begin
     left join public.grupo_acompanhamento g on g.id = a.grupo_id
     where a.area_id = v_perfil.area_id and (p_processo is null or a.processo_id = p_processo)
       and privado.perfil_ve_processo(v_perfil.id, p.entidade_id, p.unidade_id, p.id)
-    order by g.nome nulls first, p.prazo;
+    order by g.nome nulls first, p.prazo nulls last, p.nup, p.id;
 end $$;
 
 -- ---------------------------------------------------------------- acesso
@@ -1279,11 +1358,11 @@ begin
     'public.marcar(uuid, uuid, uuid, text)',
     'public.desmarcar(uuid, uuid, uuid)',
     'public.marcadores(uuid, boolean)',
-    'public.marcacoes(uuid, uuid)',
+    'public.marcacoes(uuid, uuid[])',
     'public.historico_marcadores(uuid, uuid)',
     'public.salvar_anotacao(uuid, uuid, text, boolean, uuid, integer)',
     'public.remover_anotacao(uuid, uuid, integer)',
-    'public.anotacoes(uuid, uuid)',
+    'public.anotacoes(uuid, uuid[])', 'public.contar_anotacoes_prioritarias(uuid)', 'public.controle_com_marcador(uuid, uuid)',
     'public.relacionar(uuid, uuid, uuid)',
     'public.desfazer_relacionamento(uuid, uuid)',
     'public.relacionados(uuid, uuid)',

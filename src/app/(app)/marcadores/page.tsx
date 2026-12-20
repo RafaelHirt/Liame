@@ -70,7 +70,7 @@ async function Conteudo({ busca }: { busca: Promise<BuscaBruta> }) {
                       {m.em_uso === 1 ? "1 processo" : `${m.em_uso} processos`}
                     </span>
                     {m.em_uso > 0 && (
-                      <Link href={`/processos?${new URLSearchParams({ ...(como ? { como } : {}), marcador: m.id })}`} className="text-xs text-marca hover:underline">
+                      <Link href={`/processos?${new URLSearchParams({ como: perfil.id, marcador: m.id })}`} className="text-xs text-marca hover:underline">
                         Ver no Controle
                       </Link>
                     )}

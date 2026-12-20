@@ -242,19 +242,21 @@ const CAMPOS_RETORNO = "id, processo_id, nup, assunto, area_origem_id, origem_ca
  */
 export async function listarControle(
   entidadeId: string,
-  o: { perfilId: string; areaId: string; origem: "recebido" | "gerado"; atribuidosA: string | null; pagina: number; somente?: string[] },
+  o: { perfilId: string; areaId: string; origem: "recebido" | "gerado"; atribuidosA: string | null; pagina: number; marcadorId?: string | null },
 ): Promise<{ itens: ControleItem[]; total: number; pagina: number }> {
   const supabase = await criarClienteServidor(o.perfilId);
   const filtrada = (head: boolean) => {
-    let c = supabase
-      .from("vw_controle")
-      .select(CAMPOS_CONTROLE, { count: "exact", head })
+    // Filtro por marcador no banco (public.controle_com_marcador): conta e pagina como a visão.
+    const origem = o.marcadorId
+      ? supabase
+          .rpc("controle_com_marcador", { p_perfil: o.perfilId, p_marcador: o.marcadorId }, { count: "exact", head })
+          .select(CAMPOS_CONTROLE)
+      : supabase.from("vw_controle").select(CAMPOS_CONTROLE, { count: "exact", head });
+    let c = origem
       .eq("entidade_id", entidadeId)
       .eq("area_id", o.areaId)
       .eq("origem", o.origem);
     if (o.atribuidosA) c = c.eq("atribuida_a", o.atribuidosA);
-    // Filtro por marcador: só os processos marcados (lista vinda de public.marcacoes).
-    if (o.somente) c = c.in("id", o.somente);
     return c;
   };
   const pagina = (n: number) => {

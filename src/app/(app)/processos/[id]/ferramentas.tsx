@@ -64,7 +64,8 @@ const ROTULO_EVENTO: Record<EventoMarcador["evento"], string> = {
 export function FerramentasDaArea(props: {
   processoId: string;
   perfilId: string;
-  como: string | null;
+  /** Perfil em uso nos links (navegar não troca a área em que a pessoa está). */
+  como: string;
   aberto: boolean;
   marcadores: Marcador[];
   marcacoes: Marcacao[];
@@ -75,7 +76,7 @@ export function FerramentasDaArea(props: {
   grupos: GrupoAcompanhamento[];
 }) {
   const ids = { perfilId: props.perfilId, processoId: props.processoId };
-  const q = props.como ? `?como=${props.como}` : "";
+  const q = `?como=${props.como}`;
   const livres = props.marcadores.filter((m) => !props.marcacoes.some((x) => x.marcador_id === m.id));
   const a = props.anotacao;
   return (
@@ -174,8 +175,8 @@ export function FerramentasDaArea(props: {
           {props.relacionados.length ? (
             <ul className="space-y-2 text-sm">
               {props.relacionados.map((r) => (
-                <li key={r.id} className="flex flex-wrap items-center gap-2" data-relacionado={r.nup}>
-                  {r.com_acesso ? (
+                <li key={r.id ?? r.nup} className="flex flex-wrap items-center gap-2" data-relacionado={r.nup}>
+                  {r.com_acesso && r.outro_id ? (
                     <Link href={`/processos/${r.outro_id}${q}`} prefetch={false} className="font-mono text-info hover:underline">
                       {r.nup}
                     </Link>
@@ -185,7 +186,7 @@ export function FerramentasDaArea(props: {
                     </span>
                   )}
                   {r.assunto && <span className="text-xs text-apagado">{r.assunto}</span>}
-                  {r.com_acesso && (
+                  {r.com_acesso && r.id && (
                     <Mini acao={desfazerRelacionamento} ids={ids} rotulo="Desfazer" secundario className="[&>div]:mt-0">
                       <input type="hidden" name="relacionamento_id" value={r.id} />
                     </Mini>

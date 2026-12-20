@@ -318,7 +318,7 @@ describe("marcadores da área", () => {
       await um("select public.marcar($1, $2, $3, 'ver hoje')", [PF.juliana, P.METAS, a]); // sem mudança: nada novo
       await um("select public.marcar($1, $2, $3)", [PF.juliana, P.METAS, b]);
       await um("select public.marcar($1, $2, $3, 'ver amanhã')", [PF.juliana, P.METAS, a]);
-      expect(await q("select nome, cor, texto from public.marcacoes($1, $2)", [PF.juliana, P.METAS])).toEqual([
+      expect(await q("select nome, cor, texto from public.marcacoes($1, $2)", [PF.juliana, [P.METAS]])).toEqual([
         { nome: "Aguardando", cor: "amarelo", texto: null },
         { nome: "Urgente", cor: "vermelho", texto: "ver amanhã" },
       ]);
@@ -330,7 +330,7 @@ describe("marcadores da área", () => {
       await um("select public.alterar_marcador($1, $2, 'Prioridade', 'roxo')", [PF.juliana, a]);
       await um("select public.ativar_marcador($1, $2, false)", [PF.juliana, a]);
       await recusa("select public.marcar($1, $2, $3)", [PF.juliana, P.METAS, a], "marcador_inativo");
-      expect((await q("select nome from public.marcacoes($1, $2)", [PF.juliana, P.METAS])).map((r) => r.nome)).toEqual(["Aguardando"]);
+      expect((await q("select nome from public.marcacoes($1, $2)", [PF.juliana, [P.METAS]])).map((r) => r.nome)).toEqual(["Aguardando"]);
       expect((await q("select nome, ativo from public.marcadores($1, true)", [PF.juliana]))).toEqual([
         { nome: "Aguardando", ativo: true },
         { nome: "Prioridade", ativo: false },
@@ -356,10 +356,10 @@ describe("marcadores da área", () => {
       const a = (await um("select public.criar_marcador($1, 'Urgente', 'vermelho') as id", [PF.juliana])).id;
       await um("select public.marcar($1, $2, $3)", [PF.juliana, P.METAS, a]);
       await quem(U.carlos); // diretoria vê o processo, mas não os marcadores da GEMOD
-      expect(await q("select * from public.marcacoes($1, $2)", [PF.carlos, P.METAS])).toEqual([]);
+      expect(await q("select * from public.marcacoes($1, $2)", [PF.carlos, [P.METAS]])).toEqual([]);
       expect(await q("select * from public.historico_marcadores($1, $2)", [PF.carlos, P.METAS])).toEqual([]);
       await quem(U.bianca);
-      expect(await q("select * from public.marcacoes($1)", [PF.bianca])).toEqual([]);
+      expect(await q("select * from public.marcacoes($1, $2)", [PF.bianca, [P.METAS]])).toEqual([]);
       await recusa("select * from public.historico_marcadores($1, $2)", [PF.bianca, P.METAS], "sem_area");
       await falha("select * from processo_marcador", [], "42501");
       await expect(banco("delete from marcador_evento")).rejects.toMatchObject({ hint: "historico_imutavel" });
@@ -379,12 +379,12 @@ describe("anotação da área", () => {
       const n2 = (await um("select public.salvar_anotacao($1, $2, 'Ligado; aguardar', false, $3, 1) as r", [PF.juliana, P.METAS, n1.id])).r;
       expect(n2).toEqual({ id: n1.id, versao: 2 });
       await recusa("select public.salvar_anotacao($1, $2, 'Velha', false, $3, 1)", [PF.juliana, P.METAS, n1.id], "anotacao_alterada");
-      expect(await q("select texto, prioridade, versao, criado_nome, atualizado_nome from public.anotacoes($1, $2)", [PF.juliana, P.METAS])).toEqual([
+      expect(await q("select texto, prioridade, versao, criado_nome, atualizado_nome from public.anotacoes($1, $2)", [PF.juliana, [P.METAS]])).toEqual([
         { texto: "Ligado; aguardar", prioridade: false, versao: 2, criado_nome: "Juliana Costa", atualizado_nome: "Juliana Costa" },
       ]);
       await recusa("select public.remover_anotacao($1, $2, 1)", [PF.juliana, n1.id], "anotacao_alterada");
       await um("select public.remover_anotacao($1, $2, 2)", [PF.juliana, n1.id]);
-      expect(await q("select * from public.anotacoes($1, $2)", [PF.juliana, P.METAS])).toEqual([]);
+      expect(await q("select * from public.anotacoes($1, $2)", [PF.juliana, [P.METAS]])).toEqual([]);
       // Removida em outra aba: gravar a versão antiga avisa.
       await recusa("select public.salvar_anotacao($1, $2, 'x', false, $3, 2)", [PF.juliana, P.METAS, n1.id], "anotacao_alterada");
     });
@@ -399,7 +399,7 @@ describe("anotação da área", () => {
       await falha("select * from anotacao", [], "42501");
       for (const [usuario, perfil] of [[U.carlos, PF.carlos], [U.marta, PF.marta], [U.bianca, PF.bianca]] as const) {
         await quem(usuario, perfil);
-        expect(await q("select * from public.anotacoes($1, $2)", [perfil, P.METAS])).toEqual([]);
+        expect(await q("select * from public.anotacoes($1, $2)", [perfil, [P.METAS]])).toEqual([]);
       }
       await quem(U.carlos);
       await recusa("select public.remover_anotacao($1, $2, 1)", [PF.carlos, n.id], "sem_permissao");
@@ -413,10 +413,10 @@ describe("anotação da área", () => {
       await quem(U.juliana);
       await um("select public.salvar_anotacao($1, $2, 'Guardar')", [PF.juliana, P.METAS]);
       await um("select public.concluir_na_area($1, $2)", [PF.juliana, P.METAS]);
-      expect((await q("select texto from public.anotacoes($1, $2)", [PF.juliana, P.METAS])).map((r) => r.texto)).toEqual(["Guardar"]);
+      expect((await q("select texto from public.anotacoes($1, $2)", [PF.juliana, [P.METAS]])).map((r) => r.texto)).toEqual(["Guardar"]);
       // Reaberto na área: a anotação está lá.
       await banco("update processo_area set aberta = true, fechada_em = null where processo_id = $1 and area_id = $2", [P.METAS, A.HEAL_GEMOD]);
-      expect((await q("select texto from public.anotacoes($1)", [PF.juliana])).map((r) => r.texto)).toEqual(["Guardar"]);
+      expect((await q("select texto from public.anotacoes($1, $2)", [PF.juliana, [P.METAS]])).map((r) => r.texto)).toEqual(["Guardar"]);
     });
   });
 });
@@ -482,9 +482,16 @@ describe("relacionar processos", () => {
       const nupMetas = (await um("select nup from processo where id = $1", [P.METAS])).nup;
       const r = (await um("select public.relacionar($1, $2, $3) as id", [PF.carlos, P.MANUTENCAO, P.METAS])).id;
       await quem(U.roberto);
-      expect(await q("select nup, com_acesso, assunto, prazo, concluido_em from public.relacionados($1, $2)", [PF.roberto, P.MANUTENCAO])).toEqual([
-        { nup: nupMetas, com_acesso: false, assunto: null, prazo: null, concluido_em: null },
+      // Linha inteira: sem acesso, nada além do NUP (nem id do vínculo, id do processo, data ou área).
+      expect(await q("select * from public.relacionados($1, $2)", [PF.roberto, P.MANUTENCAO])).toEqual([
+        { id: null, outro_id: null, nup: nupMetas, com_acesso: false, assunto: null, concluido_em: null, prazo: null, criado_em: null, area_caminho: null },
       ]);
+      // Quem relacionou e vê os dois continua vendo tudo.
+      await quem(U.carlos);
+      expect(await um("select * from public.relacionados($1, $2)", [PF.carlos, P.MANUTENCAO])).toMatchObject({
+        id: r, outro_id: P.METAS, com_acesso: true, area_caminho: expect.stringContaining("HEAL"),
+      });
+      await quem(U.roberto);
       expect((await um("select public.processo_por_nup($1, $2) as id", [PF.roberto, nupMetas])).id).toBeNull();
       await recusa("select public.desfazer_relacionamento($1, $2)", [PF.roberto, r], "sem_permissao");
       await recusa("select * from public.relacionados($1, $2)", [PF.roberto, P.METAS], "sem_permissao");
@@ -556,13 +563,167 @@ describe("acompanhamento especial", () => {
       await banco("update retorno_programado set situacao = 'cancelado', encerrado_em = now() where id = $1", [rows[0].id]);
       expect(await visiveis()).not.toContain(P.MANUTENCAO);
       expect(await q("select * from public.acompanhamentos($1)", [PF.juliana])).toEqual([]);
-      expect(await q("select * from public.anotacoes($1)", [PF.juliana])).toEqual([]);
-      expect(await q("select * from public.marcacoes($1)", [PF.juliana])).toEqual([]);
+      expect(await q("select * from public.anotacoes($1, $2)", [PF.juliana, [P.MANUTENCAO]])).toEqual([]);
+      expect(await q("select * from public.marcacoes($1, $2)", [PF.juliana, [P.MANUTENCAO]])).toEqual([]);
+      expect((await um("select public.contar_anotacoes_prioritarias($1) as n", [PF.juliana])).n).toBe(0);
       expect((await um("select em_uso from public.marcadores($1)", [PF.juliana])).em_uso).toBe(0);
       await recusa("select public.acompanhar($1, $2)", [PF.juliana, P.MANUTENCAO], "sem_permissao");
       // O registro continua guardado (se o acesso voltar, reaparece), e a área pode deixar de acompanhar.
       await um("select public.deixar_de_acompanhar($1, $2)", [PF.juliana, P.MANUTENCAO]);
       expect((await banco("select count(*)::int as n from acompanhamento where processo_id = $1", [P.MANUTENCAO])).rows[0].n).toBe(0);
+    });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// Revisão do PR #5: o perfil passado à função precisa ser o perfil em uso (cabeçalho), em leitura
+// e escrita, inclusive quando é um perfil da própria pessoa.
+describe("perfil passado às funções = perfil em uso", () => {
+  const chamadas: [string, (perfil: string) => unknown[]][] = [
+    ["select public.ler_documento($2, $3, $1)", (p) => [p, P.METAS, ID.documento.OFICIO_METAS]],
+    ["select * from public.minutas($1, $2)", (p) => [p, P.METAS]],
+    ["select * from public.modelos($1)", (p) => [p]],
+    ["select public.aplicar_modelo($1, $2, $3)", (p) => [p, P.METAS, MOD.ENCAMINHAMENTO]],
+    ["select * from public.relacionados($1, $2)", (p) => [p, P.METAS]],
+    ["select public.processo_por_nup($1, (select nup from processo where id = $2))", (p) => [p, P.METAS]],
+    ["select public.relacionar($1, $2, $3)", (p) => [p, P.METAS, P.ESCALA]],
+    ["select * from public.anotacoes($1, $2)", (p) => [p, [P.METAS]]],
+    ["select public.salvar_anotacao($1, $2, 'Recado')", (p) => [p, P.METAS]],
+    ["select * from public.marcadores($1)", (p) => [p]],
+    ["select * from public.marcacoes($1, $2)", (p) => [p, [P.METAS]]],
+    ["select * from public.acompanhamentos($1)", (p) => [p]],
+    ["select public.despachar($1, $2, 'Texto do despacho')", (p) => [p, P.METAS]],
+  ];
+
+  it("quem tem dois perfis e não informa o perfil em uso é recusado em todas as funções", async () => {
+    await cenario(async (quem, banco) => {
+      const outro = await novoPerfil(banco, U.juliana, ID.entidade.HMTJ, ID.unidade.HEAL, A.HEAL_GEFIN, "Juliana Costa");
+      await quem(U.juliana, null);
+      for (const [sql, params] of chamadas) await recusa(sql, params(PF.juliana), "perfil_nao_selecionado");
+      // Com o outro perfil no cabeçalho, usar o da GEMOD é ação em área que não a selecionada.
+      await quem(U.juliana, outro);
+      for (const [sql, params] of chamadas) await recusa(sql, params(PF.juliana), "perfil_divergente");
+      // Com o perfil certo no cabeçalho, funciona.
+      await quem(U.juliana, PF.juliana);
+      expect(await q("select * from public.minutas($1, $2)", [PF.juliana, P.METAS])).toEqual([]);
+      expect((await um("select public.ler_documento($2, $3, $1) as d", [PF.juliana, P.METAS, ID.documento.OFICIO_METAS])).d).toBeTruthy();
+    });
+  });
+
+  it("administração com dois perfis (Marta) sem cabeçalho não lê documento nem busca NUP com o próprio perfil", async () => {
+    await cenario(async (quem) => {
+      await quem(U.marta, null);
+      await recusa("select public.ler_documento($2, $3, $1)", [PF.marta, P.METAS, ID.documento.OFICIO_METAS], "perfil_nao_selecionado");
+      await recusa("select public.processo_por_nup($1, 'LIA-2026.000412')", [PF.marta], "perfil_nao_selecionado");
+      await recusa("select * from public.modelos($1)", [PF.marta_direx], "perfil_nao_selecionado");
+      await quem(U.marta, PF.marta_direx);
+      await recusa("select public.ler_documento($2, $3, $1)", [PF.marta, P.METAS, ID.documento.OFICIO_METAS], "perfil_divergente");
+    });
+  });
+
+  it("quem tem um perfil só continua funcionando sem cabeçalho", async () => {
+    await cenario(async (quem) => {
+      await quem(U.roberto, null);
+      expect(await q("select * from public.relacionados($1, $2)", [PF.roberto, P.MANUTENCAO])).toEqual([]);
+      expect(await q("select * from public.anotacoes($1, $2)", [PF.roberto, [P.MANUTENCAO]])).toEqual([]);
+    });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// Revisão do PR #5: listas acima do limite de 1.000 linhas do PostgREST se paginam no banco.
+describe("listas grandes (mais de 1.000 registros)", () => {
+  const N = 1105;
+  /** N processos da HEAL abertos na GEMOD (recebidos), com NUP LIA-2099.000001… */
+  async function muitos(banco: Banco) {
+    await banco(
+      `insert into processo (id, entidade_id, nup, tipo, assunto, orgao_id, unidade_id, recebido_em, prazo, prazo_tipo, prazo_dias)
+       select ('7e000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, $1, 'LIA-2099.' || lpad(n::text, 6, '0'),
+              'Solicitação de informações', 'Demanda fictícia ' || n, $2, $3, current_date, current_date + 10, 'corridos', 10
+       from generate_series(1, $4::int) n`,
+      [ID.entidade.HMTJ, ID.orgao.GEMOD, ID.unidade.HEAL, N],
+    );
+    await banco(
+      `insert into processo_area (processo_id, entidade_id, area_id, papel)
+       select ('7e000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, $1, $2, 'providencias' from generate_series(1, $3::int) n`,
+      [ID.entidade.HMTJ, A.HEAL_GEMOD, N],
+    );
+  }
+  const idDe = (n: number) => `7e000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+  it("Controle filtrado por marcador conta e pagina no banco até a última página", async () => {
+    await cenario(async (quem, banco) => {
+      await muitos(banco);
+      await quem(U.juliana);
+      const m = (await um("select public.criar_marcador($1, 'Lote', 'azul') as id", [PF.juliana])).id;
+      await banco(
+        `insert into processo_marcador (entidade_id, processo_id, area_id, marcador_id, marcado_por)
+         select $1, ('7e000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, $2, $3, $4 from generate_series(1, $5::int) n`,
+        [ID.entidade.HMTJ, A.HEAL_GEMOD, m, U.juliana, N],
+      );
+      // Um processo da área sem o marcador não entra.
+      const total = (await um("select count(*)::int as n from public.controle_com_marcador($1, $2) where area_id = $3", [PF.juliana, m, A.HEAL_GEMOD])).n;
+      expect(total).toBe(N);
+      // Última página (50 por página, como o app), na ordem do app: recebida_em desc nulls first, nup.
+      const ultima = await q(
+        "select nup from public.controle_com_marcador($1, $2) where area_id = $3 order by recebida_em desc nulls first, nup offset $4 limit 50",
+        [PF.juliana, m, A.HEAL_GEMOD, Math.floor((N - 1) / 50) * 50],
+      );
+      expect(ultima.map((r) => r.nup)).toEqual(Array.from({ length: N % 50 }, (_, i) => `LIA-2099.${String(N - (N % 50) + i + 1).padStart(6, "0")}`));
+      // Marcador de outra área não filtra nada para quem não é da área (nem revela a lista).
+      await quem(U.roberto);
+      expect((await um("select count(*)::int as n from public.controle_com_marcador($1, $2)", [PF.roberto, m])).n).toBe(0);
+    });
+  });
+
+  it("marcações e anotações vêm só dos processos pedidos (a página), no máximo 200", async () => {
+    await cenario(async (quem, banco) => {
+      await muitos(banco);
+      await quem(U.juliana);
+      const m = (await um("select public.criar_marcador($1, 'Lote', 'azul') as id", [PF.juliana])).id;
+      await banco(
+        `insert into processo_marcador (entidade_id, processo_id, area_id, marcador_id, marcado_por)
+         select $1, ('7e000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, $2, $3, $4 from generate_series(1, $5::int) n`,
+        [ID.entidade.HMTJ, A.HEAL_GEMOD, m, U.juliana, N],
+      );
+      await banco(
+        `insert into anotacao (entidade_id, processo_id, area_id, texto, prioridade, criado_nome, atualizado_nome)
+         select $1, ('7e000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, $2, 'Nota ' || n, n % 2 = 0, 'Juliana Costa', 'Juliana Costa'
+         from generate_series(1, $3::int) n`,
+        [ID.entidade.HMTJ, A.HEAL_GEMOD, N],
+      );
+      const pagina = [idDe(N), idDe(N - 1)];
+      expect((await q("select processo_id from public.marcacoes($1, $2) order by processo_id", [PF.juliana, pagina])).map((r) => r.processo_id)).toEqual(
+        [...pagina].sort(),
+      );
+      expect((await q("select texto from public.anotacoes($1, $2) order by texto", [PF.juliana, pagina])).map((r) => r.texto)).toEqual([
+        `Nota ${N - 1}`,
+        `Nota ${N}`,
+      ]);
+      const grande = Array.from({ length: 201 }, (_, i) => idDe(i + 1));
+      await recusa("select * from public.marcacoes($1, $2)", [PF.juliana, grande], "lista_grande");
+      await recusa("select * from public.anotacoes($1, $2)", [PF.juliana, grande], "lista_grande");
+      // O alerta conta todas as prioritárias da área no banco (não só as de uma página).
+      expect((await um("select public.contar_anotacoes_prioritarias($1) as n", [PF.juliana])).n).toBe(Math.floor(N / 2));
+    });
+  });
+
+  it("acompanhamento especial pagina no banco até a última página, em ordem estável", async () => {
+    await cenario(async (quem, banco) => {
+      await muitos(banco);
+      await banco(
+        `insert into acompanhamento (entidade_id, area_id, processo_id, criado_por)
+         select $1, $2, ('7e000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, $3 from generate_series(1, $4::int) n`,
+        [ID.entidade.HMTJ, A.HEAL_GEMOD, U.juliana, N],
+      );
+      await quem(U.juliana);
+      expect((await um("select count(*)::int as n from public.acompanhamentos($1)", [PF.juliana])).n).toBe(N);
+      const ultima = await q(
+        "select nup from public.acompanhamentos($1) order by grupo_nome nulls first, prazo nulls last, nup, processo_id offset $2 limit 50",
+        [PF.juliana, Math.floor((N - 1) / 50) * 50],
+      );
+      expect(ultima.length).toBe(N % 50);
+      expect(ultima.at(-1)?.nup).toBe(`LIA-2099.${String(N).padStart(6, "0")}`);
     });
   });
 });
