@@ -1,6 +1,6 @@
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ID, conectar } from "./helpers";
+import { ID, PERFIL_PADRAO, conectar, emUso } from "./helpers";
 
 // Fase 2.1 · lógica do SEI: recebimento, atribuição, enviar, retorno programado, reabrir,
 // resposta só pela diretoria, rascunho e conteúdo só para áreas participantes.
@@ -19,12 +19,13 @@ const A = ID.area;
 const PF = ID.perfil;
 
 /** Transação desfeita no fim; `quem` troca o usuário da sessão no meio do teste. */
-async function cenario(fn: (quem: (usuario: string) => Promise<void>) => Promise<void>) {
+async function cenario(fn: (quem: (usuario: string, perfil?: string | null) => Promise<void>) => Promise<void>) {
   await c.query("begin");
   try {
     await c.query("set local role authenticated");
-    await fn(async (usuario) => {
+    await fn(async (usuario, perfil) => {
       await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: usuario, role: "authenticated" })]);
+      await emUso(c, perfil === undefined ? (PERFIL_PADRAO[usuario] ?? null) : perfil);
     });
   } finally {
     await c.query("rollback");
@@ -105,6 +106,7 @@ describe("recebimento (vermelho até alguém da área abrir)", () => {
     await cenario(async (quem) => {
       await quem(U.marta);
       expect((await c.query("select public.receber($1, $2) as r", [PF.marta, P.ESCALA])).rows[0].r).toBe(false);
+      await quem(U.marta, PF.marta_direx);
       expect((await c.query("select public.receber($1, $2) as r", [PF.marta_direx, P.ESCALA])).rows[0].r).toBe(false);
     });
   });
@@ -259,8 +261,9 @@ describe("reabrir na área", () => {
       await c.query("rollback");
     }
     await cenario(async (quem) => {
-      await quem(U.marta);
+      await quem(U.marta, PF.marta_direx);
       await recusa("select public.reabrir($1, $2)", [PF.marta_direx, P.METAS], "sem_permissao"); // como DIREX, não vê
+      await quem(U.marta);
       await recusa("select public.reabrir($1, $2)", [PF.marta, P.METAS], "sem_area");
       await quem(U.roberto);
       await recusa("select public.reabrir($1, $2)", [PF.roberto, P.CUSTEIO], "processo_concluido");
@@ -366,11 +369,15 @@ describe("rascunho (minuta da área)", () => {
 describe("conteúdo só para áreas por onde o processo passou (decisão a)", () => {
   it("admin sem área e monitora veem os metadados, não o texto; nada é registrado", async () => {
     await cenario(async (quem) => {
-      for (const [usuario, perfil] of [[U.marta, PF.marta], [U.marta, PF.marta_direx], [U.bianca, PF.bianca]] as const) {
-        await quem(usuario);
+      for (const [usuario, perfil] of [[U.marta, PF.marta], [U.bianca, PF.bianca]] as const) {
+        await quem(usuario, perfil);
         expect((await c.query("select count(*)::int as n from documento where id = $1", [ID.documento.OFICIO_METAS])).rows[0].n).toBe(1);
         await recusa("select public.ler_documento($1, $2, $3)", [P.METAS, ID.documento.OFICIO_METAS, perfil], "conteudo_restrito");
       }
+      // Na DIREX (perfil em uso), a Marta não vê o processo: nem os metadados (Fase 2.2).
+      await quem(U.marta, PF.marta_direx);
+      expect((await c.query("select count(*)::int as n from documento where id = $1", [ID.documento.OFICIO_METAS])).rows[0].n).toBe(0);
+      await recusa("select public.ler_documento($1, $2, $3)", [P.METAS, ID.documento.OFICIO_METAS, PF.marta_direx], "sem_permissao");
       // Perfil de outra pessoa não serve.
       await recusa("select public.ler_documento($1, $2, $3)", [P.METAS, ID.documento.OFICIO_METAS, PF.carlos], "sem_permissao");
       await quem(U.carlos); // a diretoria participou (ciência)

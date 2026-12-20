@@ -73,6 +73,19 @@ export const ID = {
   },
 } as const;
 
+/**
+ * Perfil em uso de quem tem mais de um perfil (o app manda no cabeçalho x-liame-perfil). Sem ele,
+ * o banco não devolve processo nenhum a quem tem vários perfis (Fase 2.2).
+ */
+export const PERFIL_PADRAO: Record<string, string> = {
+  [ID.usuario.marta]: ID.perfil.marta, // administração da HMTJ (não a DIREX)
+};
+
+/** Informa (ou limpa, com null) o perfil em uso da requisição, como o cabeçalho do app. */
+export async function emUso(c: Client, perfil: string | null) {
+  await c.query("select set_config('request.headers', $1, true)", [JSON.stringify(perfil ? { "x-liame-perfil": perfil } : {})]);
+}
+
 export async function conectar(): Promise<Client> {
   const c = new Client({ connectionString: URL_BANCO });
   await c.connect();
@@ -87,6 +100,7 @@ export async function como<T>(
   c: Client,
   userId: string | null,
   fn: () => Promise<T>,
+  perfil?: string | null,
 ): Promise<T> {
   await c.query("begin");
   try {
@@ -95,6 +109,7 @@ export async function como<T>(
     await c.query("select set_config('request.jwt.claims', $1, true)", [
       JSON.stringify(userId ? { sub: userId, role } : { role }),
     ]);
+    await emUso(c, perfil === undefined && userId ? (PERFIL_PADRAO[userId] ?? null) : (perfil ?? null));
     return await fn();
   } finally {
     await c.query("rollback");

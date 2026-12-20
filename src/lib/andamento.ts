@@ -17,7 +17,9 @@ export type AcaoAndamento =
   | "retorno_cancelado"
   | "rascunho_excluido"
   | "retorno_redistribuido"
-  | "conclusao_excepcional";
+  | "conclusao_excepcional"
+  | "relacionado"
+  | "relacionamento_desfeito";
 
 type Detalhe = Record<string, unknown>;
 
@@ -124,5 +126,9 @@ export function textoAndamento(acao: AcaoAndamento, detalhe: Detalhe = {}): stri
     }
     case "rascunho_excluido":
       return detalhe.tipo === "oficio_resposta" ? "Minuta de ofício de resposta excluída." : "Minuta de despacho excluída.";
+    case "relacionado":
+      return `Relacionado ao processo ${texto(detalhe.nup) ?? "?"}.`;
+    case "relacionamento_desfeito":
+      return `Desfeito o vínculo com o processo ${texto(detalhe.nup) ?? "?"}.`;
   }
 }

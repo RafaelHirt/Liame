@@ -161,7 +161,7 @@ export async function redistribuirProcessos(_: EstadoForm, dados: FormData): Pro
   if (!r.success) return { mensagem: r.error.issues[0]?.message ?? "Pedido inválido." };
   const admin = sessao.perfisNaEntidade.find((p) => p.papel === "admin_entidade");
   if (!admin) return { mensagem: "Só a administração da entidade redistribui processos." };
-  const supabase = await criarClienteServidor();
+  const supabase = await criarClienteServidor(admin.id);
   const { data, error } = await supabase.rpc("redistribuir_processos", {
     p_perfil: admin.id,
     p_origem: r.data.origem_id,

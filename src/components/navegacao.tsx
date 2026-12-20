@@ -12,7 +12,15 @@ const GRUPOS: { titulo?: string; itens: Item[] }[] = [
       { href: "/processos", rotulo: "Controle de Processos" },
       { href: "/processos/novo", rotulo: "Iniciar processo" },
       { href: "/retornos", rotulo: "Retorno programado" },
+      { href: "/acompanhamento", rotulo: "Acompanhamento especial" },
       { href: "/pesquisa", rotulo: "Pesquisa" },
+    ],
+  },
+  {
+    titulo: "Ferramentas da área",
+    itens: [
+      { href: "/modelos", rotulo: "Modelos de documento" },
+      { href: "/marcadores", rotulo: "Marcadores" },
     ],
   },
   {

@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { SeletorAtuacao } from "@/components/atuacao";
+import { SeloMarcador } from "@/components/marcador";
 import { Cabecalho, Carregando, estiloBotao, Selo } from "@/components/ui";
 import { perfilEmUso, perfisAtuantes } from "@/lib/atuacao";
 import { alertaPrazo, POR_PAGINA, tomRetorno } from "@/lib/caixa";
 import { carregarEstrutura } from "@/lib/estrutura";
+import { type Anotacao, contarAnotacoesPrioritarias, listarAnotacoes, listarMarcacoes, listarMarcadores, type Marcacao } from "@/lib/ferramentas";
 import { type ControleItem, contarAlertasArea, listarControle } from "@/lib/processos";
 import { formatarDia, hojeISO, situacao } from "@/lib/prazo";
 import { obterSessao, type Perfil } from "@/lib/sessao";
@@ -16,12 +18,14 @@ type BuscaBruta = Record<string, string | string[] | undefined>;
 const primeiro = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const numeroPagina = (v: string | undefined) => Math.max(1, Math.min(10_000, Number.parseInt(v ?? "1", 10) || 1));
 
-function Grupo({ titulo, descricao, testid, dados, hoje, href, link }: {
+function Grupo({ titulo, descricao, testid, dados, hoje, href, link, marcacoes, anotacoes }: {
   titulo: string;
   descricao: string;
   testid: string;
   dados: { itens: ControleItem[]; total: number; pagina: number };
   hoje: string;
+  marcacoes: Map<string, Marcacao[]>;
+  anotacoes: Map<string, Anotacao>;
   href: (id: string) => string;
   link: (pagina: number) => string;
 }) {
@@ -58,6 +62,14 @@ function Grupo({ titulo, descricao, testid, dados, hoje, href, link }: {
                       ({p.atribuida_nome})
                     </span>
                   )}
+                  {anotacoes.get(p.id)?.prioridade && (
+                    <Selo tom="alerta">
+                      <span title={anotacoes.get(p.id)?.texto}>Anotação prioritária</span>
+                    </Selo>
+                  )}
+                  {(marcacoes.get(p.id) ?? []).map((m) => (
+                    <SeloMarcador key={m.marcador_id} nome={m.nome} cor={m.cor} />
+                  ))}
                 </div>
                 <p className="mt-0.5 text-sm font-medium">{p.assunto}</p>
                 <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-apagado">
@@ -95,6 +107,7 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
   const b = await busca;
   const como = primeiro(b.como);
   const meus = primeiro(b.ver) === "meus";
+  const marcadorFiltro = primeiro(b.marcador) ?? null;
   const pr = numeroPagina(primeiro(b.pr));
   const pg = numeroPagina(primeiro(b.pg));
   const s = await obterSessao();
@@ -115,26 +128,39 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
 
   const hoje = hojeISO();
   const atribuidosA = meus ? s.userId : null;
-  const [recebidos, gerados, alertas, { areas }] = await Promise.all([
-    listarControle(s.entidade.id, { areaId: perfil.area_id, origem: "recebido", atribuidosA, pagina: pr }),
-    listarControle(s.entidade.id, { areaId: perfil.area_id, origem: "gerado", atribuidosA, pagina: pg }),
-    contarAlertasArea(s.entidade.id, perfil.area_id, hoje),
+  // Marcadores da área (só ela vê) para o filtro; o filtro por marcador, a contagem e a paginação
+  // ficam no banco. Selos e anotações só dos processos da página que está na tela.
+  const marcadores = await listarMarcadores(perfil.id);
+  const filtroValido = marcadores.find((m) => m.id === marcadorFiltro) ? marcadorFiltro : null;
+  const base = { perfilId: perfil.id, areaId: perfil.area_id, atribuidosA, marcadorId: filtroValido };
+  const [recebidos, gerados, alertas, prioritarias, { areas }] = await Promise.all([
+    listarControle(s.entidade.id, { ...base, origem: "recebido", pagina: pr }),
+    listarControle(s.entidade.id, { ...base, origem: "gerado", pagina: pg }),
+    contarAlertasArea(s.entidade.id, perfil.id, perfil.area_id, hoje),
+    contarAnotacoesPrioritarias(perfil.id),
     carregarEstrutura(s.entidade.id),
   ]);
+  const naPagina = [...new Set([...recebidos.itens, ...gerados.itens].map((i) => i.id))];
+  const [marcacoes, anotacoes] = await Promise.all([listarMarcacoes(perfil.id, naPagina), listarAnotacoes(perfil.id, naPagina)]);
+  const porProcesso = new Map<string, Marcacao[]>();
+  for (const m of marcacoes) porProcesso.set(m.processo_id, [...(porProcesso.get(m.processo_id) ?? []), m]);
+  const anotacaoDe = new Map<string, Anotacao>(anotacoes.map((a) => [a.processo_id, a]));
   const caminhoDe = (p: Perfil) => areas.find((a) => a.id === p.area_id)?.caminho ?? s.entidade.sigla;
   const alerta = alertaPrazo(alertas.vencidos, alertas.emRisco);
 
-  const link = (mudar: { como?: string; meus?: boolean; pr?: number; pg?: number }) => {
-    const final = { como, meus, pr: 1, pg: 1, ...mudar };
+  const link = (mudar: { como?: string; meus?: boolean; pr?: number; pg?: number; marcador?: string | null }) => {
+    // O perfil resolvido vai sempre no link: navegar não troca a área em que a pessoa está.
+    const final = { como: perfil.id, meus, pr: 1, pg: 1, marcador: filtroValido, ...mudar };
     const u = new URLSearchParams();
     if (final.como) u.set("como", final.como);
     if (final.meus) u.set("ver", "meus");
+    if (final.marcador) u.set("marcador", final.marcador);
     if (final.pr > 1) u.set("pr", String(final.pr));
     if (final.pg > 1) u.set("pg", String(final.pg));
     const qs = u.toString();
     return qs ? `/processos?${qs}` : "/processos";
   };
-  const hrefProcesso = (id: string) => (como ? `/processos/${id}?como=${como}` : `/processos/${id}`);
+  const hrefProcesso = (id: string) => `/processos/${id}?como=${perfil.id}`;
 
   return (
     <>
@@ -144,13 +170,13 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
           titulo="Controle de Processos"
           descricao="Processos abertos na sua área. Em vermelho, os que ninguém da área abriu ainda: abrir registra o recebimento."
         />
-        <Link href={como ? `/processos/novo?como=${como}` : "/processos/novo"} className={estiloBotao}>
+        <Link href={`/processos/novo?como=${perfil.id}`} className={estiloBotao}>
           Iniciar processo
         </Link>
       </div>
-      <SeletorAtuacao perfis={atuantes} atual={perfil} caminhoDe={caminhoDe} href={(id) => link({ como: id, meus })} />
+      <SeletorAtuacao perfis={atuantes} atual={perfil} caminhoDe={caminhoDe} href={(id) => link({ como: id, meus, marcador: null })} />
 
-      {(alerta || alertas.retornosVencidos > 0) && (
+      {(alerta || alertas.retornosVencidos > 0 || prioritarias > 0) && (
         <div className="mb-5 space-y-2">
           {alerta && (
             <p
@@ -169,7 +195,14 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
                   ? "1 retorno programado vencido."
                   : `${alertas.retornosVencidos} retornos programados vencidos.`}
               </strong>{" "}
-              <Link href={como ? `/retornos?como=${como}` : "/retornos"} className="underline">Ver retornos</Link>
+              <Link href={`/retornos?como=${perfil.id}`} className="underline">Ver retornos</Link>
+            </p>
+          )}
+          {prioritarias > 0 && (
+            <p role="status" className="rounded-lg bg-alerta-suave px-4 py-3 text-sm text-alerta" data-testid="alerta-anotacao">
+              <strong>
+                {prioritarias === 1 ? "1 processo aberto na área com anotação prioritária." : `${prioritarias} processos abertos na área com anotação prioritária.`}
+              </strong>
             </p>
           )}
         </div>
@@ -189,6 +222,21 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
             {f.rotulo}
           </Link>
         ))}
+        {marcadores.length > 0 && (
+          <span className="ml-2 flex flex-wrap items-center gap-2" data-testid="filtro-marcador">
+            <span className="text-xs text-apagado">Marcador:</span>
+            {marcadores.map((m) => (
+              <Link
+                key={m.id}
+                href={link({ marcador: filtroValido === m.id ? null : m.id })}
+                aria-current={filtroValido === m.id ? "true" : undefined}
+                className="rounded-full aria-[current=true]:ring-2 aria-[current=true]:ring-tinta"
+              >
+                <SeloMarcador nome={`${m.nome} (${m.em_uso})`} cor={m.cor} />
+              </Link>
+            ))}
+          </span>
+        )}
       </nav>
 
       <div className="grid gap-6 xl:grid-cols-2">
@@ -199,6 +247,8 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
           dados={recebidos}
           hoje={hoje}
           href={hrefProcesso}
+          marcacoes={porProcesso}
+          anotacoes={anotacaoDe}
           link={(n) => link({ pr: n, pg })}
         />
         <Grupo
@@ -208,6 +258,8 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
           dados={gerados}
           hoje={hoje}
           href={hrefProcesso}
+          marcacoes={porProcesso}
+          anotacoes={anotacaoDe}
           link={(n) => link({ pr, pg: n })}
         />
       </div>

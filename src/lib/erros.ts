@@ -43,6 +43,22 @@ const POR_MOTIVO: Record<string, string> = {
     "Há providências ou retornos pendentes em outras áreas. Aguarde a conclusão ou justifique a conclusão excepcional.",
   retorno_circular: "Essa área já espera um retorno da sua. Devolva o processo a ela, sem novo retorno programado.",
   historico_imutavel: "O histórico e os documentos não podem ser alterados, só complementados.",
+  // Fase 2.2 · perfil em uso e ferramentas da área
+  perfil_nao_selecionado: "Escolha a área em que está antes de continuar. Recarregue a página e tente de novo.",
+  perfil_divergente: "A ação usa outra área que não a selecionada. Recarregue a página e confira a área em que está.",
+  lista_grande: "Lista grande demais para carregar de uma vez. Recarregue a página.",
+  modelo_alterado: "Outra pessoa alterou este modelo depois que você abriu a página. Recarregue e confira antes de salvar.",
+  variavel_invalida: "O modelo usa um campo automático que não existe. Use só os campos da lista.",
+  modelo_invalido: "Modelo não encontrado ou não disponível para a sua área.",
+  marcador_repetido: "A área já tem um marcador com esse nome.",
+  marcador_inativo: "Este marcador está desativado. Reative-o em Marcadores da área.",
+  anotacao_alterada: "Outra pessoa da área alterou ou removeu a anotação depois que você abriu a página. Recarregue e confira.",
+  relacionamento_invalido: "Escolha outro processo para relacionar.",
+  ja_relacionado: "Os processos já estão relacionados.",
+  relacionamento_desfeito: "Este vínculo já foi desfeito.",
+  grupo_repetido: "A área já tem um grupo com esse nome.",
+  grupo_inativo: "Este grupo está desativado. Escolha outro ou reative-o em Acompanhamento especial.",
+  registro_imutavel: "O vínculo entre processos não é apagado nem alterado: só pode ser desfeito.",
 };
 
 /** Traduz erros do Postgres/PostgREST para mensagens em português, sem expor detalhes internos. */

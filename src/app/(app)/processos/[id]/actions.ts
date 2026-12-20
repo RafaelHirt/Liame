@@ -21,6 +21,11 @@ const versaoOpcional = z
   .transform((v) => (v ? Number(v) : null));
 
 const base = z.object({ perfil_id: z.uuid(), processo_id: z.uuid() });
+/** Versão do modelo usada na minuta (opcional; o banco confere se a área pode usá-la). */
+const modeloVersao = (d: FormData) => {
+  const r = z.uuid().safeParse(d.get("modelo_versao_id"));
+  return r.success ? r.data : null;
+};
 
 /** Valida o perfil atuante (o banco revalida tudo) e devolve o cliente Supabase da sessão. */
 async function preparar(dados: FormData) {
@@ -30,7 +35,7 @@ async function preparar(dados: FormData) {
   if (!perfisAtuantes(s).some((p) => p.id === r.data.perfil_id)) {
     return { erro: { mensagem: "Seu perfil não tramita processos." } as EstadoForm };
   }
-  return { ids: r.data, supabase: await criarClienteServidor() };
+  return { ids: r.data, supabase: await criarClienteServidor(r.data.perfil_id) };
 }
 
 export async function tramitarProcesso(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
@@ -92,6 +97,7 @@ export async function responderProcesso(_: EstadoForm, dados: FormData): Promise
     p_rascunho: extras.data.rascunho,
     p_versao: extras.data.versao,
     p_justificativa: extras.data.justificativa || null,
+    p_modelo_versao: modeloVersao(dados),
   });
   if (error) return { mensagem: mensagemDeErro(error) };
   refresh();
@@ -162,6 +168,7 @@ export async function minutaProcesso(_: EstadoForm, dados: FormData): Promise<Es
       p_tipo: tipo,
       p_texto: texto,
       ...aberta,
+      p_modelo_versao: modeloVersao(dados),
     });
     if (error) return { mensagem: mensagemDeErro(error) };
     refresh();
@@ -174,6 +181,7 @@ export async function minutaProcesso(_: EstadoForm, dados: FormData): Promise<Es
     p_processo: ids.processo_id,
     p_texto: texto,
     ...aberta,
+    p_modelo_versao: modeloVersao(dados),
   });
   if (error) return { mensagem: mensagemDeErro(error) };
   refresh();

@@ -112,9 +112,10 @@ const CAMPOS =
  */
 export async function listarProcessos(
   entidadeId: string,
+  perfilId: string,
   o: { filtro: FiltroCaixa; q: string; hoje: string; pagina: number },
 ): Promise<{ itens: ProcessoResumo[]; total: number; pagina: number }> {
-  const supabase = await criarClienteServidor();
+  const supabase = await criarClienteServidor(perfilId);
   const termo = termoBusca(o.q);
   const filtrada = (head: boolean) => {
     let c = supabase.from("vw_processo").select(CAMPOS, { count: "exact", head }).eq("entidade_id", entidadeId);
@@ -150,8 +151,8 @@ export async function listarProcessos(
 }
 
 /** Contagens do alerta de prazo, feitas no banco sobre todos os processos abertos visíveis. */
-export async function contarAlertas(entidadeId: string, hoje: string): Promise<{ vencidos: number; emRisco: number }> {
-  const supabase = await criarClienteServidor();
+export async function contarAlertas(entidadeId: string, perfilId: string, hoje: string): Promise<{ vencidos: number; emRisco: number }> {
+  const supabase = await criarClienteServidor(perfilId);
   const abertos = () =>
     supabase.from("vw_processo").select("id", { count: "exact", head: true }).eq("entidade_id", entidadeId).is("concluido_em", null);
   const [v, r] = await Promise.all([
@@ -166,8 +167,9 @@ export async function contarAlertas(entidadeId: string, hoje: string): Promise<{
  * Processo com documentos, andamento e áreas. Null se não existe, se o usuário não pode ver ou
  * se é de outra entidade que não a da sessão (endereço aberto direto com outra entidade em uso).
  */
-export async function carregarProcesso(id: string, entidadeId: string, perfilId: string | null) {
-  const supabase = await criarClienteServidor();
+export async function carregarProcesso(id: string, entidadeId: string, perfil: { id: string; atuante: boolean }) {
+  const supabase = await criarClienteServidor(perfil.id);
+  const perfilId = perfil.atuante ? perfil.id : null;
   const [proc, docs, andamento, linhas, retornos, rascunhos] = await Promise.all([
     supabase.from("vw_processo").select(CAMPOS).eq("id", id).eq("entidade_id", entidadeId).maybeSingle(),
     supabase
@@ -217,7 +219,7 @@ export async function abrirDocumento(
 ): Promise<{ texto: string } | { restrito: true } | null> {
   // Sem área em uso (admin sem área, monitora): só metadados, nada a registrar.
   if (!perfilId) return { restrito: true };
-  const supabase = await criarClienteServidor();
+  const supabase = await criarClienteServidor(perfilId);
   const { data, error } = await supabase.rpc("ler_documento", {
     p_processo: processoId,
     p_documento: documentoId,
@@ -240,13 +242,17 @@ const CAMPOS_RETORNO = "id, processo_id, nup, assunto, area_origem_id, origem_ca
  */
 export async function listarControle(
   entidadeId: string,
-  o: { areaId: string; origem: "recebido" | "gerado"; atribuidosA: string | null; pagina: number },
+  o: { perfilId: string; areaId: string; origem: "recebido" | "gerado"; atribuidosA: string | null; pagina: number; marcadorId?: string | null },
 ): Promise<{ itens: ControleItem[]; total: number; pagina: number }> {
-  const supabase = await criarClienteServidor();
+  const supabase = await criarClienteServidor(o.perfilId);
   const filtrada = (head: boolean) => {
-    let c = supabase
-      .from("vw_controle")
-      .select(CAMPOS_CONTROLE, { count: "exact", head })
+    // Filtro por marcador no banco (public.controle_com_marcador): conta e pagina como a visão.
+    const origem = o.marcadorId
+      ? supabase
+          .rpc("controle_com_marcador", { p_perfil: o.perfilId, p_marcador: o.marcadorId }, { count: "exact", head })
+          .select(CAMPOS_CONTROLE)
+      : supabase.from("vw_controle").select(CAMPOS_CONTROLE, { count: "exact", head });
+    let c = origem
       .eq("entidade_id", entidadeId)
       .eq("area_id", o.areaId)
       .eq("origem", o.origem);
@@ -275,10 +281,11 @@ export async function listarControle(
 /** Alertas da área: prazo do órgão (vencido, em risco) e retornos programados vencidos que a área deve. */
 export async function contarAlertasArea(
   entidadeId: string,
+  perfilId: string,
   areaId: string,
   hoje: string,
 ): Promise<{ vencidos: number; emRisco: number; retornosVencidos: number }> {
-  const supabase = await criarClienteServidor();
+  const supabase = await criarClienteServidor(perfilId);
   const daArea = () =>
     supabase.from("vw_controle").select("id", { count: "exact", head: true }).eq("entidade_id", entidadeId).eq("area_id", areaId);
   const [v, r, rv] = await Promise.all([
@@ -293,8 +300,8 @@ export async function contarAlertasArea(
 const LIMITE_RETORNOS = 200;
 
 /** Quadros do retorno programado da área: o que ela deve devolver e o que espera de outras. */
-export async function listarRetornos(entidadeId: string, areaId: string) {
-  const supabase = await criarClienteServidor();
+export async function listarRetornos(entidadeId: string, perfilId: string, areaId: string) {
+  const supabase = await criarClienteServidor(perfilId);
   const quadro = (coluna: "area_destino_id" | "area_origem_id") =>
     supabase
       .from("vw_retorno")
@@ -315,7 +322,7 @@ export async function listarRetornos(entidadeId: string, areaId: string) {
 
 /** Recebe o processo na área em que o usuário está (tira o vermelho). True se recebeu agora. */
 export async function receberNaArea(perfilId: string, processoId: string): Promise<boolean> {
-  const supabase = await criarClienteServidor();
+  const supabase = await criarClienteServidor(perfilId);
   const { data, error } = await supabase.rpc("receber", { p_perfil: perfilId, p_processo: processoId });
   if (error) throw new Error("Não foi possível registrar o recebimento.");
   return data === true;
@@ -323,7 +330,7 @@ export async function receberNaArea(perfilId: string, processoId: string): Promi
 
 /** Pessoas da área em que o usuário está (para atribuir). */
 export async function pessoasDaArea(perfilId: string): Promise<{ user_id: string; nome: string }[]> {
-  const supabase = await criarClienteServidor();
+  const supabase = await criarClienteServidor(perfilId);
   const { data, error } = await supabase.rpc("pessoas_da_area", { p_perfil: perfilId });
   if (error) throw new Error("Não foi possível carregar as pessoas da área.");
   return ((data ?? []) as { user_id: string; nome: string }[]).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));

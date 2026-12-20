@@ -11,6 +11,7 @@ import {
   responderProcesso,
   tramitarProcesso,
 } from "./actions";
+import { type OpcaoModelo, UsarModelo } from "./modelo";
 
 type AreaDestino = { id: string; caminho: string; nome: string; devolver: boolean };
 type Grupo = { grupo: string; areas: AreaDestino[] };
@@ -65,6 +66,8 @@ export function AcoesProcesso(props: {
   minimoRetorno: string;
   orgao: string;
   respostaPadrao: string;
+  modelosDespacho: OpcaoModelo[];
+  modelosResposta: OpcaoModelo[];
   minutaDespacho: Minuta;
   minutaResposta: Minuta;
   atribuicao: { pessoas: { user_id: string; nome: string }[]; atual: string | null } | null;
@@ -202,6 +205,12 @@ export function AcoesProcesso(props: {
           <input type="hidden" name="tipo" value="despacho" />
           <input type="hidden" name="rascunho_id" value={base.despacho?.id ?? ""} />
           <input type="hidden" name="versao" value={base.despacho?.versao ?? ""} />
+          <UsarModelo
+            modelos={props.modelosDespacho}
+            processoId={props.processoId}
+            perfilId={props.perfilId}
+            rotulo="Modelo de despacho"
+          />
           <label className="block">
             <span className="mb-1 block text-xs text-apagado">Registre o que foi feito ou o que falta</span>
             <textarea
@@ -260,6 +269,12 @@ export function AcoesProcesso(props: {
           <p className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-mono text-xs">{props.caminhoAtual}</span>→<span className="font-mono text-xs">{props.orgao}</span>
           </p>
+          <UsarModelo
+            modelos={props.modelosResposta}
+            processoId={props.processoId}
+            perfilId={props.perfilId}
+            rotulo="Modelo de ofício de resposta"
+          />
           <label className="block">
             <span className="mb-1 block text-xs text-apagado">Ofício de resposta</span>
             <textarea

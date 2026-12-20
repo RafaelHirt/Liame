@@ -17,7 +17,7 @@ async function preparar(dados: FormData) {
   if (!perfisAtuantes(s).some((p) => p.id === r.data.perfil_id)) {
     return { erro: { mensagem: "Escolha a área em que está." } as EstadoForm };
   }
-  return { ids: r.data, supabase: await criarClienteServidor() };
+  return { ids: r.data, supabase: await criarClienteServidor(r.data.perfil_id) };
 }
 
 /** Quem deu o prazo muda a data do retorno programado (o banco confere a área e registra no andamento). */

@@ -34,7 +34,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
 
   return (
     <>
-      <Link href="/processos" className="text-sm text-marca hover:underline">← Controle de Processos</Link>
+      <Link href={`/processos?como=${perfil.id}`} className="text-sm text-marca hover:underline">← Controle de Processos</Link>
       <Cabecalho
         contexto={caminhoAtual}
         titulo="Iniciar processo"

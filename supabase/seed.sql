@@ -278,3 +278,18 @@ insert into public.retorno_programado (entidade_id, processo_id, area_origem_id,
    '30000000-0000-4000-8000-000000000005', pg_temp.dia(1), pg_temp.em(-6, '11:00'), '50000000-0000-4000-8000-000000000002'),
   ('10000000-0000-4000-8000-000000000001', '70000000-0000-4000-8000-000000000004', '30000000-0000-4000-8000-000000000008',
    '30000000-0000-4000-8000-000000000009', pg_temp.dia(-1), pg_temp.em(-8, '10:00'), null);
+
+-- ---------------------------------------------------------------- ferramentas da área (Fase 2.2)
+-- Modelos da entidade (fictícios, sem dados pessoais): um de despacho e um de ofício de resposta.
+insert into public.modelo_documento (id, entidade_id, area_id, tipo, nome, criado_por, atualizado_por) values
+  ('72000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', null, 'despacho',
+   'Encaminhamento para providências', '50000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000001'),
+  ('72000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', null, 'oficio_resposta',
+   'Resposta ao órgão', '50000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000001');
+insert into public.modelo_documento_versao (entidade_id, modelo_id, versao, nome, texto, criado_por, criado_nome) values
+  ('10000000-0000-4000-8000-000000000001', '72000000-0000-4000-8000-000000000001', 1, 'Encaminhamento para providências',
+   E'Em atenção ao {{numero_documento}} ({{orgao}}), processo {{nup}}, a {{area}} informa as providências adotadas até {{data}}.\n\n{{responsavel}}',
+   '50000000-0000-4000-8000-000000000001', 'Marta Ribeiro'),
+  ('10000000-0000-4000-8000-000000000001', '72000000-0000-4000-8000-000000000002', 1, 'Resposta ao órgão',
+   E'Senhor(a),\n\nEm atenção ao {{numero_documento}}, referente a {{assunto}}, encaminhamos as informações solicitadas dentro do prazo de {{prazo}}.\n\nColocamo-nos à disposição.\n\n{{responsavel}} · {{area}}',
+   '50000000-0000-4000-8000-000000000001', 'Marta Ribeiro');
