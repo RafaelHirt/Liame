@@ -25,6 +25,9 @@ const HELENA_ADMIN = "60000000-0000-4000-8000-000000000007";
 const HELENA_GEFIN = "6a000000-0000-4000-8000-000000000001";
 const HELENA_DIR = "6a000000-0000-4000-8000-000000000002";
 const PROCESSO_FAUR = "70000000-0000-4000-8000-000000000010";
+// Entidade fictícia em implantação, de sigla anterior a FAUR, administrada pela Helena (auditoria do PR #9).
+const AAIM = "1a000000-0000-4000-8000-000000000001";
+const HELENA_AAIM = "6a000000-0000-4000-8000-000000000003";
 
 async function tela(page: Page, nome: string) {
   await page.screenshot({ path: `test-results/telas/${nome}.png`, fullPage: true });
@@ -144,11 +147,16 @@ test("equipe entra só com segundo fator e monta uma entidade até faltar só o 
   await page.getByRole("button", { name: "Criar unidade" }).click();
   await expect(page.getByRole("navigation", { name: "Unidade em exibição" }).getByRole("link", { name: "HOSP" })).toBeVisible();
 
-  const novaArea = async (sigla: string, nome: string, especialidade: string, opcoes: { diretoria?: boolean; ligadaA?: string } = {}) => {
+  const novaArea = async (
+    sigla: string,
+    nome: string,
+    especialidade: string,
+    opcoes: { diretoria?: boolean; ligadaA?: string; unidade?: string } = {},
+  ) => {
     const resumo = page.getByText("Nova área", { exact: true });
     if (!(await page.getByLabel("Sigla da nova área").isVisible())) await resumo.click();
-    // Já vem na unidade em exibição (a HOSP, criada nesta mesma tela).
-    await expect(page.getByLabel("Onde fica a área").locator("option:checked")).toHaveText("Unidade HOSP");
+    // Já vem na unidade em exibição (a recém-criada nesta mesma tela).
+    await expect(page.getByLabel("Onde fica a área").locator("option:checked")).toHaveText(`Unidade ${opcoes.unidade ?? "HOSP"}`);
     await page.getByLabel("Sigla da nova área").fill(sigla);
     await page.getByLabel("Nome da nova área").fill(nome);
     await page.getByLabel("Especialidade da nova área").selectOption({ label: especialidade });
@@ -173,6 +181,22 @@ test("equipe entra só com segundo fator e monta uma entidade até faltar só o 
   // Organograma: a tela nem oferece a ligação que formaria ciclo (o banco também recusa).
   const dir = page.locator('[data-area="DIR"]');
   await expect(dir.getByLabel("DIR ligada a").locator("option", { hasText: "Ligada a GEFIN" })).toHaveCount(0);
+
+  // Segunda unidade (auditoria do PR #9): a tela passa para ela, e a área criada em seguida fica nela.
+  await page.getByText("Nova unidade", { exact: true }).click();
+  await page.getByLabel("Sigla da nova unidade").fill("UPA2");
+  await page.getByLabel("Nome da nova unidade").fill("UPA fictícia");
+  await page.getByRole("button", { name: "Criar unidade" }).click();
+  await expect(page).toHaveURL(/\?unidade=[0-9a-f-]{36}&criada=1$/);
+  await expect(page.getByRole("navigation", { name: "Unidade em exibição" }).getByRole("link", { name: "UPA2" })).toHaveAttribute("aria-current", "true");
+  await expect(page.getByRole("status").filter({ hasText: "Unidade criada" })).toBeVisible();
+  await novaArea("DIRU", "Diretoria da UPA", "GER · Gestão", { diretoria: true, unidade: "UPA2" });
+  const [lotacao] = await banco<{ sigla: string }>(
+    `select u.sigla from area a join unidade u on u.id = a.unidade_id join entidade e on e.id = a.entidade_id
+      where e.sigla = $1 and a.sigla = 'DIRU'`,
+    [SIGLA],
+  );
+  expect(lotacao?.sigla).toBe("UPA2");
 
   // Busca no painel encontra a entidade nova; indicador de implantação conta ela.
   await page.goto(`/liame?q=${SIGLA}`);
@@ -239,7 +263,7 @@ test.describe("menu no nome e regra de recebimento", () => {
     );
   });
   test.afterAll(async () => {
-    await banco("update perfil set ativo = false where id in ($1, $2)", [HELENA_GEFIN, HELENA_DIR]);
+    await banco("update perfil set ativo = false where id in ($1, $2, $3)", [HELENA_GEFIN, HELENA_DIR, HELENA_AAIM]);
   });
 
   const recebidoEm = async (area: string) =>
@@ -321,5 +345,55 @@ test.describe("menu no nome e regra de recebimento", () => {
     await expect(page).toHaveURL(new RegExp(`/processos/${PROCESSO_FAUR}\\?como=${HELENA_ADMIN}$`));
     await expect(page.getByTestId("sem-area").filter({ visible: true })).toBeVisible();
     expect(await recebidoEm(UPAN_GEFIN)).toBeNull();
+  });
+
+  test("entidade em implantação não tranca o trabalho na entidade ativa; troca de entidade pelo menu", async ({ page }) => {
+    await banco(
+      `insert into entidade (id, sigla, nome) values ($1, 'AAIM', 'Entidade em implantação (fictícia)') on conflict (id) do nothing`,
+      [AAIM],
+    );
+    await banco(
+      `insert into perfil (id, user_id, entidade_id, papel, nome_exibicao) values ($1, $2, $3, 'admin_entidade', 'Helena Duarte')
+       on conflict (id) do update set ativo = true`,
+      [HELENA_AAIM, HELENA, AAIM],
+    );
+    await login(page, "helena@faur.liame.test");
+    // AAIM vem antes de FAUR na ordem, mas está em implantação: a entrada operacional é a FAUR.
+    await expect(page).toHaveURL(/\/(\?.*)?$/);
+    await expect(page.getByText("FAUR", { exact: true }).first()).toBeVisible();
+
+    const menu = page.getByTestId("menu-usuario");
+    await menu.click();
+    await page.locator('[data-entidade-menu="AAIM"]').click();
+    await expect(page).toHaveURL(/\/estrutura$/);
+    await expect(page.getByTestId("aviso-implantacao")).toBeVisible();
+    // A escolha vale nas próximas telas (até sair).
+    await page.goto("/estrutura");
+    await expect(page.getByTestId("aviso-implantacao")).toBeVisible();
+
+    // Estrutura grande (auditoria do PR #9): 40 unidades × 30 áreas = 1.200, além do limite de 1.000
+    // linhas por consulta. A tela mostra todas, inclusive as últimas, e o organograma também.
+    await banco(
+      `insert into unidade (entidade_id, sigla, nome)
+         select $1, 'U' || lpad(g::text, 2, '0'), 'Unidade fictícia ' || g from generate_series(1, 40) g
+         where not exists (select 1 from unidade where entidade_id = $1)`,
+      [AAIM],
+    );
+    await banco(
+      `insert into area (entidade_id, unidade_id, sigla, nome)
+         select $1, u.id, 'A' || lpad(g::text, 2, '0'), 'Área fictícia ' || g
+         from unidade u cross join generate_series(1, 30) g
+         where u.entidade_id = $1 and not exists (select 1 from area a where a.unidade_id = u.id)`,
+      [AAIM],
+    );
+    await page.goto("/estrutura");
+    await expect(page.locator('[data-caminho="AAIM/U40/A30"]')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator("[data-caminho^='AAIM/U']")).toHaveCount(1200);
+    await expect(page.getByTestId("organograma").locator("[data-org]")).toHaveCount(1200);
+
+    await menu.click();
+    await page.locator('[data-entidade-menu="FAUR"]').click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByTestId("aviso-implantacao")).toHaveCount(0);
   });
 });

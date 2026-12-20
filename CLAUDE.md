@@ -78,7 +78,8 @@ Saúde) e as **entidades gestoras** (OS, fundações) que administram **unidades
 Usuários do seed (FICTÍCIOS, só local): `marta@hmtj.liame.test` (admin HMTJ, e também na área HMTJ/DIREX),
 `carlos@hmtj.liame.test` (diretor HEAL, na diretoria HMTJ/HEAL/DIR), `juliana@hmtj.liame.test` (área HMTJ/HEAL/GEMOD),
 `roberto@hmtj.liame.test` (área HMTJ/HEAL/GEFIN), `bianca@liame.test` (monitora),
-`cofin@ses.liame.test` (Ente Público SES/COFIN), `helena@faur.liame.test` (admin de outra entidade).
+`cofin@ses.liame.test` (Ente Público SES/COFIN), `helena@faur.liame.test` (admin de outra entidade),
+`implantacao@liame.test` (equipe Liame; exige segundo fator, ver README).
 Senha de todos: `LiameDemo2026`.
 
 ## Convenções

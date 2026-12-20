@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { EstadoForm } from "@/components/formulario";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
+import { sincronizarRegistroMfa } from "@/lib/registro-mfa";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
 /**
@@ -21,6 +22,6 @@ export async function removerFator(_: EstadoForm, dados: FormData): Promise<Esta
   const supabase = await criarClienteServidor();
   const { error } = await supabase.auth.mfa.unenroll({ factorId: fator.id });
   if (error) return { mensagem: "Não foi possível remover o fator. Tente de novo." };
-  await supabase.rpc("registrar_fator_mfa", { p_evento: "fator_removido", p_nome_fator: fator.nome });
-  redirect("/liame/segundo-fator");
+  const registrado = await sincronizarRegistroMfa(supabase);
+  redirect(registrado ? "/liame/segundo-fator" : "/liame/segundo-fator?registro=pendente");
 }

@@ -1,10 +1,12 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type KeyboardEvent } from "react";
 import { usePerfilDaTela } from "@/components/perfil-da-tela";
 import { iniciais } from "@/lib/formato";
-import { useTrocarDeArea } from "@/components/trocar-area";
+import { edicaoEmAndamento, useTrocarDeArea } from "@/components/trocar-area";
+import { AVISO_TEXTO_NAO_SALVO } from "@/lib/troca-area";
+import { trocarEntidade } from "../app/(app)/trocar-entidade";
 import { destinoDaTroca } from "@/lib/troca-area";
 import { sair } from "../app/login/actions";
 
@@ -17,7 +19,23 @@ export type AreaDoMenu = { id: string; caminho: string; papel: string; consulta?
  * processo, leva ao Controle da área nova com o aviso. Com texto não salvo, pede confirmação.
  * Acessível: aria-expanded, Esc fecha e devolve o foco, setas navegam entre os itens.
  */
-export function MenuUsuario({ nome, papeis, areas }: { nome: string; papeis: string; areas: AreaDoMenu[] }) {
+export type EntidadeDoMenu = { id: string; sigla: string; nome: string; situacao: string };
+
+export function MenuUsuario({
+  nome,
+  papeis,
+  areas,
+  entidades = [],
+  entidadeAtual,
+}: {
+  nome: string;
+  papeis: string;
+  areas: AreaDoMenu[];
+  /** Entidades em que a pessoa tem perfil (só quando são mais de uma). */
+  entidades?: EntidadeDoMenu[];
+  entidadeAtual?: string;
+}) {
+  const [, iniciar] = useTransition();
   const [aberto, setAberto] = useState(false);
   const botao = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -71,6 +89,13 @@ export function MenuUsuario({ nome, papeis, areas }: { nome: string; papeis: str
     setAberto(false);
   };
 
+  const escolherEntidade = (e: EntidadeDoMenu) => {
+    if (e.id === entidadeAtual) return fechar();
+    if (edicaoEmAndamento() && !window.confirm(AVISO_TEXTO_NAO_SALVO.replace("Trocar de área", "Trocar de entidade"))) return fechar();
+    setAberto(false);
+    iniciar(() => trocarEntidade(e.id));
+  };
+
   return (
     <div className="relative">
       <button
@@ -112,6 +137,36 @@ export function MenuUsuario({ nome, papeis, areas }: { nome: string; papeis: str
           onKeyDown={teclas}
           className="absolute right-0 z-40 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-cartao border border-linha bg-cartao py-2 shadow-lg"
         >
+          {entidades.length > 0 && (
+            <div role="group" aria-label="Minhas entidades">
+              <p className="px-4 pb-1 pt-1 text-[11px] font-medium uppercase tracking-wider text-apagado">Minhas entidades</p>
+              {entidades.map((e) => (
+                <button
+                  key={e.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={e.id === entidadeAtual}
+                  tabIndex={-1}
+                  onClick={() => escolherEntidade(e)}
+                  className="flex w-full items-center justify-between gap-2 px-4 py-2 text-left text-sm hover:bg-papel focus:bg-papel focus:outline-none aria-checked:font-semibold"
+                  data-entidade-menu={e.sigla}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate font-mono text-xs">{e.sigla}</span>
+                    <span className="block truncate text-xs text-apagado">
+                      {e.nome} · {e.situacao}
+                    </span>
+                  </span>
+                  {e.id === entidadeAtual && (
+                    <span aria-hidden className="text-marca">
+                      ✓
+                    </span>
+                  )}
+                </button>
+              ))}
+              <div className="my-2 border-t border-linha-2" />
+            </div>
+          )}
           {areas.length > 0 && (
             <div role="group" aria-label="Minhas áreas">
               <p className="px-4 pb-1 pt-1 text-[11px] font-medium uppercase tracking-wider text-apagado">Minhas áreas</p>

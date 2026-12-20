@@ -8,7 +8,7 @@ import { Formulario } from "@/components/formulario";
 import { Organograma } from "@/components/organograma";
 import { Cabecalho, Carregando, Cartao, estiloCampo, Selo } from "@/components/ui";
 import { carregarEntidade, type Especialidade } from "@/lib/liame";
-import { type AreaOrg, montarArvore, opcoesDeLigacao } from "@/lib/organograma";
+import { type AreaOrg, hierarquia, montarArvore } from "@/lib/organograma";
 import { progressoPainel, ROTULO_SITUACAO, soFaltaAdministrador, TOM_SITUACAO } from "@/lib/painel-implantacao";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
 import {
@@ -65,6 +65,7 @@ async function Conteudo({ params, busca }: { params: Promise<{ id: string }>; bu
   const { entidade: e, painel, unidades, unidade, areas, especialidades, administradores, pessoas } = dados;
   const progresso = progressoPainel(painel);
   const corporativas = areas.filter((a) => a.unidade_id === null);
+  const ligacoes = hierarquia(areas);
   const daUnidade = unidade ? areas.filter((a) => a.unidade_id === unidade.id) : [];
   const ativos = administradores.filter((a) => a.ativo);
   const alvo = (
@@ -99,7 +100,7 @@ async function Conteudo({ params, busca }: { params: Promise<{ id: string }>; bu
               <FormLinha chave={`${a.id}-${a.nome}-${a.especialidade_id}-${a.ligada_a_id}`} acao={salvarAreaLiame} ocultos={{ ...base, id: a.id }} rotulo="Salvar" rotuloAcessivel={`Salvar ${a.sigla}`}>
                 <input name="nome" defaultValue={a.nome} required maxLength={200} aria-label={`Nome de ${a.sigla}`} className={`${campoPequeno} min-w-40 flex-1`} />
                 <SelectEspecialidade especialidades={especialidades} atual={a.especialidade_id} rotulo={`Especialidade de ${a.sigla}`} />
-                <SelectLigacao opcoes={opcoesDeLigacao(a, areas)} atual={a.ligada_a_id} rotulo={`${a.sigla} ligada a`} />
+                <SelectLigacao opcoes={ligacoes.opcoes(a)} atual={a.ligada_a_id} rotulo={`${a.sigla} ligada a`} />
               </FormLinha>
             </li>
           ))}
@@ -189,6 +190,11 @@ async function Conteudo({ params, busca }: { params: Promise<{ id: string }>; bu
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-papel px-3 py-2 text-sm">
                 <span>
                   <span className="font-mono font-semibold">{unidade.sigla}</span> · {unidade.nome}
+                  {b.criada === "1" && unidade.id === unidadeParam && (
+                    <span role="status" className="ml-2 text-marca">
+                      Unidade criada. Agora cadastre a diretoria dela.
+                    </span>
+                  )}
                 </span>
                 <FormLinha
                   acao={alternarAtivoLiame}
@@ -222,25 +228,20 @@ async function Conteudo({ params, busca }: { params: Promise<{ id: string }>; bu
                   <div className="grid gap-2 sm:grid-cols-[1fr_120px_2fr]">
                     <select name="unidade_id" defaultValue={unidade?.id ?? ""} aria-label="Onde fica a área" className={estiloCampo}>
                       <option value="">Corporativa ({e.sigla})</option>
-                      {unidades
-                        .filter((u) => u.ativa)
-                        .map((u) => (
-                          <option key={u.id} value={u.id}>
-                            Unidade {u.sigla}
-                          </option>
-                        ))}
+                      {/* Só a unidade em exibição: as ligações oferecidas são dela (outra unidade, escolha no alto). */}
+                      {unidade?.ativa && <option value={unidade.id}>Unidade {unidade.sigla}</option>}
                     </select>
                     <input name="sigla" required maxLength={12} placeholder="Sigla" aria-label="Sigla da nova área" className={`${estiloCampo} font-mono uppercase`} />
                     <input name="nome" required maxLength={200} placeholder="Nome da área" aria-label="Nome da nova área" className={estiloCampo} />
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
                     <SelectEspecialidade especialidades={especialidades} atual={null} rotulo="Especialidade da nova área" />
-                    <SelectLigacao opcoes={opcoesDeLigacao({ id: "", unidade_id: unidade?.id ?? null }, areas)} atual={null} rotulo="Nova área ligada a" />
+                    <SelectLigacao opcoes={ligacoes.opcoes({ id: "", unidade_id: unidade?.id ?? null })} atual={null} rotulo="Nova área ligada a" />
                     <label className="flex items-center gap-2 text-sm text-tinta-2">
                       <input type="checkbox" name="e_diretoria" /> Diretoria da unidade
                     </label>
                   </div>
-                  <p className="text-xs text-apagado">A ligação oferecida vale para a unidade em exibição; o banco confere as regras do organograma.</p>
+                  <p className="text-xs text-apagado">Para criar em outra unidade, escolha-a no alto da tela. O banco confere as regras do organograma.</p>
                 </Formulario>
               </details>
             </div>

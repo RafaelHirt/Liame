@@ -5,6 +5,7 @@ import { ListaNavegacao, Navegacao } from "@/components/navegacao";
 import { type AreaDoMenu, MenuUsuario } from "@/components/menu-usuario";
 import { eAtuante } from "@/lib/atuacao";
 import { ROTULO_PAPEL } from "@/lib/formato";
+import { ROTULO_SITUACAO } from "@/lib/painel-implantacao";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -43,7 +44,13 @@ async function Topo() {
       <Suspense fallback={null}>
         <BuscaTopo />
       </Suspense>
-      <MenuUsuario nome={s.nome} papeis={papeis} areas={areas.length > 1 ? areas : []} />
+      <MenuUsuario
+        nome={s.nome}
+        papeis={papeis}
+        areas={areas.length > 1 ? areas : []}
+        entidades={s.entidades.length > 1 ? s.entidades.map((e) => ({ id: e.id, sigla: e.sigla, nome: e.nome, situacao: ROTULO_SITUACAO[e.situacao] })) : []}
+        entidadeAtual={s.entidade.id}
+      />
     </div>
   );
 }

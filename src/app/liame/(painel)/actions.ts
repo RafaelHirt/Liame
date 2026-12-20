@@ -50,8 +50,9 @@ export async function criarUnidadeLiame(_: EstadoForm, dados: FormData): Promise
   const supabase = await criarClienteServidor();
   const { data, error } = await supabase.from("unidade").insert(r.data).select("id").single();
   if (error) return { mensagem: error.code === "23505" ? "A entidade já tem uma unidade com essa sigla." : mensagemDeErro(error) };
-  refresh();
-  return { ok: true, mensagem: `Unidade ${r.data.sigla} criada. Agora cadastre a diretoria dela.`, ...(data ? {} : {}) };
+  // Seleciona explicitamente a unidade criada (mesmo com outras já cadastradas): as áreas criadas
+  // em seguida vão para ela, com as ligações dela.
+  redirect(`/liame/entidades/${r.data.entidade_id}?unidade=${data.id}&criada=1`);
 }
 
 export async function criarAreaLiame(_: EstadoForm, dados: FormData): Promise<EstadoForm> {

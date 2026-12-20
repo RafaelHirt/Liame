@@ -819,19 +819,49 @@ language sql stable security definer set search_path = '' as $$
 $$;
 
 -- Troca de fator do segundo fator (D5): cadastro e remoção ficam no registro administrativo.
--- O Supabase Auth faz a troca; aqui só o evento, com o nome do fator (nunca o segredo).
-create function public.registrar_fator_mfa(p_evento text, p_nome_fator text) returns jsonb
+-- O registro sai do próprio Auth (auth.mfa_factors), não do que o app diz: compara os fatores
+-- verificados da conta com o que já foi registrado e grava só a diferença (alvo_id = id do fator).
+-- Idempotente (nova tentativa não duplica; trava por conta contra chamadas simultâneas), recupera
+-- falhas anteriores (o app chama de novo a cada visita à tela do segundo fator) e nunca lê nem
+-- grava o segredo: só id e nome do fator. Só integrantes ativos da equipe (aal1 ou aal2: logo depois
+-- do cadastro a sessão ainda pode estar subindo de nível).
+create function public.sincronizar_fatores_mfa() returns jsonb
 language plpgsql security definer set search_path = '' as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_cadastrados integer := 0;
+  v_removidos integer := 0;
+  f record;
 begin
-  if not privado.e_equipe_liame() then
-    return privado.recusar(null, 'mfa.' || coalesce(p_evento, ''), 'sem_permissao');
+  if v_uid is null or not exists (select 1 from public.equipe_liame e where e.user_id = v_uid and e.ativo) then
+    return privado.recusar(null, 'mfa.sincronizar', 'sem_permissao');
   end if;
-  if p_evento not in ('fator_cadastrado', 'fator_removido') then
-    raise exception 'Evento inválido' using errcode = 'check_violation', hint = 'nao_encontrado';
-  end if;
-  perform privado.registrar_admin(null, 'mfa.' || p_evento, 'auth.mfa_factors', null, null,
-    jsonb_build_object('fator', left(btrim(coalesce(p_nome_fator, '')), 60)));
-  return jsonb_build_object('ok', true);
+  perform pg_advisory_xact_lock(hashtextextended('liame.mfa:' || v_uid::text, 0));
+  for f in
+    select m.id, m.friendly_name from auth.mfa_factors m
+    where m.user_id = v_uid and m.factor_type::text = 'totp' and m.status::text = 'verified'
+      and not exists (select 1 from public.registro_administrativo r
+                      where r.autor = v_uid and r.operacao = 'mfa.fator_cadastrado' and r.alvo_id = m.id)
+    order by m.created_at, m.id
+  loop
+    perform privado.registrar_admin(null, 'mfa.fator_cadastrado', 'auth.mfa_factors', f.id, null,
+      jsonb_build_object('fator', left(btrim(coalesce(f.friendly_name, '')), 60)));
+    v_cadastrados := v_cadastrados + 1;
+  end loop;
+  for f in
+    select r.alvo_id as id, r.depois ->> 'fator' as nome from public.registro_administrativo r
+    where r.autor = v_uid and r.operacao = 'mfa.fator_cadastrado' and r.alvo_id is not null
+      and not exists (select 1 from auth.mfa_factors m
+                      where m.id = r.alvo_id and m.user_id = v_uid and m.status::text = 'verified')
+      and not exists (select 1 from public.registro_administrativo x
+                      where x.autor = v_uid and x.operacao = 'mfa.fator_removido' and x.alvo_id = r.alvo_id)
+    order by r.id
+  loop
+    perform privado.registrar_admin(null, 'mfa.fator_removido', 'auth.mfa_factors', f.id,
+      jsonb_build_object('fator', f.nome), null);
+    v_removidos := v_removidos + 1;
+  end loop;
+  return jsonb_build_object('ok', true, 'cadastrados', v_cadastrados, 'removidos', v_removidos);
 end $$;
 
 do $$
@@ -850,7 +880,7 @@ begin
     'public.pessoas_por_area(uuid)',
     'public.entidades_liame(text, public.situacao_entidade, integer, integer)',
     'public.indicadores_liame()',
-    'public.registrar_fator_mfa(text, text)'
+    'public.sincronizar_fatores_mfa()'
   ] loop
     execute format('revoke all on function %s from public, anon', f);
     execute format('grant execute on function %s to authenticated', f);

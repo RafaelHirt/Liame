@@ -1,5 +1,7 @@
 import "server-only";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { COOKIE_ENTIDADE, escolherEntidade } from "@/lib/escolha-entidade";
 import type { Papel } from "@/lib/formato";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -21,6 +23,8 @@ export type Sessao = {
   email: string | null;
   perfis: Perfil[];
   entidade: Entidade;
+  /** Entidades em que a pessoa tem perfil e que o banco deixa ler (para trocar de entidade). */
+  entidades: Entidade[];
   /** Perfis do usuário na entidade em uso. */
   perfisNaEntidade: Perfil[];
   eAdmin: boolean;
@@ -29,7 +33,8 @@ export type Sessao = {
 
 /**
  * Sessão do usuário logado, com perfis e entidade em uso. Redireciona para o login se não houver.
- * Fase 1: usa a primeira entidade (ordem alfabética); a troca de entidade vem depois.
+ * Entidade em uso: a escolhida pela pessoa (menu no nome), senão a primeira ativa, senão a
+ * primeira (escolherEntidade).
  * Fase 2.5a: só valem os perfis de entidades que o banco deixa ler (a regra central esconde as
  * suspensas e, para quem não é da administração, as em implantação). Conta da equipe Liame não
  * tem perfil: vai para o /liame, com sessão própria.
@@ -54,7 +59,8 @@ export async function obterSessao(opcoes: { uso?: "operacao" | "estrutura" } = {
   const legiveis = new Map(((entidades ?? []) as Entidade[]).map((e) => [e.id, e]));
   const ativos = (perfis ?? []) as Perfil[];
   const lista = ativos.filter((p) => legiveis.has(p.entidade_id));
-  const entidade = [...legiveis.values()].find((e) => lista.some((p) => p.entidade_id === e.id));
+  const minhas = [...legiveis.values()].filter((e) => lista.some((p) => p.entidade_id === e.id));
+  const entidade = escolherEntidade(minhas, (await cookies()).get(COOKIE_ENTIDADE)?.value);
   if (!entidade) {
     if (ativos.length > 0) redirect("/login?erro=entidade-indisponivel");
     const { data: equipe } = await supabase.rpc("minha_equipe_liame");
@@ -70,6 +76,7 @@ export async function obterSessao(opcoes: { uso?: "operacao" | "estrutura" } = {
     email: typeof claims.email === "string" ? claims.email : null,
     perfis: lista,
     entidade,
+    entidades: minhas,
     perfisNaEntidade,
     eAdmin: perfisNaEntidade.some((p) => p.papel === "admin_entidade"),
     nome: perfisNaEntidade[0]?.nome_exibicao ?? lista[0]!.nome_exibicao,

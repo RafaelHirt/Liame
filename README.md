@@ -44,13 +44,17 @@ cadastrados** (o principal e o de contingência); no primeiro acesso a tela pede
   `insert into public.equipe_liame (user_id, nome) values ('<id da conta>', '<nome>');`
   Uma conta da equipe nunca tem perfil de cliente, e vice-versa (o banco recusa).
 - **Perdeu um fator:** entre com o outro, vá em "Meu segundo fator", remova o perdido e cadastre
-  um novo. Fica no registro administrativo.
+  um novo. Fica no registro administrativo, lido do próprio Auth (`sincronizar_fatores_mfa`: grava
+  só a diferença, nunca o segredo). Se a gravação falhar na hora, a tela avisa e tenta de novo na
+  próxima visita, sem duplicar.
 - **Perdeu os dois (recuperação de identidade):** não há recuperação pela tela.
   1. Quem tem acesso ao painel do Supabase (com o próprio segundo fator) confirma a identidade da
      pessoa por um canal combinado previamente, nunca só pelo chat ou pelo e-mail que pediu.
   2. No painel: Authentication › Users › a conta › remover os fatores e encerrar as sessões.
   3. Registrar o procedimento, com justificativa, no registro administrativo (SQL guiado).
   4. No próximo acesso a pessoa cadastra os dois fatores de novo.
+- Quem tem perfil em mais de uma entidade escolhe a entidade no menu do nome. Sem escolha, entra na
+  primeira **ativa** (uma entidade em implantação não tranca o trabalho na ativa).
 - Homologação: a faixa "Ambiente de homologação · dados fictícios" aparece com
   `NEXT_PUBLIC_LIAME_AMBIENTE=homologacao` (só visual; nenhuma proteção depende dela).
 

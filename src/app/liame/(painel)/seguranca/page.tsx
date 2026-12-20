@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ConfirmarAcao } from "@/components/confirmar-acao";
 import { Cabecalho, Carregando, Cartao, Selo } from "@/components/ui";
+import { AVISO_REGISTRO_MFA_PENDENTE, sincronizarRegistroMfa } from "@/lib/registro-mfa";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
+import { criarClienteServidor } from "@/lib/supabase/server";
 import { removerFator } from "./actions";
 
 export const metadata: Metadata = { title: "Meu segundo fator · Ambiente Liame" };
@@ -10,6 +12,8 @@ export const metadata: Metadata = { title: "Meu segundo fator · Ambiente Liame"
 async function Conteudo() {
   const s = await obterSessaoLiame();
   const verificados = s.fatores.filter((f) => f.verificado);
+  // Recupera registro de troca de fator que tenha falhado antes (idempotente; lê o próprio Auth).
+  const registrado = await sincronizarRegistroMfa(await criarClienteServidor());
   return (
     <>
       <Cabecalho
@@ -17,6 +21,11 @@ async function Conteudo() {
         titulo="Meu segundo fator"
         descricao="A conta da equipe precisa de dois autenticadores: o principal e o de contingência. Perdeu um? Entre com o outro, remova o perdido e cadastre um novo."
       />
+      {!registrado && (
+        <p role="alert" className="mb-4 rounded-lg bg-alerta-suave px-4 py-3 text-sm text-alerta" data-testid="registro-mfa-pendente">
+          {AVISO_REGISTRO_MFA_PENDENTE}
+        </p>
+      )}
       <Cartao titulo="Autenticadores cadastrados">
         <ul className="-my-2 divide-y divide-linha-2" data-testid="fatores">
           {verificados.map((f) => (

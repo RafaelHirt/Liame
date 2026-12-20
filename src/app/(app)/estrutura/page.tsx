@@ -7,7 +7,8 @@ import { obterSessao } from "@/lib/sessao";
 import { FormLinha } from "@/components/form-linha";
 import { Organograma } from "@/components/organograma";
 import { type Especialidade, listarEspecialidades } from "@/lib/liame";
-import { type AreaOrg, montarArvore, opcoesDeLigacao } from "@/lib/organograma";
+import { type AreaOrg, hierarquia, montarArvore } from "@/lib/organograma";
+import { todasAsLinhas } from "@/lib/paginacao";
 import { criarArea, criarOrgao, criarUnidade, pedirEspecialidade, salvarArea } from "./actions";
 import { BotaoAtivo } from "./botao-ativo";
 import { BotaoDiretoria } from "./botao-diretoria";
@@ -20,6 +21,8 @@ type Contexto = {
   /** Fase 2.5a: especialidade e "ligada a" de cada área, e o catálogo. */
   org: Map<string, AreaOrg>;
   todas: AreaOrg[];
+  /** Hierarquia calculada uma vez (opções de "ligada a" de cada área). */
+  ligacoes: ReturnType<typeof hierarquia>;
   especialidades: Especialidade[];
 };
 const campoPequeno = `${estiloCampo} w-auto py-1.5`;
@@ -109,7 +112,7 @@ function EditarArea({ area, ctx }: { area: AreaOrg; ctx: Contexto }) {
         </select>
         <select name="ligada_a_id" defaultValue={area.ligada_a_id ?? ""} aria-label={`${area.sigla} ligada a`} className={campoPequeno}>
           <option value="">Topo (sem ligação)</option>
-          {opcoesDeLigacao(area, ctx.todas).map((o) => (
+          {ctx.ligacoes.opcoes(area).map((o) => (
             <option key={o.id} value={o.id}>
               Ligada a {o.sigla}
             </option>
@@ -150,28 +153,38 @@ async function Conteudo() {
   // A contagem vale para o perfil da administração (perfil em uso no banco, Fase 2.2).
   const admin = s.perfisNaEntidade.find((p) => p.papel === "admin_entidade");
   const supabase = await criarClienteServidor(admin?.id);
-  const { data: abertas } = admin
-    ? await supabase.from("vw_area_processos").select("area_id, abertos").eq("entidade_id", s.entidade.id)
-    : { data: [] as { area_id: string; abertos: number }[] };
-  const processos = new Map<string, number>((abertas ?? []).map((l) => [l.area_id, l.abertos]));
-  const [org, especialidades, pessoas] = await Promise.all([
-    supabase
-      .from("area")
-      .select("id, unidade_id, sigla, nome, e_diretoria, ativa, ligada_a_id, especialidade_id")
-      .eq("entidade_id", s.entidade.id)
-      .range(0, 999),
+  // Listas inteiras, página a página (uma entidade grande passa de 1.000 áreas).
+  const [abertas, todas, especialidades, pessoas] = await Promise.all([
+    admin
+      ? todasAsLinhas<{ area_id: string; abertos: number }>((de, ate) =>
+          supabase.from("vw_area_processos").select("area_id, abertos").eq("entidade_id", s.entidade.id).order("area_id").range(de, ate),
+        )
+      : Promise.resolve([]),
+    todasAsLinhas<AreaOrg>((de, ate) =>
+      supabase
+        .from("area")
+        .select("id, unidade_id, sigla, nome, e_diretoria, ativa, ligada_a_id, especialidade_id")
+        .eq("entidade_id", s.entidade.id)
+        .order("id")
+        .range(de, ate),
+    ),
     listarEspecialidades(),
-    s.eAdmin ? supabase.rpc("pessoas_por_area", { p_entidade: s.entidade.id }) : Promise.resolve({ data: [] }),
+    s.eAdmin
+      ? todasAsLinhas<{ area_id: string; pessoas: number }>((de, ate) =>
+          supabase.rpc("pessoas_por_area", { p_entidade: s.entidade.id }).order("area_id").range(de, ate),
+        )
+      : Promise.resolve([]),
   ]);
-  const todas = (org.data ?? []) as AreaOrg[];
+  const processos = new Map<string, number>(abertas.map((l) => [l.area_id, l.abertos]));
   const ctx: Contexto = {
     processos,
     destinos: areas.filter((a) => a.disponivel).map((a) => ({ id: a.id, caminho: a.caminho })),
     org: new Map(todas.map((a) => [a.id, a])),
     todas,
+    ligacoes: hierarquia(todas),
     especialidades,
   };
-  const contagem = new Map(((pessoas.data ?? []) as { area_id: string; pessoas: number }[]).map((p) => [p.area_id, p.pessoas]));
+  const contagem = new Map(pessoas.map((p) => [p.area_id, p.pessoas]));
 
   return (
     <>

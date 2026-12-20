@@ -71,6 +71,52 @@ export function opcoesDeLigacao(area: Pick<AreaOrg, "id" | "unidade_id">, areas:
     .sort(ordem);
 }
 
+/**
+ * Hierarquia calculada uma vez por tela (sugestão do Codex na auditoria do PR #9): filhas por área
+ * e as candidatas a "ligada a" já separadas por unidade e ordenadas. `opcoes(area)` dá o mesmo
+ * resultado de `opcoesDeLigacao`, sem percorrer a lista inteira para cada área.
+ */
+export function hierarquia(areas: AreaOrg[]) {
+  const filhas = new Map<string, string[]>();
+  for (const a of areas) {
+    if (!a.ligada_a_id) continue;
+    const l = filhas.get(a.ligada_a_id) ?? [];
+    l.push(a.id);
+    filhas.set(a.ligada_a_id, l);
+  }
+  const ativas = areas.filter((a) => a.ativa).sort(ordem);
+  const corporativas = ativas.filter((a) => a.unidade_id === null);
+  const porUnidade = new Map<string, AreaOrg[]>();
+  const candidatas = (unidade: string | null) => {
+    if (unidade === null) return corporativas;
+    let l = porUnidade.get(unidade);
+    if (!l) {
+      l = ativas.filter((a) => a.unidade_id === null || a.unidade_id === unidade);
+      porUnidade.set(unidade, l);
+    }
+    return l;
+  };
+  const abaixo = (id: string) => {
+    const ids = new Set([id]);
+    const pilha = [id];
+    while (pilha.length) {
+      for (const f of filhas.get(pilha.pop()!) ?? []) {
+        if (!ids.has(f)) {
+          ids.add(f);
+          pilha.push(f);
+        }
+      }
+    }
+    return ids;
+  };
+  return {
+    opcoes(area: Pick<AreaOrg, "id" | "unidade_id">): AreaOrg[] {
+      const fora = abaixo(area.id);
+      return candidatas(area.unidade_id).filter((a) => !fora.has(a.id));
+    },
+  };
+}
+
 /** Quantas áreas há na árvore (para o resumo "12 áreas · 3 níveis"). */
 export function contarNos(nos: NoOrg[]): { areas: number; niveis: number } {
   let areas = 0;

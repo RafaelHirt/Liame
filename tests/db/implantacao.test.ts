@@ -373,14 +373,46 @@ describe("Ambiente Liame: lista, indicadores e segundo fator", () => {
     });
   });
 
-  it("troca de fator fica no registro (sem segredo); fora da equipe é recusada", async () => {
-    await cenario(async (quem) => {
-      await equipe(quem);
-      expect((await um("select public.registrar_fator_mfa('fator_removido', 'Celular antigo') as r")).r).toEqual({ ok: true });
-      const r = await um("select operacao, autor_tipo, depois from registro_administrativo where operacao like 'mfa.%' order by id desc limit 1");
-      expect(r).toEqual({ operacao: "mfa.fator_removido", autor_tipo: "equipe", depois: { fator: "Celular antigo" } });
+  it("troca de fator: o registro sai do próprio Auth, sem duplicar, sem segredo, e recupera falhas anteriores", async () => {
+    await cenario(async (quem, banco) => {
+      const F1 = "f1000000-0000-4000-8000-000000000001";
+      const F2 = "f1000000-0000-4000-8000-000000000002";
+      const NAO = "f1000000-0000-4000-8000-000000000003";
+      await banco(
+        `insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, secret, created_at) values
+           ($1, $4, 'Celular', 'totp', 'verified', 'SEGREDO-FICTICIO-1', now() - interval '2 minutes'),
+           ($2, $4, 'Contingência', 'totp', 'verified', 'SEGREDO-FICTICIO-2', now() - interval '1 minute'),
+           ($3, $4, 'Pendente', 'totp', 'unverified', 'SEGREDO-FICTICIO-3', now())`,
+        [F1, F2, NAO, EQUIPE],
+      );
+      const mfa = () =>
+        q("select operacao, alvo_id, antes, depois, autor_tipo from registro_administrativo where operacao like 'mfa.%' and autor = $1 order by id", [EQUIPE]);
+      // Logo depois do cadastro a sessão pode ainda estar em aal1: a equipe registra mesmo assim.
       await quem(EQUIPE, { aal: "aal1" });
-      expect((await um("select public.registrar_fator_mfa('fator_removido', 'x') as r")).r).toEqual({ ok: false, erro: "sem_permissao" });
+      expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 2, removidos: 0 });
+      await equipe(quem);
+      // Nova tentativa (ou visita à tela) não duplica.
+      expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 0 });
+      expect(await mfa()).toEqual([
+        { operacao: "mfa.fator_cadastrado", alvo_id: F1, antes: null, depois: { fator: "Celular" }, autor_tipo: "equipe" },
+        { operacao: "mfa.fator_cadastrado", alvo_id: F2, antes: null, depois: { fator: "Contingência" }, autor_tipo: "equipe" },
+      ]);
+      // Remoção feita no Auth (ex.: a gravação do registro falhou na hora): a próxima chamada registra, uma vez só.
+      await banco("delete from auth.mfa_factors where id = $1", [F1]);
+      expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 1 });
+      expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 0 });
+      expect((await mfa()).at(-1)).toEqual({ operacao: "mfa.fator_removido", alvo_id: F1, antes: { fator: "Celular" }, depois: null, autor_tipo: "equipe" });
+      // O segredo nunca vai para o registro.
+      const texto = JSON.stringify(await q("select * from registro_administrativo where operacao like 'mfa.%'"));
+      expect(texto).not.toContain("SEGREDO");
+      // Fora da equipe: recusa registrada, nada sobre fatores alheios.
+      await quem(U.marta, { aal: "aal2" });
+      expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: false, erro: "sem_permissao" });
+      // Integrante desativado também não.
+      await banco("insert into equipe_liame (user_id, nome) values ($1, 'Segunda equipe (fictícia)')", [SEM_PERFIL]);
+      await banco("update equipe_liame set ativo = false where user_id = $1", [EQUIPE]);
+      await quem(EQUIPE, { aal: "aal2" });
+      expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: false, erro: "sem_permissao" });
     });
   });
 });

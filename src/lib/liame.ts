@@ -1,4 +1,5 @@
 import "server-only";
+import { todasAsLinhas } from "@/lib/paginacao";
 import type { AreaOrg } from "@/lib/organograma";
 import type { ItemPainel } from "@/lib/painel-implantacao";
 import type { SituacaoEntidade } from "@/lib/sessao";
@@ -46,9 +47,9 @@ export async function listarEntidades(filtro: { busca?: string; situacao?: Situa
 
 export async function listarEspecialidades(): Promise<Especialidade[]> {
   const supabase = await criarClienteServidor();
-  const { data, error } = await supabase.from("especialidade").select("id, codigo, nome, descricao, ativa").order("nome");
-  if (error) throw new Error("Não foi possível carregar as especialidades.");
-  return (data ?? []) as Especialidade[];
+  return todasAsLinhas<Especialidade>((de, ate) =>
+    supabase.from("especialidade").select("id, codigo, nome, descricao, ativa").order("nome").order("id").range(de, ate),
+  );
 }
 
 /**
@@ -57,38 +58,41 @@ export async function listarEspecialidades(): Promise<Especialidade[]> {
  */
 export async function carregarEntidade(id: string, unidadeEscolhida: string | null) {
   const supabase = await criarClienteServidor();
-  const [entidade, painel, unidades, especialidades, admins, pessoas] = await Promise.all([
+  const [entidade, painel, listaUnidades, especialidades, admins, pessoas] = await Promise.all([
     supabase.from("entidade").select("id, sigla, nome, situacao, criado_em").eq("id", id).maybeSingle(),
     supabase.rpc("painel_implantacao", { p_entidade: id }),
-    supabase.from("unidade").select("id, sigla, nome, ativa").eq("entidade_id", id).order("sigla"),
+    todasAsLinhas<UnidadeLiame>((de, ate) =>
+      supabase.from("unidade").select("id, sigla, nome, ativa").eq("entidade_id", id).order("sigla").order("id").range(de, ate),
+    ),
     listarEspecialidades(),
     supabase.rpc("administradores_da_entidade", { p_entidade: id }),
-    supabase.rpc("pessoas_por_area", { p_entidade: id }),
+    todasAsLinhas<{ area_id: string; pessoas: number }>((de, ate) =>
+      supabase.rpc("pessoas_por_area", { p_entidade: id }).order("area_id").range(de, ate),
+    ),
   ]);
-  if (entidade.error || painel.error || unidades.error || admins.error || pessoas.error) {
+  if (entidade.error || painel.error || admins.error) {
     throw new Error("Não foi possível carregar a entidade.");
   }
   if (!entidade.data) return null;
-  const listaUnidades = (unidades.data ?? []) as UnidadeLiame[];
   const unidade = listaUnidades.find((u) => u.id === unidadeEscolhida) ?? listaUnidades.find((u) => u.ativa) ?? listaUnidades[0] ?? null;
 
-  let consulta = supabase
-    .from("area")
-    .select("id, unidade_id, sigla, nome, e_diretoria, ativa, ligada_a_id, especialidade_id")
-    .eq("entidade_id", id)
-    .order("sigla");
-  consulta = unidade ? consulta.or(`unidade_id.is.null,unidade_id.eq.${unidade.id}`) : consulta.is("unidade_id", null);
-  const { data: areas, error } = await consulta.range(0, 999);
-  if (error) throw new Error("Não foi possível carregar as áreas.");
+  // Áreas da unidade em exibição e as corporativas (carregadas por unidade), inteiras mesmo além de 1.000.
+  const areas = await todasAsLinhas<AreaOrg>((de, ate) => {
+    const q = supabase
+      .from("area")
+      .select("id, unidade_id, sigla, nome, e_diretoria, ativa, ligada_a_id, especialidade_id")
+      .eq("entidade_id", id);
+    return (unidade ? q.or(`unidade_id.is.null,unidade_id.eq.${unidade.id}`) : q.is("unidade_id", null)).order("sigla").order("id").range(de, ate);
+  });
 
   return {
     entidade: entidade.data as { id: string; sigla: string; nome: string; situacao: SituacaoEntidade; criado_em: string },
     painel: (painel.data ?? []) as ItemPainel[],
     unidades: listaUnidades,
     unidade,
-    areas: (areas ?? []) as AreaOrg[],
+    areas,
     especialidades,
     administradores: (admins.data ?? []) as Administrador[],
-    pessoas: new Map(((pessoas.data ?? []) as { area_id: string; pessoas: number }[]).map((p) => [p.area_id, p.pessoas])),
+    pessoas: new Map(pessoas.map((p) => [p.area_id, p.pessoas])),
   };
 }

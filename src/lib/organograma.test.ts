@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type AreaOrg, contarNos, descendentes, montarArvore, opcoesDeLigacao } from "./organograma";
+import { type AreaOrg, contarNos, descendentes, hierarquia, montarArvore, opcoesDeLigacao } from "./organograma";
 
 const area = (id: string, o: Partial<AreaOrg> = {}): AreaOrg => ({
   id,
@@ -67,5 +67,32 @@ describe("opcoesDeLigacao", () => {
 
   it("descendentes inclui a própria área e toda a cadeia abaixo", () => {
     expect([...descendentes("direx", todas)].sort()).toEqual(["dir", "direx", "gefin", "gemod", "sup"]);
+  });
+});
+
+describe("hierarquia (calculada uma vez por tela)", () => {
+  it("dá as mesmas opções de opcoesDeLigacao para cada área", () => {
+    const h = hierarquia(todas);
+    for (const a of todas) expect(h.opcoes(a).map((x) => x.id)).toEqual(opcoesDeLigacao(a, todas).map((x) => x.id));
+    expect(h.opcoes({ id: "", unidade_id: "U1" }).map((x) => x.id)).toEqual(opcoesDeLigacao({ id: "", unidade_id: "U1" }, todas).map((x) => x.id));
+  });
+
+  it("1.200 áreas em 40 unidades: opções certas e rápido", () => {
+    const grande: AreaOrg[] = [area("corp", { unidade_id: null })];
+    for (let u = 1; u <= 40; u++) {
+      for (let i = 1; i <= 30; i++) {
+        grande.push(area(`u${u}-a${i}`, { unidade_id: `u${u}`, ligada_a_id: i === 1 ? "corp" : `u${u}-a1` }));
+      }
+    }
+    expect(grande).toHaveLength(1201);
+    const inicio = performance.now();
+    const h = hierarquia(grande);
+    const total = grande.reduce((n, a) => n + h.opcoes(a).length, 0);
+    expect(performance.now() - inicio).toBeLessThan(1500);
+    expect(total).toBeGreaterThan(0);
+    // A diretoria de uma unidade não pode ficar sob as próprias subordinadas nem sob outra unidade.
+    const ops = h.opcoes(grande.find((a) => a.id === "u40-a1")!).map((a) => a.id);
+    expect(ops).toEqual(["corp"]);
+    expect(h.opcoes(grande.find((a) => a.id === "u40-a30")!).map((a) => a.id)).toHaveLength(30); // corporativa + as 29 outras da unidade
   });
 });
