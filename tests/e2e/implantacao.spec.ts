@@ -7,7 +7,8 @@ import { codigoTotp, proximoPasso } from "./totp";
 // nova; as mudanças na HMTJ (ligação da GEMOD no organograma) não alteram nenhum fluxo dos testes seguintes, e os
 // perfis extras da Helena são desativados no fim.
 test.skip(!process.env.E2E_SUPABASE, "requer Supabase local em execução (npx supabase start)");
-test.describe.configure({ mode: "serial" });
+// Entrar como equipe espera a próxima janela do TOTP (até 30 s): limite maior que o padrão.
+test.describe.configure({ mode: "serial", timeout: 90_000 });
 
 const SENHA = "LiameDemo2026"; // senha FICTÍCIA do seed local
 const EQUIPE = "implantacao@liame.test";
