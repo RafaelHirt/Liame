@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Cabecalho, Carregando } from "@/components/ui";
+import { RegistrarPerfil } from "@/components/perfil-da-tela";
 import { perfilEmUso } from "@/lib/atuacao";
 import { carregarEstrutura } from "@/lib/estrutura";
 import { hojeISO } from "@/lib/prazo";
@@ -34,6 +35,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
 
   return (
     <>
+      <RegistrarPerfil id={perfil.id} />
       <Link href={`/processos?como=${perfil.id}`} className="text-sm text-marca hover:underline">← Controle de Processos</Link>
       <Cabecalho
         contexto={caminhoAtual}

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { type ReactNode, Suspense } from "react";
+import { RegistrarPerfil } from "@/components/perfil-da-tela";
 import { SeletorAtuacao } from "@/components/atuacao";
 import { Formulario } from "@/components/formulario";
 import { Cabecalho, Caminho, Carregando, estiloCampo, Selo } from "@/components/ui";
@@ -103,6 +104,7 @@ async function Retornos({ busca }: { busca: Promise<BuscaBruta> }) {
         titulo="Retorno programado"
         descricao="Prazos internos para devolver o processo a quem enviou. Quem deu o prazo pode prorrogá-lo ou cancelá-lo."
       />
+      <RegistrarPerfil id={perfil.id} />
       <SeletorAtuacao perfis={atuantes} atual={perfil} caminhoDe={caminhoDe} href={(id) => `/retornos?como=${id}`} />
       <div className="grid gap-6 xl:grid-cols-2">
         <Quadro

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { RegistrarPerfil } from "@/components/perfil-da-tela";
 import { SeletorAtuacao } from "@/components/atuacao";
 import { Caminho, Carregando, Cartao, Selo } from "@/components/ui";
 import { textoAndamento } from "@/lib/andamento";
@@ -194,6 +195,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
         <Selo tom={sit.tom}>{sit.rotulo}</Selo>
       </div>
 
+      <RegistrarPerfil id={leitura.id} />
       <SeletorAtuacao perfis={s.perfisNaEntidade} atual={leitura} caminhoDe={caminhoDe} href={(pid) => `/processos/${p.id}?como=${pid}`} />
 
       {!perfil && (

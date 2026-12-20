@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { RegistrarPerfil } from "@/components/perfil-da-tela";
 import { SeletorAtuacao } from "@/components/atuacao";
 import { Cabecalho, Caminho, Carregando, Cartao, Selo, Vazio } from "@/components/ui";
 import { perfilDeLeitura, perfilEmUso, perfisAtuantes } from "@/lib/atuacao";
@@ -83,18 +84,22 @@ function ItemPendencia({ p, hoje, href }: { p: PendenciaItem; hoje: string; href
       </div>
       <p className="mt-0.5 font-medium">{p.assunto}</p>
       <div className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-xs">
-        {p.papel && (
-          <span className="flex flex-col gap-0.5" data-testid="prazos">
-            {prazos.map((i, n) => (
-              <span key={i.rotulo} className={n === 0 ? `text-sm font-medium ${TOM_TEXTO[i.tom]}` : "text-apagado"}>
-                {i.rotulo} — {i.texto} <span className="font-mono text-xs font-normal">({formatarDia(i.data)})</span>
-              </span>
-            ))}
-          </span>
-        )}
+        {/* O prazo do órgão aparece sempre, inclusive quando a área só aguarda retorno de outra. */}
+        <span className="flex flex-col gap-0.5" data-testid="prazos">
+          {prazos.map((i, n) => (
+            <span key={i.rotulo} className={n === 0 ? `text-sm font-medium ${TOM_TEXTO[i.tom]}` : "text-apagado"}>
+              {i.rotulo} — {i.texto} <span className="font-mono text-xs font-normal">({formatarDia(i.data)})</span>
+            </span>
+          ))}
+        </span>
         {p.aguardando && p.aguardando_de && p.aguardando_data && (
           <span className="text-tinta-2" data-testid="aguardando">
             Aguardando {p.aguardando_de} — {restante(p.aguardando_data, hoje).texto} ({formatarDia(p.aguardando_data)})
+            {p.aguardando_data > p.prazo && (
+              <strong className="block text-alerta" data-testid="retorno-depois-do-prazo">
+                O retorno pedido vence depois do prazo do órgão.
+              </strong>
+            )}
           </span>
         )}
         {p.papel === "providencias" && (
@@ -135,6 +140,7 @@ async function PendenciasDaArea({ s, perfil, filtro, pagina, caminho }: {
 
   return (
     <>
+      <RegistrarPerfil id={perfil.id} />
       <SeletorAtuacao perfis={perfisAtuantes(s)} atual={perfil} caminhoDe={caminho} href={(id) => link({ como: id, filtro: null })} />
       <section aria-labelledby="pendencias-titulo" className="mb-6">
         <h2 id="pendencias-titulo" className="mb-3 text-lg font-semibold">
@@ -248,6 +254,7 @@ async function ResumoConsulta({ s, perfil, caminho }: { s: Sessao; perfil: Perfi
   ];
   return (
     <section className="mb-6 rounded-cartao border border-linha bg-cartao p-5" data-testid="resumo-consulta">
+      <RegistrarPerfil id={perfil.id} />
       <h2 className="mb-1 text-lg font-semibold">Prazos do que você acompanha</h2>
       <p className="mb-4 text-sm text-apagado">
         Você está consultando como {ROTULO_PAPEL[perfil.papel].toLowerCase()} ({caminho(perfil)}), sem área: vê os prazos e o

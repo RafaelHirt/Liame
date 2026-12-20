@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useState } from "react";
 import type { ProximaAcao } from "@/lib/proxima-acao";
 import type { EstadoForm } from "@/components/formulario";
 import { estiloBotao, estiloBotaoSecundario, estiloCampo } from "@/components/ui";
@@ -13,10 +13,10 @@ import {
   responderProcesso,
   tramitarProcesso,
 } from "./actions";
+import { rotuloEncaminhar, SeletorDestinos, type GrupoDestino } from "./destinos";
 import { type OpcaoModelo, UsarModelo } from "./modelo";
 
-type AreaDestino = { id: string; caminho: string; nome: string; devolver: boolean };
-type Grupo = { grupo: string; areas: AreaDestino[] };
+type Grupo = GrupoDestino;
 type Minuta = { id: string; texto: string; autor_nome: string; atualizado_em: string; versao: number } | null;
 type Painel = "enviar" | "despacho" | "responder" | "atribuir" | null;
 
@@ -93,13 +93,19 @@ export function AcoesProcesso(props: {
   const [, reabrir, pendenteA] = useActionState(envolver(reabrirProcesso), null);
   const [, atribuir, pendenteT] = useActionState(envolver(atribuirProcesso), null);
   const [, assumir, pendenteS] = useActionState(envolver(assumirProcesso), null);
-  const [filtroArea, setFiltroArea] = useState("");
+  const [selecionados, setSelecionados] = useState<string[]>([]);
   // Minutas como estavam quando o painel foi aberto: o texto na tela, o id e a versão andam
   // juntos. Se outra pessoa gravar depois (e a página recarregar os dados), os campos ocultos
   // não mudam por baixo do texto digitado: o banco recusa com minuta_alterada.
   const [base, setBase] = useState({ despacho: props.minutaDespacho, resposta: props.minutaResposta });
   const alternar = (p: Painel) => {
     setMensagem(null);
+    // Ao abrir o encaminhamento, a área a que se deve devolver já vem marcada (só na devolução).
+    if (p === "enviar") {
+      setSelecionados(
+        props.acao.tipo === "devolver" ? props.destinos.flatMap((g) => g.areas.filter((a) => a.devolver).map((a) => a.id)) : [],
+      );
+    }
     setBase({ despacho: props.minutaDespacho, resposta: props.minutaResposta });
     setPainel((atual) => (atual === p ? null : p));
   };
@@ -113,14 +119,7 @@ export function AcoesProcesso(props: {
   // Próxima ação em destaque (botão principal); as demais continuam como secundárias.
   const principal = props.acao.tipo;
   const estilo = (tipo: ProximaAcao["tipo"]) => (principal === tipo ? `${estiloBotao} py-1.5` : estiloBotaoSecundario);
-  // Envio: busca local sobre a lista já carregada (sigla, caminho ou nome da área).
-  const destinos = useMemo(() => {
-    const t = filtroArea.trim().toLocaleLowerCase("pt-BR");
-    if (!t) return props.destinos;
-    return props.destinos
-      .map((g) => ({ ...g, areas: g.areas.filter((a) => `${a.caminho} ${a.nome}`.toLocaleLowerCase("pt-BR").includes(t)) }))
-      .filter((g) => g.areas.length > 0);
-  }, [filtroArea, props.destinos]);
+
 
   return (
     <div className="border-b border-linha-2">
@@ -201,38 +200,7 @@ export function AcoesProcesso(props: {
           )}
           <p className="text-sm font-medium">Encaminhar para (uma ou mais áreas, inclusive de outra unidade)</p>
           <p className="text-xs text-apagado">Todas as áreas marcadas recebem para providências.</p>
-          <input
-            type="search"
-            value={filtroArea}
-            onChange={(e) => setFiltroArea(e.target.value)}
-            placeholder="Buscar área por sigla ou nome"
-            aria-label="Buscar área"
-            className={`${estiloCampo} max-w-sm`}
-          />
-          <div className="grid max-h-64 gap-x-6 gap-y-1 overflow-y-auto text-sm sm:grid-cols-2">
-            {destinos.length === 0 && <p className="text-xs text-apagado">Nenhuma área encontrada.</p>}
-            {destinos.map((g) => (
-              <div key={g.grupo} className="mb-2">
-                <p className="mb-1 text-[11px] uppercase tracking-wider text-apagado">{g.grupo}</p>
-                {g.areas.map((a) => (
-                  <label key={a.id} className="flex items-center gap-2 py-0.5">
-                    <input
-                      type="checkbox"
-                      name="destinos"
-                      value={a.id}
-                      defaultChecked={principal === "devolver" && a.devolver}
-                      aria-label={`Enviar para ${a.caminho}`}
-                    />
-                    <span className="font-mono text-xs">{a.caminho}</span>
-                    <span className="truncate text-xs text-apagado">
-                      {a.nome}
-                      {a.devolver && " · devolver retorno"}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            ))}
-          </div>
+          <SeletorDestinos grupos={props.destinos} selecionados={selecionados} onChange={setSelecionados} />
           <label className="block">
             <span className="mb-1 block text-xs text-apagado">Orientação para a área (vira despacho no processo)</span>
             <textarea name="orientacao" rows={3} maxLength={5000} className={estiloCampo} />
@@ -247,7 +215,7 @@ export function AcoesProcesso(props: {
             </label>
           </div>
           <button type="submit" className={estiloBotao} disabled={pendente}>
-            {pendenteE ? "Encaminhando…" : "Encaminhar"}
+            {pendenteE ? "Encaminhando…" : rotuloEncaminhar(selecionados.length)}
           </button>
         </form>
       )}

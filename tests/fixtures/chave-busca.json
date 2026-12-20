@@ -1,0 +1,97 @@
+{
+ "_comentario": "Exemplos compartilhados: privado.chave_busca (banco) e chaveBusca (app) devem dar o mesmo resultado.",
+ "casos": [
+  [
+   "Ofício nº 2.184/2026",
+   "oficion21842026"
+  ],
+  [
+   "2184/2026",
+   "21842026"
+  ],
+  [
+   "2.184/2026",
+   "21842026"
+  ],
+  [
+   "21842026",
+   "21842026"
+  ],
+  [
+   "2184",
+   "2184"
+  ],
+  [
+   "LIA-2026.000412",
+   "lia2026000412"
+  ],
+  [
+   "lia-2026.000412",
+   "lia2026000412"
+  ],
+  [
+   "LIA2026000412",
+   "lia2026000412"
+  ],
+  [
+   "2026000412",
+   "2026000412"
+  ],
+  [
+   "Ação Ç/ü",
+   "acaocu"
+  ],
+  [
+   "  AÇÃO ÉÍ 12 ",
+   "acaoei12"
+  ],
+  [
+   "ÑANDÚ ñandú",
+   "nandunandu"
+  ],
+  [
+   "Ýý ÿ",
+   "yyy"
+  ],
+  [
+   "İstanbul",
+   "stanbul"
+  ],
+  [
+   "Ŝkola",
+   "kola"
+  ],
+  [
+   "ßæ 7",
+   "7"
+  ],
+  [
+   "ª º 1",
+   "1"
+  ],
+  [
+   "Ofício\tnº\n12",
+   "oficion12"
+  ],
+  [
+   "./-",
+   null
+  ],
+  [
+   "",
+   null
+  ],
+  [
+   "   ",
+   null
+  ],
+  [
+   "%_*()\"'",
+   null
+  ],
+  [
+   null,
+   null
+  ]
+ ]
+}

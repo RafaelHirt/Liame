@@ -218,10 +218,16 @@ Senha de todos: `LiameDemo2026`.
     perfil validado, datas por `privado.hoje()`, prazo do órgão e prazo de devolução nunca se
     misturam. Alertas do Controle e da Pesquisa usam a mesma divisão (vencidos < hoje; vencem hoje;
     próximos 3 dias). Vermelho só para atraso; quem a área ainda não abriu é "Novo na área" (info).
-  - "Parado na área" = `parado_desde` (início do ciclo ou último ato relevante da própria área,
-    lista fechada em `privado.ato_relevante`); limiar de 4 dias corridos.
+  - "Parado na área" = `parado_desde` (entrada do ciclo atual em `evento_area`, nunca só
+    `aberta_em`, que não se renova quando o ciclo muda com a linha aberta; ou último ato relevante
+    da própria área, lista fechada em `privado.ato_relevante`); limiar de 4 dias corridos.
   - Busca por número: `nup_busca`/`numero_busca` (`privado.chave_busca`) e `chaveBusca` no app
-    (`src/lib/busca.ts`) com a mesma normalização; chave vazia = condição ignorada.
+    (`src/lib/busca.ts`) com a mesma tabela fixa, sem `lower()` nem configuração regional; os dois
+    testes usam os mesmos exemplos (`tests/fixtures/chave-busca.json`). Chave vazia = ignorada.
+  - Perfil da tela: cada página registra o perfil que resolveu (`RegistrarPerfil`); a busca do
+    cabeçalho usa esse perfil (mesmo sem `?como=`), nunca o padrão da Pesquisa.
+  - Encaminhar: a seleção de áreas é um estado próprio (`SeletorDestinos`), separado da busca; os
+    ids vão por campos ocultos e as escolhidas ficam à vista, com remoção.
   - Links que abrem um processo levam `volta=<endereço de origem>`; o processo só aceita caminhos
     internos conhecidos (`voltaDoProcesso`), senão volta ao Controle com o perfil em uso.
   - Cartões e itens de lista inteiros clicáveis com link estendido (um ponto de foco por cartão) e

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { type ReactNode, Suspense } from "react";
+import { RegistrarPerfil } from "@/components/perfil-da-tela";
 import { SeletorAtuacao } from "@/components/atuacao";
 import { SeloMarcador } from "@/components/marcador";
 import { Cabecalho, Carregando, estiloBotao, Selo, Vazio } from "@/components/ui";
@@ -344,6 +345,7 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
           Iniciar processo
         </Link>
       </div>
+      <RegistrarPerfil id={perfil.id} />
       <SeletorAtuacao perfis={atuantes} atual={perfil} caminhoDe={caminhoDe} href={(id) => link({ como: id, marcador: null })} />
 
       {(alerta || alertas.retornosVencidos > 0 || prioritarias > 0) && (

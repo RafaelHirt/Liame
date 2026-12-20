@@ -1,21 +1,20 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { chaveBusca } from "./busca";
 
+// Mesmos exemplos usados no teste de banco de privado.chave_busca (tests/db/usabilidade.test.ts).
+const { casos } = JSON.parse(
+  readFileSync(fileURLToPath(new URL("../../tests/fixtures/chave-busca.json", import.meta.url)), "utf8"),
+) as { casos: [string | null, string | null][] };
+
 describe("chave de busca por número (igual a privado.chave_busca)", () => {
-  it.each([
-    ["Ofício nº 2.184/2026", "oficion2184/2026".replace("/", "")],
-    ["2184/2026", "21842026"],
-    ["2.184/2026", "21842026"],
-    ["LIA-2026.000412", "lia2026000412"],
-    ["lia-2026.000412", "lia2026000412"],
-    ["  AÇÃO ÉÍ 12 ", "acaoei12"],
-    ["Ñandú", "nandu"],
-  ])("%s → %s", (termo, chave) => {
+  it.each(casos)("%j → %j", (termo, chave) => {
     expect(chaveBusca(termo)).toBe(chave);
   });
 
-  it.each([["./-"], [""], ["   "], ["%_*"], [null], [undefined]])("sem letras nem dígitos (%s) → null", (termo) => {
-    expect(chaveBusca(termo)).toBeNull();
+  it("forma decomposta (acento separado) dá a mesma chave", () => {
+    expect(chaveBusca("Ac\u0327a\u0303o")).toBe("acao");
   });
 
   it("tabela do plano: a chave do termo está contida na chave cadastrada", () => {

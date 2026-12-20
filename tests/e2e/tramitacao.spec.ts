@@ -83,7 +83,7 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     await form.getByLabel("Orientação para a área").fill("Levantar a escala e os leitos de retaguarda.");
     await form.getByLabel("Retorno programado").fill(daquiA(5));
     await form.getByLabel(/Manter aberto na minha área/).check();
-    await form.getByRole("button", { name: "Encaminhar", exact: true }).click();
+    await form.getByRole("button", { name: /^Encaminhar para \d+ áreas?$/ }).click();
     await expect(page.getByRole("status")).toHaveText("Processo enviado.");
     await expect(andamento(page)).toContainText(
       "Tramitado para HMTJ/HCRI/GEMOD e HMTJ/HEAL/GEPES, mantido aberto na área de origem.",
@@ -149,7 +149,7 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     await page.getByRole("button", { name: "Encaminhar para outra área" }).click();
     const form = page.getByRole("form", { name: "Encaminhar para outra área" });
     await form.getByLabel(/^Enviar para HMTJ\/HEAL\/DR\d+$/).check();
-    await form.getByRole("button", { name: "Encaminhar", exact: true }).click();
+    await form.getByRole("button", { name: /^Encaminhar para \d+ áreas?$/ }).click();
     await expect(page.getByRole("status")).toHaveText("Processo enviado.");
     await expect(page.getByTestId("fora-da-area")).toBeVisible();
     await tela(page, "08-processo-enviado");

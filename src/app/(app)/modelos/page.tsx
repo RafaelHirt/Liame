@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { RegistrarPerfil } from "@/components/perfil-da-tela";
 import { SeletorAtuacao } from "@/components/atuacao";
 import { Formulario } from "@/components/formulario";
 import { Cabecalho, Carregando, Cartao, estiloCampo, Selo } from "@/components/ui";
@@ -57,6 +58,7 @@ async function Conteudo({ busca }: { busca: Promise<BuscaBruta> }) {
         titulo="Modelos de documento"
         descricao="Textos-base para despachos e ofícios de resposta. Usar um modelo só preenche a minuta: quem elabora confere e ajusta. Alterar cria uma versão nova; o que já foi escrito não muda."
       />
+      <RegistrarPerfil id={perfil.id} />
       <SeletorAtuacao perfis={elegiveis} atual={perfil} caminhoDe={caminhoDe} href={(id) => `/modelos?como=${id}`} />
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
         <Cartao titulo={eAdmin && !perfil.area_id ? "Modelos da entidade" : "Modelos que você gere"}>

@@ -123,7 +123,7 @@ test.describe.serial("processo do dia a dia: busca por número, assumir e devolv
     await enviar.getByLabel(/^Enviar para HMTJ\/HEAL\/DR\d+$/).check();
     await enviar.getByLabel("Retorno programado").fill(daquiA(5));
     await enviar.getByLabel(/Manter aberto na minha área/).check();
-    await enviar.getByRole("button", { name: "Encaminhar", exact: true }).click();
+    await enviar.getByRole("button", { name: /^Encaminhar para \d+ áreas?$/ }).click();
     await expect(page.getByRole("status")).toHaveText("Processo enviado.");
   });
 
@@ -199,4 +199,62 @@ test("teclado: cartão do Controle abre com Enter, e a sigla mostra o nome da á
   expect(nome).not.toBe("");
   await sigla.focus();
   await expect(sigla.locator("xpath=..").getByText(nome, { exact: true }).last()).toBeVisible();
+});
+
+test("encaminhar para três áreas escolhidas em três buscas diferentes: as três recebem", async ({ page }) => {
+  const assunto = `Levantamento de leitos (teste ${sufixo})`;
+  await entrar(page, "juliana@hmtj.liame.test");
+  await page.goto("/processos/novo");
+  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
+  await page.getByLabel("Assunto").fill(assunto);
+  await page.getByLabel("Texto do documento").fill("Solicitamos o levantamento de leitos (texto fictício).");
+  await page.getByLabel("Prazo em dias").fill("15");
+  await page.getByRole("button", { name: "Iniciar processo" }).click();
+  await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
+
+  await page.getByRole("button", { name: "Encaminhar para outra área" }).click();
+  const form = page.getByRole("form", { name: "Encaminhar para outra área" });
+  const busca = form.getByLabel("Buscar área");
+  for (const [termo, area] of [
+    ["gepes", "HMTJ/HEAL/GEPES"],
+    ["ditec", "HMTJ/HEAL/DITEC"],
+    ["hcri", "HMTJ/HCRI/GEMOD"],
+  ] as const) {
+    await busca.fill(termo);
+    await form.getByLabel(`Enviar para ${area}`).check();
+  }
+  // A busca atual esconde as duas primeiras, mas a seleção continua (e fica à vista).
+  await expect(form.getByLabel("Enviar para HMTJ/HEAL/GEPES")).toHaveCount(0);
+  const escolhidas = form.getByTestId("destinos-selecionados");
+  await expect(escolhidas).toContainText("3 áreas selecionadas");
+  for (const a of ["HMTJ/HEAL/GEPES", "HMTJ/HEAL/DITEC", "HMTJ/HCRI/GEMOD"]) await expect(escolhidas).toContainText(a);
+
+  // Remover sem buscar de novo, e marcar outra vez.
+  await escolhidas.getByRole("button", { name: "Remover HMTJ/HEAL/DITEC" }).click();
+  await expect(escolhidas).toContainText("2 áreas selecionadas");
+  await busca.fill("ditec");
+  await form.getByLabel("Enviar para HMTJ/HEAL/DITEC").check();
+  await busca.fill("hcri");
+  await form.getByRole("button", { name: "Encaminhar para 3 áreas" }).click();
+  await expect(page.getByRole("status")).toHaveText("Processo enviado.");
+
+  // O que o banco gravou: as três áreas com providências abertas.
+  await page.reload();
+  const providencias = page.getByTestId("providencias");
+  for (const a of ["HMTJ/HEAL/GEPES", "HMTJ/HEAL/DITEC", "HMTJ/HCRI/GEMOD"]) await expect(providencias).toContainText(a);
+  await expect(page.getByTestId("andamento")).toContainText("HMTJ/HCRI/GEMOD, HMTJ/HEAL/DITEC e HMTJ/HEAL/GEPES");
+});
+
+test("busca do cabeçalho mantém a área resolvida pela tela, mesmo sem ?como= (Marta na DIREX)", async ({ page }) => {
+  await entrar(page, "marta@hmtj.liame.test");
+  // Sem ?como=, o Controle abre na DIREX (área em que ela atua), não na administração.
+  await page.goto("/processos");
+  await expect(
+    page.getByRole("navigation", { name: "Área em que estou" }).getByRole("link", { name: "HMTJ/DIREX", exact: true }),
+  ).toHaveAttribute("aria-current", "true");
+  await page.getByLabel("Buscar em todos os processos").fill("2026");
+  await page.getByLabel("Buscar em todos os processos").press("Enter");
+  await expect(page).toHaveURL(/\/pesquisa\?.*como=[0-9a-f-]{36}/);
+  const consultar = page.getByRole("navigation", { name: "Consultar como" }).filter({ visible: true });
+  await expect(consultar.getByRole("link", { name: "HMTJ/DIREX", exact: true })).toHaveAttribute("aria-current", "true");
 });

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ID, PERFIL_PADRAO, conectar, emUso } from "./helpers";
@@ -248,6 +250,82 @@ describe("parado na área", () => {
   });
 });
 
+// Regressões do Codex (1ª auditoria do PR #6): um ciclo novo com a linha ainda aberta não renova
+// aberta_em; o "parado" tem de contar da entrada do ciclo atual (evento_area), não da abertura antiga.
+describe("parado na área: ciclo novo com a linha já aberta", () => {
+  const cicloDe = async (id: string, area: string) =>
+    (await um("select ciclo, aberta_em, recebida_em from processo_area where processo_id = $1 and area_id = $2", [id, area]));
+
+  it("devolução à área que manteve o processo aberto: chega nova, não parada", async () => {
+    await cenario(async (quem, banco) => {
+      // Diretoria aberta há 6 dias; GEFIN deve devolver a ela.
+      const id = await processo(banco, 20, [
+        { area: A.HEAL_DIR, abertaHa: 6, atribuida: U.carlos },
+        { area: A.HEAL_GEFIN, atribuida: U.roberto },
+      ]);
+      await banco(
+        `insert into retorno_programado (entidade_id, processo_id, area_origem_id, area_destino_id, data, criado_por)
+         values ($1, $2, $3, $4, privado.hoje() + 3, $5)`,
+        [HMTJ, id, A.HEAL_DIR, A.HEAL_GEFIN, U.carlos],
+      );
+      await quem(U.carlos);
+      expect((await linhaDe(PF.carlos, id))?.parado).toBe(true);
+      await quem(U.roberto);
+      await um("select public.tramitar($1, $2, $3, null, false)", [PF.roberto, id, [A.HEAL_DIR]]);
+      const linha = await cicloDe(id, A.HEAL_DIR);
+      expect(linha.ciclo).toBe(2);
+      // aberta_em continua antiga (a linha nunca fechou): é exatamente o caso do bug.
+      expect(Date.now() - new Date(linha.aberta_em as string).getTime()).toBeGreaterThan(5 * 86_400_000);
+      await quem(U.carlos);
+      const r = await linhaDe(PF.carlos, id);
+      expect(r).toMatchObject({ novo: true, parado: false });
+      const controle = await um("select parado_desde from vw_controle where id = $1 and area_id = $2", [id, A.HEAL_DIR]);
+      expect(Date.now() - new Date(controle.parado_desde as string).getTime()).toBeLessThan(60_000);
+    });
+  });
+
+  it("conhecimento que vira providências: o ciclo de providências começa agora", async () => {
+    await cenario(async (quem, banco) => {
+      const id = await processo(banco, 20, [
+        { area: A.HEAL_GEMOD, papel: "conhecimento", abertaHa: 6 },
+        { area: A.HEAL_GEFIN, atribuida: U.roberto },
+      ]);
+      await quem(U.roberto);
+      await um("select public.tramitar($1, $2, $3, null, true)", [PF.roberto, id, [A.HEAL_GEMOD]]);
+      const linha = await cicloDe(id, A.HEAL_GEMOD);
+      expect(linha.ciclo).toBe(2);
+      await quem(U.juliana);
+      expect(await linhaDe(PF.juliana, id)).toMatchObject({ papel: "providencias", novo: true, parado: false });
+    });
+  });
+
+  it("redistribuição para uma área que já participava (conhecimento): não nasce parada", async () => {
+    await cenario(async (quem, banco) => {
+      const id = await processo(banco, 20, [
+        { area: A.HEAL_GEMOD, papel: "conhecimento", abertaHa: 6 },
+        { area: A.HEAL_GEFIN, atribuida: U.roberto, abertaHa: 6 },
+      ]);
+      await quem(U.marta, PF.marta);
+      await um("select public.redistribuir_processos($1, $2, $3)", [PF.marta, A.HEAL_GEFIN, A.HEAL_GEMOD]);
+      expect((await cicloDe(id, A.HEAL_GEMOD)).ciclo).toBe(2);
+      await quem(U.juliana);
+      expect(await linhaDe(PF.juliana, id)).toMatchObject({ papel: "providencias", parado: false });
+    });
+  });
+
+  it("fechar e reabrir normalmente: ciclo novo e relógio zerado (como antes)", async () => {
+    await cenario(async (quem, banco) => {
+      const id = await processo(banco, 20, [{ area: A.HEAL_GEMOD, abertaHa: 6 }]);
+      await quem(U.juliana);
+      expect((await linhaDe(PF.juliana, id))?.parado).toBe(true);
+      await um("select public.concluir_na_area($1, $2)", [PF.juliana, id]);
+      await um("select public.reabrir($1, $2)", [PF.juliana, id]);
+      expect((await cicloDe(id, A.HEAL_GEMOD)).ciclo).toBe(2);
+      expect((await linhaDe(PF.juliana, id))?.parado).toBe(false);
+    });
+  });
+});
+
 // ------------------------------------------------------------------------------------------------
 describe("perfis e visibilidade", () => {
   it("dois perfis: contagens diferentes por perfil; sem cabeçalho recusa; perfil único funciona sem cabeçalho", async () => {
@@ -361,13 +439,17 @@ describe("listas grandes e Controle combinado", () => {
 describe("busca normalizada", () => {
   const chave = async (t: string | null) => (await um("select privado.chave_busca($1) as k", [t])).k;
 
-  it("chave: minúsculas, sem acento, só letras e dígitos; vazio ou nulo dá nulo", async () => {
-    expect(await chave("Ofício nº 2.184/2026")).toBe("oficion21842026");
-    expect(await chave("LIA-2026.000412")).toBe("lia2026000412");
-    expect(await chave(" Ação  Ç/ü ")).toBe("acaocu");
-    expect(await chave("./-")).toBeNull();
-    expect(await chave("   ")).toBeNull();
-    expect(await chave(null)).toBeNull();
+  // Mesmos exemplos do teste de unidade de chaveBusca (src/lib/busca.test.ts).
+  const { casos } = JSON.parse(
+    readFileSync(fileURLToPath(new URL("../fixtures/chave-busca.json", import.meta.url)), "utf8"),
+  ) as { casos: [string | null, string | null][] };
+
+  it("chave igual à do app nos exemplos compartilhados, com qualquer configuração regional", async () => {
+    for (const [termo, esperado] of casos) {
+      expect(await chave(termo), JSON.stringify(termo)).toBe(esperado);
+      // Ordenação/caixa "C" (sem regras regionais): o Codex viu "Ç" sumir com lower() nela.
+      expect((await um('select privado.chave_busca($1::text collate "C") as k', [termo])).k, `C: ${JSON.stringify(termo)}`).toBe(esperado);
+    }
   });
 
   it("tabela do plano: número do documento e NUP com e sem pontuação", async () => {

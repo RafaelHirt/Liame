@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { RegistrarPerfil } from "@/components/perfil-da-tela";
 import { SeletorAtuacao } from "@/components/atuacao";
 import { Cabecalho, Caminho, Carregando, estiloBotao, estiloCampo, Selo } from "@/components/ui";
 import { perfilDeLeitura } from "@/lib/atuacao";
@@ -84,6 +85,7 @@ async function Pesquisa({ busca }: { busca: Promise<BuscaBruta> }) {
         </button>
       </form>
 
+      <RegistrarPerfil id={perfil.id} />
       <SeletorAtuacao
         perfis={s.perfisNaEntidade}
         atual={perfil}

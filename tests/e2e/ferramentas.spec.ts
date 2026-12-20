@@ -176,7 +176,7 @@ test.describe.serial("ferramentas da área", () => {
     const enviar = page.getByRole("form", { name: "Encaminhar para outra área" });
     await enviar.getByLabel("Enviar para HMTJ/DIREX").check();
     await enviar.getByLabel(/Manter aberto na minha área/).check();
-    await enviar.getByRole("button", { name: "Encaminhar", exact: true }).click();
+    await enviar.getByRole("button", { name: /^Encaminhar para \d+ áreas?$/ }).click();
     await expect(page.getByRole("status")).toHaveText("Processo enviado.");
 
     // Marta (administração e DIREX): o Controle abre na DIREX; o processo está em vermelho.

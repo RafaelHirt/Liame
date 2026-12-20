@@ -7,15 +7,17 @@
 
 -- Chave de busca: minúsculas, sem acentos e só com letras e dígitos ("Ofício nº 2.184/2026" →
 -- "oficion21842026"; "LIA-2026.000412" → "lia2026000412"). Nulo ou sem letras e dígitos: nulo.
--- O app normaliza o termo do mesmo jeito (src/lib/busca.ts).
+-- Independente da configuração regional do banco: nada de lower(); uma tabela fixa leva A–Z e as
+-- letras acentuadas do português para a–z, e o resto (fora de a–z e 0–9) sai. O app usa a mesma
+-- tabela (src/lib/busca.ts), conferida pelos mesmos exemplos (tests/fixtures/chave-busca.json).
 create function privado.chave_busca(p_texto text) returns text
 language sql immutable parallel safe set search_path = '' as $$
   select nullif(
     regexp_replace(
-      translate(lower(p_texto),
-        'áàâãäåéèêëíìîïóòôõöúùûüçñýÿ',
-        'aaaaaaeeeeiiiiooooouuuucnyy'),
-      '[^a-z0-9]', '', 'g'),
+      translate(p_texto,
+        'ABCDEFGHIJKLMNOPQRSTUVWXYZÁÀÂÃÄÅáàâãäåÉÈÊËéèêëÍÌÎÏíìîïÓÒÔÕÖóòôõöÚÙÛÜúùûüÇçÑñÝýÿ',
+        'abcdefghijklmnopqrstuvwxyzaaaaaaaaaaaaeeeeeeeeiiiiiiiioooooooooouuuuuuuuccnnyyy'),
+      '[^0-9a-z]', '', 'g'),
     '')
 $$;
 revoke all on function privado.chave_busca(text) from public;
@@ -77,18 +79,30 @@ revoke all on function privado.ato_relevante(public.acao_andamento) from public;
 grant execute on function privado.ato_relevante(public.acao_andamento) to authenticated;
 
 -- Desde quando a área está parada no ciclo atual: o mais recente entre a abertura do ciclo
--- (aberta_em, renovada pela reabertura) e o último ato relevante da própria área nesse ciclo.
+-- (entrada do ciclo atual) e o último ato relevante da própria área nesse ciclo.
 -- security invoker: o andamento lido é o que o RLS mostra a quem consulta (que vê o processo).
-create function privado.parado_desde(p_processo uuid, p_area uuid, p_aberta_em timestamptz) returns timestamptz
+-- O início do ciclo é a entrada registrada em evento_area para o ciclo atual: aberta_em não é
+-- renovada quando um novo ciclo começa com a linha ainda aberta (devolução de retorno à área que
+-- manteve o processo aberto, conhecimento que vira providências, redistribuição para quem já
+-- participava). Sem evento (dados antigos), vale aberta_em.
+create function privado.parado_desde(p_processo uuid, p_area uuid, p_ciclo integer, p_aberta_em timestamptz)
+returns timestamptz
 language sql stable set search_path = '' as $$
-  select greatest(p_aberta_em, (
+  with inicio as (
+    select coalesce((
+      select max(e.em) from public.evento_area e
+      where e.processo_id = p_processo and e.area_id = p_area and e.ciclo = p_ciclo and e.evento = 'entrada'
+    ), p_aberta_em) as em
+  )
+  select greatest(i.em, (
     select max(a.criado_em) from public.andamento a
-    where a.processo_id = p_processo and a.area_id = p_area and a.criado_em >= p_aberta_em
+    where a.processo_id = p_processo and a.area_id = p_area and a.criado_em >= i.em
       and privado.ato_relevante(a.acao)
   ))
+  from inicio i
 $$;
-revoke all on function privado.parado_desde(uuid, uuid, timestamptz) from public;
-grant execute on function privado.parado_desde(uuid, uuid, timestamptz) to authenticated;
+revoke all on function privado.parado_desde(uuid, uuid, integer, timestamptz) from public;
+grant execute on function privado.parado_desde(uuid, uuid, integer, timestamptz) to authenticated;
 
 -- vw_controle: uma linha por processo e área aberta, como antes. Colunas novas no fim; as áreas
 -- com providências entram agregadas numa subconsulta (sem junção que multiplique linhas). A
@@ -118,7 +132,7 @@ select
     from public.processo_area pp join public.vw_area va on va.id = pp.area_id
     where pp.processo_id = pa.processo_id and pp.aberta and pp.papel = 'providencias'
   ), '{}') as providencias_abertas,
-  privado.parado_desde(pa.processo_id, pa.area_id, pa.aberta_em) as parado_desde,
+  privado.parado_desde(pa.processo_id, pa.area_id, pa.ciclo, pa.aberta_em) as parado_desde,
   r.area_origem_id as retorno_devido_origem_id
 from public.processo_area pa
 join public.processo p on p.id = pa.processo_id
@@ -159,7 +173,7 @@ begin
   return query
     with linha as (
       select pa.processo_id, pa.papel, pa.recebida_em, pa.atribuida_a, pa.atribuida_nome,
-             privado.parado_desde(pa.processo_id, pa.area_id, pa.aberta_em) as desde
+             privado.parado_desde(pa.processo_id, pa.area_id, pa.ciclo, pa.aberta_em) as desde
       from public.processo_area pa
       where pa.area_id = v_perfil.area_id and pa.aberta
     ), devolver as (
