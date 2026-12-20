@@ -181,9 +181,13 @@ test("equipe aprova o pedido de especialidade e confere o registro administrativ
   await entrarEquipe(page);
   await page.getByRole("link", { name: "Especialidades" }).first().click();
   const pedido = page.getByTestId("pedidos-especialidade").locator("li", { hasText: `Residência ${sufixo}` });
-  await pedido.getByLabel(`Código para Residência ${sufixo}`).fill(`R${sufixo.replace(/\d/g, (d) => "ABCDEFGHIJ"[Number(d)]!)}`.slice(0, 6));
+  const codigo = `R${sufixo.replace(/\d/g, (d) => "ABCDEFGHIJ"[Number(d)]!)}`.slice(0, 6);
+  await pedido.getByLabel(`Código para Residência ${sufixo}`).fill(codigo);
   await pedido.getByRole("button", { name: `Aprovar Residência ${sufixo}` }).click();
-  await expect(page.getByTestId("catalogo-especialidades")).toContainText(`Residência ${sufixo}`);
+  // No catálogo o nome fica num campo editável: confere o código e o valor do campo.
+  const catalogo = page.getByTestId("catalogo-especialidades");
+  await expect(catalogo).toContainText(codigo);
+  await expect(catalogo.getByLabel(`Nome de ${codigo}`)).toHaveValue(`Residência ${sufixo}`);
 
   await page.getByRole("link", { name: "Registro administrativo" }).click();
   const lista = page.getByTestId("registro-lista");
