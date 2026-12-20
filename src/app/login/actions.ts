@@ -23,6 +23,9 @@ export async function entrar(_: EstadoForm, dados: FormData): Promise<EstadoForm
   const supabase = await criarClienteServidor();
   const { error } = await supabase.auth.signInWithPassword({ email: r.data.email, password: r.data.senha });
   if (error) return { mensagem: "E-mail ou senha incorretos." };
+  // Equipe Liame (Fase 2.5a): sessão administrativa própria, sempre pelo segundo fator.
+  const { data: equipe } = await supabase.rpc("minha_equipe_liame");
+  if (equipe === "ok" || equipe === "precisa_mfa") redirect("/liame/segundo-fator");
   redirect(destinoSeguro(r.data.volta));
 }
 

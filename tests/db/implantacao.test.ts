@@ -353,6 +353,39 @@ describe("equipe Liame: identidade separada, segundo fator e poderes", () => {
 });
 
 // ------------------------------------------------------------------------------------------------
+describe("Ambiente Liame: lista, indicadores e segundo fator", () => {
+  it("lista paginada e com busca, implantações primeiro; indicadores por situação; só para a equipe", async () => {
+    await cenario(async (quem, banco) => {
+      await entidadeNova(quem, banco, "ZETA");
+      await equipe(quem);
+      const todas = await q("select sigla, situacao, pendentes, total from public.entidades_liame(null, null, 2, 0)");
+      expect(todas.map((r) => r.sigla)).toEqual(["ZETA", "FAUR"]);
+      expect(Number(todas[0].total)).toBe(3);
+      expect(todas[0].pendentes).toBeGreaterThan(0);
+      expect((await q("select sigla from public.entidades_liame(null, null, 2, 2)")).map((r) => r.sigla)).toEqual(["HMTJ"]);
+      expect((await q("select sigla from public.entidades_liame('mtj', null, 25, 0)")).map((r) => r.sigla)).toEqual(["HMTJ"]);
+      expect((await q("select sigla from public.entidades_liame(null, 'implantacao', 25, 0)")).map((r) => r.sigla)).toEqual(["ZETA"]);
+      expect((await q("select count(*)::int as n from public.entidades_liame(null, null, 100000, 0)"))[0].n).toBe(3); // limite máximo 100
+      expect(await um("select * from public.indicadores_liame()")).toEqual({ total: 3, implantacao: 1, ativas: 2, suspensas: 0, pedidos_pendentes: 0 });
+      await quem(U.marta, { aal: "aal2" });
+      expect(await q("select * from public.entidades_liame(null, null, 25, 0)")).toEqual([]);
+      expect(await um("select * from public.indicadores_liame()")).toEqual({ total: 0, implantacao: 0, ativas: 0, suspensas: 0, pedidos_pendentes: 0 });
+    });
+  });
+
+  it("troca de fator fica no registro (sem segredo); fora da equipe é recusada", async () => {
+    await cenario(async (quem) => {
+      await equipe(quem);
+      expect((await um("select public.registrar_fator_mfa('fator_removido', 'Celular antigo') as r")).r).toEqual({ ok: true });
+      const r = await um("select operacao, autor_tipo, depois from registro_administrativo where operacao like 'mfa.%' order by id desc limit 1");
+      expect(r).toEqual({ operacao: "mfa.fator_removido", autor_tipo: "equipe", depois: { fator: "Celular antigo" } });
+      await quem(EQUIPE, { aal: "aal1" });
+      expect((await um("select public.registrar_fator_mfa('fator_removido', 'x') as r")).r).toEqual({ ok: false, erro: "sem_permissao" });
+    });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
 describe("registro administrativo", () => {
   it("guarda autor, entidade, antes e depois só com campos permitidos; não aceita alteração nem exclusão", async () => {
     await cenario(async (quem, banco) => {

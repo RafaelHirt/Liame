@@ -7,13 +7,16 @@ import { entrar, sair } from "./actions";
 
 export function FormLogin() {
   const params = useSearchParams();
-  const semPerfil = params.get("erro") === "sem-perfil";
+  const erro = params.get("erro");
+  const semPerfil = erro === "sem-perfil" || erro === "entidade-indisponivel";
   return (
     <>
       <Formulario acao={entrar} rotulo="Entrar" aoEnviar="Entrando…" className="space-y-4">
         {semPerfil && (
           <p role="alert" className="rounded-lg bg-alerta-suave px-3 py-2 text-sm text-alerta">
-            Seu usuário ainda não tem perfil ativo em nenhuma entidade. Fale com a administração.
+            {erro === "entidade-indisponivel"
+              ? "A sua entidade não está disponível para uso no momento (em implantação ou suspensa). Fale com a administração da entidade."
+              : "Seu usuário ainda não tem perfil ativo em nenhuma entidade. Fale com a administração."}
           </p>
         )}
         <input type="hidden" name="volta" value={params.get("volta") ?? "/"} />

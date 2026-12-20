@@ -774,6 +774,66 @@ create policy orgao_equipe_altera on public.orgao_externo for update to authenti
 
 -- ---------------------------------------------------------------- acesso às funções
 
+-- Ambiente Liame · lista de entidades paginada e com busca, no banco (S3). Só a equipe.
+-- A contagem do painel é calculada só para as linhas da página.
+create function public.entidades_liame(
+  p_busca text default null, p_situacao public.situacao_entidade default null,
+  p_limite integer default 25, p_deslocamento integer default 0
+) returns table (
+  id uuid, sigla text, nome text, situacao public.situacao_entidade, criado_em timestamptz,
+  unidades integer, areas integer, administradores integer, pendentes integer, total bigint
+)
+language sql stable security definer set search_path = '' as $$
+  with base as (
+    select e.id, e.sigla, e.nome, e.situacao, e.criado_em, count(*) over () as total
+    from public.entidade e
+    where privado.e_equipe_liame()
+      and (p_situacao is null or e.situacao = p_situacao)
+      and (coalesce(btrim(p_busca), '') = ''
+           or e.sigla ilike '%' || btrim(p_busca) || '%' or e.nome ilike '%' || btrim(p_busca) || '%')
+    order by (e.situacao = 'implantacao') desc, e.sigla
+    limit least(greatest(coalesce(p_limite, 25), 1), 100) offset greatest(coalesce(p_deslocamento, 0), 0)
+  )
+  select b.id, b.sigla, b.nome, b.situacao, b.criado_em,
+    (select count(*)::integer from public.unidade u where u.entidade_id = b.id and u.ativa),
+    (select count(*)::integer from public.area a where a.entidade_id = b.id and a.ativa),
+    (select count(*)::integer from public.perfil p where p.entidade_id = b.id and p.papel = 'admin_entidade' and p.ativo),
+    (select count(*)::integer from public.painel_implantacao(b.id) x where x.obrigatoria and not x.ok),
+    b.total
+  from base b
+  order by (b.situacao = 'implantacao') desc, b.sigla
+$$;
+
+-- Indicadores do Ambiente Liame (visão gerencial). Só a equipe; para os demais, tudo zero.
+create function public.indicadores_liame()
+returns table (total integer, implantacao integer, ativas integer, suspensas integer, pedidos_pendentes integer)
+language sql stable security definer set search_path = '' as $$
+  select
+    count(*) filter (where privado.e_equipe_liame())::integer,
+    count(*) filter (where privado.e_equipe_liame() and e.situacao = 'implantacao')::integer,
+    count(*) filter (where privado.e_equipe_liame() and e.situacao = 'ativa')::integer,
+    count(*) filter (where privado.e_equipe_liame() and e.situacao = 'suspensa')::integer,
+    case when privado.e_equipe_liame()
+      then (select count(*)::integer from public.pedido_especialidade pe where pe.situacao = 'pendente') else 0 end
+  from public.entidade e
+$$;
+
+-- Troca de fator do segundo fator (D5): cadastro e remoção ficam no registro administrativo.
+-- O Supabase Auth faz a troca; aqui só o evento, com o nome do fator (nunca o segredo).
+create function public.registrar_fator_mfa(p_evento text, p_nome_fator text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not privado.e_equipe_liame() then
+    return privado.recusar(null, 'mfa.' || coalesce(p_evento, ''), 'sem_permissao');
+  end if;
+  if p_evento not in ('fator_cadastrado', 'fator_removido') then
+    raise exception 'Evento inválido' using errcode = 'check_violation', hint = 'nao_encontrado';
+  end if;
+  perform privado.registrar_admin(null, 'mfa.' || p_evento, 'auth.mfa_factors', null, null,
+    jsonb_build_object('fator', left(btrim(coalesce(p_nome_fator, '')), 60)));
+  return jsonb_build_object('ok', true);
+end $$;
+
 do $$
 declare
   f text;
@@ -787,7 +847,10 @@ begin
     'public.responder_pedido_especialidade(uuid, boolean, text, text)',
     'public.administradores_da_entidade(uuid)',
     'public.desativar_admin_emergencia(uuid, text)',
-    'public.pessoas_por_area(uuid)'
+    'public.pessoas_por_area(uuid)',
+    'public.entidades_liame(text, public.situacao_entidade, integer, integer)',
+    'public.indicadores_liame()',
+    'public.registrar_fator_mfa(text, text)'
   ] loop
     execute format('revoke all on function %s from public, anon', f);
     execute format('grant execute on function %s to authenticated', f);

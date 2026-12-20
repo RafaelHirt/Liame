@@ -13,7 +13,8 @@ export type Perfil = {
   orgao_id: string | null;
 };
 
-export type Entidade = { id: string; sigla: string; nome: string };
+export type SituacaoEntidade = "implantacao" | "ativa" | "suspensa";
+export type Entidade = { id: string; sigla: string; nome: string; situacao: SituacaoEntidade };
 
 export type Sessao = {
   userId: string;
@@ -29,6 +30,9 @@ export type Sessao = {
 /**
  * Sessão do usuário logado, com perfis e entidade em uso. Redireciona para o login se não houver.
  * Fase 1: usa a primeira entidade (ordem alfabética); a troca de entidade vem depois.
+ * Fase 2.5a: só valem os perfis de entidades que o banco deixa ler (a regra central esconde as
+ * suspensas e, para quem não é da administração, as em implantação). Conta da equipe Liame não
+ * tem perfil: vai para o /liame, com sessão própria.
  */
 export async function obterSessao(): Promise<Sessao> {
   const supabase = await criarClienteServidor();
@@ -43,13 +47,20 @@ export async function obterSessao(): Promise<Sessao> {
         .select("id, papel, nome_exibicao, entidade_id, unidade_id, area_id, orgao_id")
         .eq("user_id", claims.sub)
         .eq("ativo", true),
-      supabase.from("entidade").select("id, sigla, nome").order("sigla"),
+      supabase.from("entidade").select("id, sigla, nome, situacao").order("sigla"),
     ]);
   if (erroPerfis || erroEntidades) throw new Error("Não foi possível carregar seu perfil.");
 
-  const lista = (perfis ?? []) as Perfil[];
-  const entidade = ((entidades ?? []) as Entidade[])[0];
-  if (!entidade || lista.length === 0) redirect("/login?erro=sem-perfil");
+  const legiveis = new Map(((entidades ?? []) as Entidade[]).map((e) => [e.id, e]));
+  const ativos = (perfis ?? []) as Perfil[];
+  const lista = ativos.filter((p) => legiveis.has(p.entidade_id));
+  const entidade = [...legiveis.values()].find((e) => lista.some((p) => p.entidade_id === e.id));
+  if (!entidade) {
+    if (ativos.length > 0) redirect("/login?erro=entidade-indisponivel");
+    const { data: equipe } = await supabase.rpc("minha_equipe_liame");
+    if (equipe === "ok" || equipe === "precisa_mfa") redirect("/liame");
+    redirect("/login?erro=sem-perfil");
+  }
 
   const perfisNaEntidade = lista.filter((p) => p.entidade_id === entidade.id);
   return {
