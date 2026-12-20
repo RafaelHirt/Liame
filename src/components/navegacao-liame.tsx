@@ -11,8 +11,7 @@ const ITENS = [
 ] as const;
 
 /** Menu do Ambiente Liame. Em telas pequenas, vira uma faixa rolável horizontal. */
-export function NavegacaoLiame() {
-  const atual = usePathname();
+export function ListaNavegacaoLiame({ atual }: { atual: string }) {
   const marcado = (href: string) => (href === "/liame" ? atual === "/liame" || atual.startsWith("/liame/entidades") : atual.startsWith(href));
   return (
     <nav aria-label="Ambiente Liame">
@@ -31,4 +30,8 @@ export function NavegacaoLiame() {
       </ul>
     </nav>
   );
+}
+
+export function NavegacaoLiame() {
+  return <ListaNavegacaoLiame atual={usePathname()} />;
 }

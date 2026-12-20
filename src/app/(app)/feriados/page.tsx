@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Feriados" };
 type Feriado = { id: string; entidade_id: string | null; data: string; descricao: string; ativo: boolean };
 
 async function Conteudo() {
-  const s = await obterSessao();
+  const s = await obterSessao({ uso: "estrutura" });
   const supabase = await criarClienteServidor();
   const { data, error } = await supabase
     .from("feriado")

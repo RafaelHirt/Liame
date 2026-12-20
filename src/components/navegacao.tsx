@@ -41,10 +41,12 @@ const GRUPOS: { titulo?: string; itens: Item[] }[] = [
 ];
 
 /** Menu com o item atual marcado. Sem pathname (pré-renderização), nenhum item fica marcado. */
-export function ListaNavegacao({ atual }: { atual: string }) {
+export function ListaNavegacao({ atual, soEstrutura = false }: { atual: string; soEstrutura?: boolean }) {
+  // Entidade em implantação (Fase 2.5a): só a estrutura, até a ativação.
+  const grupos = soEstrutura ? GRUPOS.filter((g) => g.titulo === "Estrutura") : GRUPOS;
   return (
     <nav aria-label="Principal" className="space-y-6">
-      {GRUPOS.map((g, i) => (
+      {grupos.map((g, i) => (
         <div key={i}>
           {g.titulo && <p className="mb-2 px-3 text-[11px] font-medium uppercase tracking-wider text-white/40">{g.titulo}</p>}
           <ul className="space-y-0.5">
@@ -81,6 +83,6 @@ export function ListaNavegacao({ atual }: { atual: string }) {
   );
 }
 
-export function Navegacao() {
-  return <ListaNavegacao atual={usePathname()} />;
+export function Navegacao({ soEstrutura = false }: { soEstrutura?: boolean }) {
+  return <ListaNavegacao atual={usePathname()} soEstrutura={soEstrutura} />;
 }

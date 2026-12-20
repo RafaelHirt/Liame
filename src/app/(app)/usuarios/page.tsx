@@ -21,7 +21,7 @@ type Linha = {
 };
 
 async function Conteudo() {
-  const s = await obterSessao();
+  const s = await obterSessao({ uso: "estrutura" });
   if (!s.eAdmin) {
     return (
       <>

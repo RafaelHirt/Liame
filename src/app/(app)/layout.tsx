@@ -2,13 +2,26 @@ import { Suspense } from "react";
 import { BuscaTopo } from "@/components/busca-topo";
 import { Marca } from "@/components/marca";
 import { ListaNavegacao, Navegacao } from "@/components/navegacao";
-import { iniciais, ROTULO_PAPEL } from "@/lib/formato";
+import { type AreaDoMenu, MenuUsuario } from "@/components/menu-usuario";
+import { perfisAtuantes } from "@/lib/atuacao";
+import { ROTULO_PAPEL } from "@/lib/formato";
 import { obterSessao } from "@/lib/sessao";
-import { sair } from "../login/actions";
+import { criarClienteServidor } from "@/lib/supabase/server";
 
 async function Topo() {
-  const s = await obterSessao();
+  const s = await obterSessao({ uso: "estrutura" });
   const papeis = [...new Set(s.perfisNaEntidade.map((p) => ROTULO_PAPEL[p.papel]))].join(" · ");
+  // Áreas em que a pessoa pode estar (menu no nome): só as atuantes, e só quando a entidade está ativa.
+  const atuantes = s.entidade.situacao === "ativa" ? perfisAtuantes(s) : [];
+  const supabase = await criarClienteServidor();
+  const { data: caminhos } = atuantes.length
+    ? await supabase.from("vw_area").select("id, caminho").in("id", atuantes.map((p) => p.area_id!))
+    : { data: [] as { id: string; caminho: string }[] };
+  const areas: AreaDoMenu[] = atuantes.map((p) => ({
+    id: p.id,
+    caminho: caminhos?.find((c) => c.id === p.area_id)?.caminho ?? s.entidade.sigla,
+    papel: ROTULO_PAPEL[p.papel],
+  }));
   return (
     <div className="flex items-center justify-between gap-4">
       <div className="min-w-0">
@@ -18,21 +31,25 @@ async function Topo() {
       <Suspense fallback={null}>
         <BuscaTopo />
       </Suspense>
-      <div className="flex items-center gap-3">
-        <div className="hidden text-right sm:block">
-          <p className="text-sm font-medium" data-testid="usuario-nome">{s.nome}</p>
-          <p className="text-xs text-apagado">{papeis}</p>
-        </div>
-        <span className="grid size-9 place-items-center rounded-full bg-marca text-xs font-semibold text-white" aria-hidden="true">
-          {iniciais(s.nome)}
-        </span>
-        <form action={sair}>
-          <button type="submit" className="rounded-lg px-2 py-1 text-sm text-apagado hover:text-perigo">
-            Sair
-          </button>
-        </form>
-      </div>
+      <MenuUsuario nome={s.nome} papeis={papeis} areas={areas.length > 1 ? areas : []} />
     </div>
+  );
+}
+
+async function NavegacaoDaSessao() {
+  const s = await obterSessao({ uso: "estrutura" });
+  return <Navegacao soEstrutura={s.entidade.situacao !== "ativa"} />;
+}
+
+/** Entidade em implantação: a administração configura a estrutura; nada operacional até a ativação. */
+async function AvisoImplantacao() {
+  const s = await obterSessao({ uso: "estrutura" });
+  if (s.entidade.situacao === "ativa") return null;
+  return (
+    <p className="mb-6 rounded-lg bg-alerta-suave px-4 py-3 text-sm text-alerta" role="status" data-testid="aviso-implantacao">
+      {s.entidade.sigla} está em implantação. Configure unidades, áreas, especialidades e organograma; o trabalho com processos começa quando a equipe
+      Liame ativar a entidade.
+    </p>
   );
 }
 
@@ -42,7 +59,7 @@ export default function LayoutApp({ children }: LayoutProps<"/">) {
       <aside className="nao-imprimir bg-lateral px-4 py-6 text-white md:sticky md:top-0 md:h-dvh">
         <Marca className="mb-8 px-3 text-base" />
         <Suspense fallback={<ListaNavegacao atual="" />}>
-          <Navegacao />
+          <NavegacaoDaSessao />
         </Suspense>
       </aside>
       <div className="min-w-0">
@@ -51,7 +68,12 @@ export default function LayoutApp({ children }: LayoutProps<"/">) {
             <Topo />
           </Suspense>
         </header>
-        <main className="mx-auto max-w-6xl px-6 py-8 md:px-10">{children}</main>
+        <main className="mx-auto max-w-6xl px-6 py-8 md:px-10">
+          <Suspense fallback={null}>
+            <AvisoImplantacao />
+          </Suspense>
+          {children}
+        </main>
       </div>
     </div>
   );

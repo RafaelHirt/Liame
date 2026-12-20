@@ -34,7 +34,7 @@ export type Sessao = {
  * suspensas e, para quem não é da administração, as em implantação). Conta da equipe Liame não
  * tem perfil: vai para o /liame, com sessão própria.
  */
-export async function obterSessao(): Promise<Sessao> {
+export async function obterSessao(opcoes: { uso?: "operacao" | "estrutura" } = {}): Promise<Sessao> {
   const supabase = await criarClienteServidor();
   const { data } = await supabase.auth.getClaims();
   const claims = data?.claims;
@@ -62,6 +62,8 @@ export async function obterSessao(): Promise<Sessao> {
     redirect("/login?erro=sem-perfil");
   }
 
+  // Em implantação, só a estrutura (a administração configura; nada operacional até a ativação).
+  if (entidade.situacao !== "ativa" && (opcoes.uso ?? "operacao") === "operacao") redirect("/estrutura");
   const perfisNaEntidade = lista.filter((p) => p.entidade_id === entidade.id);
   return {
     userId: claims.sub,

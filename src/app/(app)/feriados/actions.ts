@@ -8,7 +8,7 @@ import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
 export async function criarFeriado(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
-  const s = await obterSessao();
+  const s = await obterSessao({ uso: "estrutura" });
   if (!s.eAdmin) return { mensagem: "Só a administração da entidade cadastra feriados." };
   const r = z
     .object({
@@ -25,7 +25,7 @@ export async function criarFeriado(_: EstadoForm, dados: FormData): Promise<Esta
 }
 
 export async function alternarFeriado(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
-  const s = await obterSessao();
+  const s = await obterSessao({ uso: "estrutura" });
   if (!s.eAdmin) return { mensagem: "Só a administração da entidade altera feriados." };
   const r = z
     .object({ id: z.uuid(), ativo: z.enum(["true", "false"]).transform((v) => v === "true") })

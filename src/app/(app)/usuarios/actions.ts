@@ -8,7 +8,7 @@ import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
 async function exigirAdmin() {
-  const s = await obterSessao();
+  const s = await obterSessao({ uso: "estrutura" });
   if (!s.eAdmin) return { erro: { mensagem: "Só a administração da entidade altera perfis." } as EstadoForm };
   return { sessao: s };
 }

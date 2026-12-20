@@ -25,7 +25,7 @@ function primeiraMensagem(erro: z.ZodError): string {
 
 /** Garante que quem chama é admin da entidade em uso (o RLS também bloqueia; aqui damos uma mensagem clara). */
 async function exigirAdmin() {
-  const s = await obterSessao();
+  const s = await obterSessao({ uso: "estrutura" });
   if (!s.eAdmin) return { erro: { mensagem: "Só a administração da entidade altera a estrutura." } as EstadoForm };
   return { sessao: s };
 }
@@ -176,4 +176,50 @@ export async function redistribuirProcessos(_: EstadoForm, dados: FormData): Pro
     r2.retornos_cancelados ? `${r2.retornos_cancelados} retorno(s) programado(s) cancelado(s), com registro no andamento` : null,
   ].filter(Boolean);
   return { ok: true, mensagem: `${partes.join("; ")}.` };
+}
+
+const idOpcional = z.union([z.uuid(), z.literal("")]).transform((v) => v || null);
+
+/**
+ * Fase 2.5a: a administração edita o nome, a especialidade e o "ligada a" da área (a sigla não
+ * muda). O banco confere as regras do organograma e registra antes → depois.
+ */
+export async function salvarArea(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
+  const { sessao, erro } = await exigirAdmin();
+  if (!sessao) return erro;
+  const r = z
+    .object({ id: z.uuid(), nome, especialidade_id: idOpcional, ligada_a_id: idOpcional })
+    .safeParse({
+      id: dados.get("id"),
+      nome: dados.get("nome"),
+      especialidade_id: dados.get("especialidade_id") ?? "",
+      ligada_a_id: dados.get("ligada_a_id") ?? "",
+    });
+  if (!r.success) return { mensagem: primeiraMensagem(r.error) };
+  const { id, ...campos } = r.data;
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.from("area").update(campos).eq("id", id).eq("entidade_id", sessao.entidade.id).select("id");
+  if (error) return { mensagem: mensagemDeErro(error) };
+  if (!data?.length) return { mensagem: "Área não encontrada ou sem permissão." };
+  refresh();
+  return { ok: true, mensagem: "Salvo." };
+}
+
+/** Pede ao Liame uma especialidade que não está no catálogo (a equipe aprova ou recusa). */
+export async function pedirEspecialidade(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
+  const { sessao, erro } = await exigirAdmin();
+  if (!sessao) return erro;
+  const r = z
+    .object({
+      nome: z.string().trim().min(2, "Informe o nome da especialidade.").max(80),
+      motivo: z.string().trim().min(10, "Explique o motivo (10 a 500 caracteres).").max(500, "Explique o motivo (10 a 500 caracteres)."),
+    })
+    .safeParse({ nome: dados.get("nome"), motivo: dados.get("motivo") });
+  if (!r.success) return { mensagem: primeiraMensagem(r.error) };
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("pedir_especialidade", { p_entidade: sessao.entidade.id, p_nome: r.data.nome, p_motivo: r.data.motivo });
+  if (error) return { mensagem: mensagemDeErro(error) };
+  if (!(data as { ok: boolean }).ok) return { mensagem: "Só a administração da entidade pede especialidades." };
+  refresh();
+  return { ok: true, mensagem: "Pedido enviado à equipe Liame." };
 }

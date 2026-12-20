@@ -4,13 +4,25 @@ import { Formulario } from "@/components/formulario";
 import { Cabecalho, Caminho, Carregando, Cartao, estiloCampo, Selo } from "@/components/ui";
 import { type Area, carregarEstrutura } from "@/lib/estrutura";
 import { obterSessao } from "@/lib/sessao";
-import { criarArea, criarOrgao, criarUnidade } from "./actions";
+import { FormLinha } from "@/components/form-linha";
+import { Organograma } from "@/components/organograma";
+import { type Especialidade, listarEspecialidades } from "@/lib/liame";
+import { type AreaOrg, montarArvore, opcoesDeLigacao } from "@/lib/organograma";
+import { criarArea, criarOrgao, criarUnidade, pedirEspecialidade, salvarArea } from "./actions";
 import { BotaoAtivo } from "./botao-ativo";
 import { BotaoDiretoria } from "./botao-diretoria";
 import { RedistribuirProcessos } from "./redistribuir";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
-type Contexto = { processos: Map<string, number>; destinos: { id: string; caminho: string }[] };
+type Contexto = {
+  processos: Map<string, number>;
+  destinos: { id: string; caminho: string }[];
+  /** Fase 2.5a: especialidade e "ligada a" de cada área, e o catálogo. */
+  org: Map<string, AreaOrg>;
+  todas: AreaOrg[];
+  especialidades: Especialidade[];
+};
+const campoPequeno = `${estiloCampo} w-auto py-1.5`;
 
 export const metadata: Metadata = { title: "Unidades e áreas" };
 
@@ -35,6 +47,7 @@ function ListaAreas({ areas, eAdmin, ctx, unidadeAtiva = true }: {
             {a.recebe_ciencia && <Selo tom="info">Recebe ciência</Selo>}
             {!a.ativa && <Selo tom="alerta">Inativa</Selo>}
             {a.ativa && !a.disponivel && <Selo tom="alerta">Indisponível · unidade inativa</Selo>}
+            <SeloEspecialidade area={ctx.org.get(a.id)} especialidades={ctx.especialidades} />
             {(ctx.processos.get(a.id) ?? 0) > 0 && (
               <Selo tom="neutro">
                 {ctx.processos.get(a.id) === 1 ? "1 processo aberto" : `${ctx.processos.get(a.id)} processos abertos`}
@@ -54,9 +67,56 @@ function ListaAreas({ areas, eAdmin, ctx, unidadeAtiva = true }: {
               <BotaoAtivo tabela="area" id={a.id} ativo={a.ativa} rotulo={a.caminho} />
             </span>
           )}
+          {eAdmin && a.ativa && ctx.org.get(a.id) && (
+            <EditarArea area={ctx.org.get(a.id)!} ctx={ctx} />
+          )}
         </li>
       ))}
     </ul>
+  );
+}
+
+function SeloEspecialidade({ area, especialidades }: { area?: AreaOrg; especialidades: Especialidade[] }) {
+  if (!area) return null;
+  const e = especialidades.find((x) => x.id === area.especialidade_id);
+  if (!e) return <Selo tom="neutro">Especialidade a definir</Selo>;
+  return <Selo tom={e.ativa ? "info" : "alerta"}>{`${e.codigo} · ${e.nome}${e.ativa ? "" : " (desativada)"}`}</Selo>;
+}
+
+/** Edição da área pela administração (Fase 2.5a): nome, especialidade e "ligada a"; a sigla não muda. */
+function EditarArea({ area, ctx }: { area: AreaOrg; ctx: Contexto }) {
+  return (
+    <details className="w-full">
+      <summary className="cursor-pointer text-xs text-marca">Editar nome, especialidade ou ligação</summary>
+      <FormLinha
+        key={`${area.id}-${area.nome}-${area.especialidade_id}-${area.ligada_a_id}`}
+        acao={salvarArea}
+        ocultos={{ id: area.id }}
+        rotulo="Salvar"
+        rotuloAcessivel={`Salvar ${area.sigla}`}
+        className="mt-2"
+      >
+        <input name="nome" defaultValue={area.nome} required maxLength={200} aria-label={`Nome de ${area.sigla}`} className={`${campoPequeno} min-w-48 flex-1`} />
+        <select name="especialidade_id" defaultValue={area.especialidade_id ?? ""} aria-label={`Especialidade de ${area.sigla}`} className={campoPequeno}>
+          <option value="">A definir</option>
+          {ctx.especialidades
+            .filter((e) => e.ativa || e.id === area.especialidade_id)
+            .map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.codigo} · {e.nome}
+              </option>
+            ))}
+        </select>
+        <select name="ligada_a_id" defaultValue={area.ligada_a_id ?? ""} aria-label={`${area.sigla} ligada a`} className={campoPequeno}>
+          <option value="">Topo (sem ligação)</option>
+          {opcoesDeLigacao(area, ctx.todas).map((o) => (
+            <option key={o.id} value={o.id}>
+              Ligada a {o.sigla}
+            </option>
+          ))}
+        </select>
+      </FormLinha>
+    </details>
   );
 }
 
@@ -83,7 +143,7 @@ function CamposArea({ unidadeId }: { unidadeId: string | null }) {
 }
 
 async function Conteudo() {
-  const s = await obterSessao();
+  const s = await obterSessao({ uso: "estrutura" });
   const { unidades, areas, orgaos } = await carregarEstrutura(s.entidade.id);
   const daEntidade = areas.filter((a) => !a.unidade_id);
   // Processos com providências abertas por área (o admin vê todos os da entidade).
@@ -94,7 +154,24 @@ async function Conteudo() {
     ? await supabase.from("vw_area_processos").select("area_id, abertos").eq("entidade_id", s.entidade.id)
     : { data: [] as { area_id: string; abertos: number }[] };
   const processos = new Map<string, number>((abertas ?? []).map((l) => [l.area_id, l.abertos]));
-  const ctx: Contexto = { processos, destinos: areas.filter((a) => a.disponivel).map((a) => ({ id: a.id, caminho: a.caminho })) };
+  const [org, especialidades, pessoas] = await Promise.all([
+    supabase
+      .from("area")
+      .select("id, unidade_id, sigla, nome, e_diretoria, ativa, ligada_a_id, especialidade_id")
+      .eq("entidade_id", s.entidade.id)
+      .range(0, 999),
+    listarEspecialidades(),
+    s.eAdmin ? supabase.rpc("pessoas_por_area", { p_entidade: s.entidade.id }) : Promise.resolve({ data: [] }),
+  ]);
+  const todas = (org.data ?? []) as AreaOrg[];
+  const ctx: Contexto = {
+    processos,
+    destinos: areas.filter((a) => a.disponivel).map((a) => ({ id: a.id, caminho: a.caminho })),
+    org: new Map(todas.map((a) => [a.id, a])),
+    todas,
+    especialidades,
+  };
+  const contagem = new Map(((pessoas.data ?? []) as { area_id: string; pessoas: number }[]).map((p) => [p.area_id, p.pessoas]));
 
   return (
     <>
@@ -158,6 +235,26 @@ async function Conteudo() {
                 <input name="sigla" required maxLength={12} placeholder="Sigla" aria-label="Sigla da nova unidade" className={estiloCampo} />
                 <input name="nome" required maxLength={200} placeholder="Nome da unidade (hospital, UPA…)" aria-label="Nome da nova unidade" className={estiloCampo} />
               </div>
+            </Formulario>
+          </Cartao>
+        )}
+
+        <Cartao titulo="Organograma">
+          <p className="mb-3 text-sm text-apagado">
+            Quem está ligado a quem, da entidade às gerências. É informação: não muda quem vê cada processo.
+            {s.eAdmin && " Para mudar, use “Editar” em cada área."}
+          </p>
+          <Organograma arvore={montarArvore(todas, contagem)} especialidades={especialidades} />
+        </Cartao>
+
+        {s.eAdmin && (
+          <Cartao titulo="Pedir especialidade nova">
+            <p className="mb-3 text-sm text-apagado">
+              As especialidades são um catálogo único do Liame. Se nenhuma serve para uma área, peça à equipe Liame.
+            </p>
+            <Formulario acao={pedirEspecialidade} rotulo="Enviar pedido" className="space-y-2">
+              <input name="nome" required maxLength={80} placeholder="Nome (ex.: Residência Médica)" aria-label="Nome da especialidade pedida" className={estiloCampo} />
+              <textarea name="motivo" required minLength={10} maxLength={500} rows={2} placeholder="Por que a entidade precisa dela" aria-label="Motivo do pedido" className={estiloCampo} />
             </Formulario>
           </Cartao>
         )}

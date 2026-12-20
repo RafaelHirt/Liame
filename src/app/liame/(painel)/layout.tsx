@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { Marca } from "@/components/marca";
-import { NavegacaoLiame } from "@/components/navegacao-liame";
+import { ListaNavegacaoLiame, NavegacaoLiame } from "@/components/navegacao-liame";
 import { iniciais } from "@/lib/formato";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
 import { sair } from "../../login/actions";
@@ -42,7 +42,9 @@ export default function LayoutLiame({ children }: LayoutProps<"/liame">) {
             Ambiente Liame
           </span>
         </div>
-        <NavegacaoLiame />
+        <Suspense fallback={<ListaNavegacaoLiame atual="" />}>
+          <NavegacaoLiame />
+        </Suspense>
       </aside>
       <div className="min-w-0">
         <header className="nao-imprimir border-b border-linha bg-cartao/70 px-4 py-3 backdrop-blur sm:px-6 md:px-10">
