@@ -71,7 +71,9 @@ test.describe.serial("ferramentas da área", () => {
     await marcar.getByLabel("Marcador", { exact: true }).selectOption({ label: marcador });
     await marcar.getByLabel("Texto do marcador").fill("ofício enviado");
     await marcar.getByRole("button", { name: "Marcar" }).click();
-    await expect(page.getByTestId("marcadores-processo").locator(`[data-marcador="${marcador}"]`)).toContainText("ofício enviado");
+    // O histórico repete o selo: confere o da marcação atual (o primeiro).
+    await expect(page.getByTestId("marcadores-processo").locator(`[data-marcador="${marcador}"]`).first()).toContainText("ofício enviado");
+    await expect(page.getByTestId("historico-marcadores")).toContainText("Juliana Costa marcou");
 
     const acompanhar = page.getByRole("form", { name: "Acompanhar processo" });
     await acompanhar.getByLabel("Grupo", { exact: true }).selectOption({ label: grupo });
