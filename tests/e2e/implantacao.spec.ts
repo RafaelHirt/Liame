@@ -226,6 +226,11 @@ test.describe("menu no nome e regra de recebimento", () => {
        on conflict (id) do update set ativo = true`,
       [HELENA_GEFIN, HELENA_DIR, HELENA, FAUR, UPAN, UPAN_GEFIN, UPAN_DIR],
     );
+    // O seed marca as linhas abertas como recebidas; aqui o processo chega "não visualizado" na GEFIN.
+    await banco("update processo_area set recebida_em = null, recebida_por = null where processo_id = $1 and area_id = $2", [
+      PROCESSO_FAUR,
+      UPAN_GEFIN,
+    ]);
   });
   test.afterAll(async () => {
     await banco("update perfil set ativo = false where id in ($1, $2)", [HELENA_GEFIN, HELENA_DIR]);
