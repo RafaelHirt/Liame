@@ -145,6 +145,8 @@ test("equipe entra só com segundo fator e monta uma entidade até faltar só o 
   const novaArea = async (sigla: string, nome: string, especialidade: string, opcoes: { diretoria?: boolean; ligadaA?: string } = {}) => {
     const resumo = page.getByText("Nova área", { exact: true });
     if (!(await page.getByLabel("Sigla da nova área").isVisible())) await resumo.click();
+    // Já vem na unidade em exibição (a HOSP, criada nesta mesma tela).
+    await expect(page.getByLabel("Onde fica a área").locator("option:checked")).toHaveText("Unidade HOSP");
     await page.getByLabel("Sigla da nova área").fill(sigla);
     await page.getByLabel("Nome da nova área").fill(nome);
     await page.getByLabel("Especialidade da nova área").selectOption({ label: especialidade });

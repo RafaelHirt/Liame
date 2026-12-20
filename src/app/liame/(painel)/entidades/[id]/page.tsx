@@ -213,9 +213,11 @@ async function Conteudo({ params, busca }: { params: Promise<{ id: string }>; bu
             <div className="space-y-5">
               {tabelaAreas(corporativas, `Corporativas (nível da entidade ${e.sigla})`)}
               {unidade && tabelaAreas(daUnidade, `Unidade ${unidade.sigla}`)}
-              <details className="rounded-lg border border-dashed border-linha p-3" open={areas.length === 0}>
+              {/* Em implantação fica aberto: cria várias áreas seguidas, sem reabrir a cada uma. */}
+              <details className="rounded-lg border border-dashed border-linha p-3" open={areas.length === 0 || e.situacao === "implantacao"}>
                 <summary className="cursor-pointer text-sm font-medium text-marca">Nova área</summary>
-                <Formulario acao={criarAreaLiame} rotulo="Criar área" className="mt-3 space-y-2">
+                {/* key: com a unidade nova (ou outra em exibição), o formulário remonta já nela. */}
+                <Formulario key={unidade?.id ?? "corporativa"} acao={criarAreaLiame} rotulo="Criar área" className="mt-3 space-y-2">
                   <input type="hidden" name="entidade_id" value={e.id} />
                   <div className="grid gap-2 sm:grid-cols-[1fr_120px_2fr]">
                     <select name="unidade_id" defaultValue={unidade?.id ?? ""} aria-label="Onde fica a área" className={estiloCampo}>
