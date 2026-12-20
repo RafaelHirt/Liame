@@ -73,6 +73,7 @@ async function entrarEquipe(page: Page) {
     await cadastrarFator(page, "Contingência");
   } else {
     await expect(page.getByRole("heading", { name: "Digite o código do autenticador" })).toBeVisible();
+    await page.getByRole("radio", { name: "Celular" }).check();
     await proximoPasso();
     await page.getByLabel("Código de 6 números").fill(codigoTotp(segredos[0]!));
     await page.getByRole("button", { name: "Entrar no Ambiente Liame" }).click();

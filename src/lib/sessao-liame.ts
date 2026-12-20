@@ -14,7 +14,9 @@ export async function fatoresTotp(): Promise<FatorTotp[]> {
   if (error) throw new Error("Não foi possível consultar o segundo fator.");
   return (data?.all ?? [])
     .filter((f) => f.factor_type === "totp")
-    .map((f) => ({ id: f.id, nome: f.friendly_name ?? "Autenticador", verificado: f.status === "verified", criadoEm: f.created_at }));
+    .map((f) => ({ id: f.id, nome: f.friendly_name ?? "Autenticador", verificado: f.status === "verified", criadoEm: f.created_at }))
+    // Ordem estável (o Auth não garante): o principal, cadastrado primeiro, vem marcado na verificação.
+    .sort((a, b) => a.criadoEm.localeCompare(b.criadoEm) || a.id.localeCompare(b.id));
 }
 
 /** Fatores exigidos por conta da equipe (D5): o principal e o de contingência. */
