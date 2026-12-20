@@ -60,14 +60,17 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
               className={estiloCampo}
             />
           </label>
-          <label className="sm:col-span-2">
-            <span className={rotuloCampo}>Assunto</span>
-            <input name="assunto" required minLength={3} maxLength={200} aria-describedby="orientacao-dados-pessoais" className={estiloCampo} />
-            <span id="orientacao-dados-pessoais" role="note" data-testid="orientacao-dados-pessoais" className="mt-1 block text-xs text-info">
+          <div className="sm:col-span-2">
+            <label className="block">
+              <span className={rotuloCampo}>Assunto</span>
+              <input name="assunto" required minLength={3} maxLength={200} aria-describedby="orientacao-dados-pessoais" className={estiloCampo} />
+            </label>
+            {/* Fora do label: a dica descreve o campo (aria-describedby), não faz parte do nome dele. */}
+            <p id="orientacao-dados-pessoais" role="note" data-testid="orientacao-dados-pessoais" className="mt-1 text-xs text-info">
               Assunto e objeto aparecem nas listas. Não escreva neles nome, CPF, prontuário ou diagnóstico: descreva de forma
               genérica (ex.: “Solicitação de prontuário de paciente”). Dados pessoais ficam só no texto do documento.
-            </span>
-          </label>
+            </p>
+          </div>
           <label className="sm:col-span-2">
             <span className={rotuloCampo}>Objeto (o que o órgão pede)</span>
             <textarea name="objeto" rows={2} maxLength={2000} aria-describedby="orientacao-dados-pessoais" className={estiloCampo} />
