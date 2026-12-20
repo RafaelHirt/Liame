@@ -595,6 +595,10 @@ unidades, milhares de usuários e dezenas de milhares de processos. Medir:
   incluindo a revisão de índices;
 - comportamento com muitos usuários simultâneos.
 
+- montagem do organograma em estruturas grandes: calcular a hierarquia (subordinadas e opções
+  de ligação) uma vez por tela e reaproveitar nos formulários, em vez de percorrer a lista para
+  cada área (sugestão do Codex na auditoria do PR #9).
+
 As metas de desempenho saem dessa fase. As metas de tempo real estão na seção seguinte.
 
 ## Fases futuras registradas (pedido do Rafael, 20/12/2026; cada uma com plano e revisão próprios)
@@ -753,6 +757,7 @@ plano: 3 bloqueantes, 6 importantes e 3 sugestões. Tudo foi incorporado abaixo:
 | D4 | "Ver como" | Só na homologação, bloqueado fora dela no servidor e no banco. | ✅ **Aprovada** |
 | D5 | Segundo fator (MFA) da equipe Liame | **Obrigatório desde a 2.5a**, mesmo na homologação: e-mail e senha → código de 6 dígitos do aplicativo autenticador (Google ou Microsoft Authenticator) → Ambiente Liame. Usa o TOTP do Supabase Auth, sem custo, com recuperação segura (seção própria). | ✅ **Aprovada** |
 | D6 | Estados da entidade | `implantacao` → `ativa` ⇄ `suspensa`, com a regra central e a matriz da seção "Estados da entidade". | ✅ **Aprovada**, com os ajustes da 2ª auditoria |
+| D7 | Autenticação de quem não é da equipe | **Equipe Liame:** autenticador obrigatório (D5). **Usuários das entidades:** login do dia a dia com e-mail e senha, sem segundo fator obrigatório. A autenticação adicional para **assinar documentos** fica para a futura fase de assinatura eletrônica. | ✅ **Decisão do Rafael (20/12/2026, auditoria do PR #9)** |
 
 ### Onde roda
 
