@@ -23,6 +23,8 @@ desempenho → homologação e produção separadas → 2.4 caminho da resposta 
 | Testes de desempenho (Fase 2.3.2) | 📝 | Recomendação do Codex. Volume fictício (30+ unidades, milhares de usuários), tempos do Início, Controle, Pesquisa e encaminhamento, planos de consulta e índices. |
 | Aprendizado entre entidades com segurança | 💡 aprovado em princípio | Decisão do Rafael (20/12/2026). Contrato com cada entidade (revogável), anonimização antes de sair da entidade, base compartilhada separada, só padrões de classificação (nunca documentos), avaliação de LGPD. Até a fase ser aprovada, vale o isolamento total. |
 | Nível de acesso sigiloso | 💡 | Adiado da 2.2. |
+| Separar as funções da equipe Liame | 💡 | Sugestão do Codex (2ª auditoria da 2.5). Na 2.5 há um papel único de equipe. Quando a equipe crescer: Proprietário (administração geral), Implantação (entidades e estrutura), Suporte (consultas supervisionadas), Comercial (cadastro e acompanhamento comercial), Monitor (acompanhamento das unidades). |
+| Retenção do registro administrativo | 💡 | Proposta de 5 anos, a confirmar juridicamente na fase de produção. |
 
 ## 🧭 Usabilidade
 
@@ -39,8 +41,9 @@ desempenho → homologação e produção separadas → 2.4 caminho da resposta 
 
 | Ideia | Situação | Observações |
 |---|---|---|
-| **Ambiente Liame + ambiente do cliente (na homologação)** | 📝 plano em revisão (PR #8, Fase 2.5) | Pedido do Rafael (20/12/2026). A homologação é o Supabase e a Netlify de demonstração de hoje. **Ambiente Liame** (dono do sistema): a equipe Liame cria a entidade e configura cada unidade. **Ambiente do cliente**: perfis da entidade editam o organograma, criam áreas, fazem vínculos e criam usuários. Muda o modelo de dados central e as regras de acesso: plano + revisão do Codex + aprovação. Decisão pendente: como criar usuários (convite por e-mail envia para fora; alternativa é senha inicial). |
+| **Ambiente Liame + ambiente do cliente (na homologação)** | 📝 plano v3 em revisão final (PR #8, Fase 2.5; D1–D6 aprovadas) | Pedido do Rafael (20/12/2026). A homologação é o Supabase e a Netlify de demonstração de hoje. **Ambiente Liame** (dono do sistema): a equipe Liame cria a entidade e configura cada unidade. **Ambiente do cliente**: perfis da entidade editam o organograma, criam áreas, fazem vínculos e criam usuários. Muda o modelo de dados central e as regras de acesso: plano + revisão do Codex + aprovação. Decisão pendente: como criar usuários (convite por e-mail envia para fora; alternativa é senha inicial). |
 | "Ver como" outro usuário (homologação) | 💡 | Pedido do Rafael (20/12/2026). No ambiente Liame, a equipe escolhe um usuário e vê o Liame como ele vê, para conferir a experiência. Proposta: só leitura (sem agir em nome de ninguém), cada uso registrado, faixa visível "Vendo como Fulano"; em produção, só com autorização da entidade. Entrada pelo menu no nome do usuário. Planejar junto com o ambiente Liame. |
+| Linha do tempo da implantação da entidade | 💡 | Sugestão do Codex (2ª auditoria da 2.5). No painel da entidade: "10/01 Implantação iniciada · 12/01 Estrutura configurada · 13/01 Administrador ativado · 15/01 Entidade ativada", montada a partir do registro administrativo. |
 | Especialidades + organograma | 📝 | Catálogo fechado mantido pelo Liame (Financeiro, Jurídico, Glosas, Residência, Investimento, Assistencial...). Cada área recebe uma; novas são pedidas ao Liame. Organograma: "ligada diretamente a" (ex.: Gerência de Planejamento · Financeiro · ligada à Superintendência de Planejamento). Classificação manual primeiro, para juntar exemplos para o ML. Planejar junto com o item anterior. |
 | Fase 2.4 · Caminho da resposta | 💡 | Elaborar → aprovar → registrar envio → comprovar envio → confirmar recebimento; barra de etapas; processo de origem no Estado/SEI. |
 | PDF do ofício | 💡 | Anexar o arquivo (dados pessoais e de saúde), texto/OCR, registro de cada acesso. Antes da IA. |
@@ -48,9 +51,9 @@ desempenho → homologação e produção separadas → 2.4 caminho da resposta 
 | Fase 4 · Monitor e diretoria | 💡 | Huddle (vencidos, ≤3 dias, parados 4+), pauta, cobranças, painel, PDF. |
 | Fase 5 · Aprendizado (ML) | 💡 | Sugestão de área e de resposta, aprendizado contínuo só com decisões humanas, taxa de acerto por especialidade visível. Rafael fornece exemplos sem dados sensíveis. |
 | Fase 6 · E-mail | 💡 | Endereço por entidade; o ofício cai numa primeira caixa e vai para a caixa sugerida, sempre com confirmação humana. |
-| **Minhas tarefas em Kanban** | 💡 | Pedido do Rafael (20/12/2026). Quadro pessoal com colunas (ex.: A fazer · Fazendo · Feito), cartões que se arrastam e podem ou não apontar para um processo. Pessoal: só a própria pessoa vê. |
+| **Minhas tarefas em Kanban** | 💡 | Pedido do Rafael (20/12/2026). Quadro pessoal com colunas (ex.: A fazer · Fazendo · Feito), cartões que se arrastam e podem ou não apontar para um processo. Pessoal: só a própria pessoa vê. **Mover uma tarefa para "Feito" nunca conclui o processo formal** (observação do Codex). |
 | **Minhas anotações** | 💡 | Pedido do Rafael (20/12/2026). Bloco pessoal de notas, separado da anotação da área (Fase 2.2), que é da área inteira. Pode ter dados pessoais: mesmas regras de LGPD. |
-| **Meu calendário integrado ao e-mail** | 💡 | Pedido do Rafael (20/12/2026). Agenda com prazos dos processos e compromissos, sincronizada com Outlook/Microsoft 365 ou Google. **Troca dados com serviço de fora:** decisão própria do Rafael (provedor, o que sai, LGPD) antes de planejar. Substitui o item "agenda" de "Chat, agenda, integrações". |
+| **Meu calendário integrado ao e-mail** | 💡 | Pedido do Rafael (20/12/2026). Agenda com prazos dos processos e compromissos, sincronizada com Outlook/Microsoft 365 ou Google. **Troca dados com serviço de fora:** decisão própria do Rafael (provedor, o que sai, LGPD) antes de planejar. Substitui o item "agenda" de "Chat, agenda, integrações". O Codex recomenda deixar a integração externa para uma etapa posterior. |
 | Assinatura eletrônica (gov.br, DocuSign, Clicksign) | 💡 | Adiado da 2.2. Depois da Fase 3; envia documentos para fora. |
 | Chat com monitores, integrações (SGH, RH, Financeiro) | 💡 | Só arquitetura preparada, por enquanto. |
 
