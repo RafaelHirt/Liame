@@ -63,6 +63,26 @@ const POR_MOTIVO: Record<string, string> = {
   so_providencias: "Só quem tem o processo para providências assume. Para conhecimento, registre a ciência.",
   ja_atribuido: "Este processo acabou de ser assumido por outra pessoa. A tela foi atualizada.",
   filtro_invalido: "Filtro inválido. Escolha um dos contadores.",
+  // Fase 2.5a · implantação, equipe Liame, especialidades e organograma
+  entidade_indisponivel:
+    "A entidade não está disponível para uso: está em implantação ou suspensa. Fale com a administração da entidade.",
+  identidade_misturada:
+    "Esta conta não pode ser da equipe Liame e de uma entidade ao mesmo tempo. Use contas separadas.",
+  ultima_equipe: "Esta é a última conta ativa da equipe Liame e não pode ser desativada.",
+  ultimo_administrador:
+    "Este é o último administrador ativo da entidade. Cadastre outro administrador antes ou peça o procedimento emergencial à equipe Liame.",
+  organograma_ciclo: "Essa ligação formaria um ciclo no organograma: a área ficaria abaixo dela mesma.",
+  organograma_superior_inativa: "A área superior escolhida está inativa.",
+  organograma_corporativa: "Área corporativa só pode ficar ligada a outra área corporativa.",
+  organograma_outra_unidade: "A área só pode ficar ligada a uma área da mesma unidade ou a uma área corporativa.",
+  area_com_subordinadas: "Há áreas ativas ligadas a esta. Mude a ligação delas no organograma antes de desativá-la.",
+  especialidade_invalida: "Especialidade inválida ou desativada. Escolha uma do catálogo.",
+  codigo_permanente: "O código da especialidade é permanente e não pode ser alterado.",
+  justificativa_invalida: "Escreva uma justificativa de 10 a 500 caracteres.",
+  transicao_invalida: "Essa mudança de situação não é permitida para a entidade.",
+  implantacao_incompleta: "A implantação ainda tem itens obrigatórios pendentes. Confira o painel antes de ativar.",
+  pedido_respondido: "Este pedido já foi respondido.",
+  nao_encontrado: "Registro não encontrado. Recarregue a página.",
 };
 
 /** Recusa de "assumir" porque outra pessoa assumiu antes: a mensagem traz o nome (detail do banco). */

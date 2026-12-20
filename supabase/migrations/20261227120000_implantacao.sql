@@ -794,6 +794,11 @@ begin
   end loop;
 end $$;
 
--- Leitura das tabelas novas: o RLS decide quem vê cada linha. Gravação só pelas funções acima
--- (security definer). equipe_liame não é exposta: o app consulta public.minha_equipe_liame().
+-- Permissões explícitas: no Supabase, tabelas novas em public nascem com todas as permissões para
+-- anon e authenticated (inclusive TRUNCATE, que ignora o RLS). Revoga tudo e concede só a leitura;
+-- o RLS decide quem vê cada linha. Gravação só pelas funções acima (security definer).
+-- equipe_liame não é exposta: o app consulta public.minha_equipe_liame().
+revoke all on table public.equipe_liame, public.registro_administrativo, public.especialidade,
+  public.pedido_especialidade from public, anon, authenticated;
+revoke all on sequence public.registro_administrativo_id_seq from public, anon, authenticated;
 grant select on table public.registro_administrativo, public.especialidade, public.pedido_especialidade to authenticated;

@@ -16,6 +16,13 @@ create schema if not exists auth;
 grant usage on schema auth to anon, authenticated, service_role;
 grant usage on schema public to anon, authenticated, service_role;
 
+-- Como no Supabase: tudo o que for criado em public nasce com todas as permissões para os papéis
+-- da API. Cada migração precisa revogar explicitamente (revisão da 2.5a: sem isto, a falta de um
+-- `revoke` só aparecia no CI).
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+
 create table if not exists auth.users (
   instance_id uuid,
   id uuid primary key,

@@ -510,6 +510,33 @@ describe("último administrador", () => {
 
 // ------------------------------------------------------------------------------------------------
 describe("teste de catálogo (proteção complementar dos testes funcionais)", () => {
+  it("permissões das tabelas: anon não tem nenhuma; authenticated nunca apaga nem trunca; tabelas da plataforma só leitura", async () => {
+    // No Supabase, tabelas novas em public nascem com todas as permissões para anon e authenticated
+    // (o dublê local imita isso). Cada migração precisa revogar explicitamente.
+    const indevidas = await q(`
+      select grantee || ' ' || table_name || ' ' || privilege_type as p from information_schema.role_table_grants
+      where table_schema = 'public' and grantee in ('anon', 'authenticated')
+        and (grantee = 'anon' or privilege_type in ('DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'))
+      order by 1`);
+    expect(indevidas.map((r) => r.p)).toEqual([]);
+    const plataforma = await q(`
+      select table_name || ' ' || string_agg(privilege_type, ',' order by privilege_type) as p
+      from information_schema.role_table_grants
+      where table_schema = 'public' and grantee = 'authenticated'
+        and table_name in ('equipe_liame', 'registro_administrativo', 'especialidade', 'pedido_especialidade')
+      group by table_name order by 1`);
+    expect(plataforma.map((r) => r.p)).toEqual(["especialidade SELECT", "pedido_especialidade SELECT", "registro_administrativo SELECT"]);
+    const funcoesAnon = await q(`
+      select p.oid::regprocedure::text as f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute') order by 1`);
+    expect(funcoesAnon.map((r) => r.f)).toEqual([]);
+    // As funções de privado ficam fora do alcance: sem USAGE no schema, nada ali é chamável pela API.
+    const usoPrivado = await um(
+      "select has_schema_privilege('anon', 'privado', 'usage') as anon, has_schema_privilege('authenticated', 'privado', 'usage') as autenticado",
+    );
+    expect(usoPrivado.anon).toBe(false);
+  });
+
   it("nenhuma função ou política lê perfil.ativo sem a regra central, salvo exceções justificadas", async () => {
     // Exceções: não decidem acesso de quem chama.
     const EXCECOES: Record<string, string> = {
