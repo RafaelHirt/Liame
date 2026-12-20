@@ -68,13 +68,13 @@ test.describe.serial("ferramentas da área", () => {
     await expect(page.getByTestId("andamento")).not.toContainText("Cobrar planilha");
 
     const marcar = page.getByRole("form", { name: "Aplicar marcador" });
-    await marcar.getByLabel("Marcador").selectOption({ label: marcador });
+    await marcar.getByLabel("Marcador", { exact: true }).selectOption({ label: marcador });
     await marcar.getByLabel("Texto do marcador").fill("ofício enviado");
     await marcar.getByRole("button", { name: "Marcar" }).click();
     await expect(page.getByTestId("marcadores-processo").locator(`[data-marcador="${marcador}"]`)).toContainText("ofício enviado");
 
     const acompanhar = page.getByRole("form", { name: "Acompanhar processo" });
-    await acompanhar.getByLabel("Grupo").selectOption({ label: grupo });
+    await acompanhar.getByLabel("Grupo", { exact: true }).selectOption({ label: grupo });
     await acompanhar.getByRole("button", { name: "Acompanhar" }).click();
     await expect(page.getByTestId("acompanhamento")).toContainText(`no grupo ${grupo}`);
     await tela(page, "21-ferramentas-no-processo");
