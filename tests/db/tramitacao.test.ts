@@ -1,6 +1,6 @@
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ID, como, conectar } from "./helpers";
+import { ID, como, conectar, emUso } from "./helpers";
 
 let c: Client;
 beforeAll(async () => {
@@ -212,7 +212,7 @@ describe("autuar", () => {
       await c.query(sql, params);
       await c.query(sql, params);
       expect((await nups()).slice(-2)).toEqual(["000453", "000454"]);
-    });
+    }, ID.perfil.marta_direx);
     await c.query("begin");
     try {
       // Helena (admin da FAUR) também atua na FAUR/UPAN/GEFIN: para autuar é preciso estar numa área.
@@ -222,10 +222,12 @@ describe("autuar", () => {
       );
       await c.query("set local role authenticated");
       await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U.helena, role: "authenticated" })]);
+      await emUso(c, rows[0].id); // com dois perfis, o perfil em uso vai no cabeçalho
       const [sql, params] = autuar({ perfil: rows[0].id, unidade: ID.unidade.UPAN, orgao: ID.orgao.SMS_CONT });
       await c.query(sql, params);
       expect(await nups()).toEqual(["000003", "000004"]);
       // Sem área, o admin não autua (só consulta pela Pesquisa).
+      await emUso(c, ID.perfil.helena);
       const [sql2, params2] = autuar({ perfil: ID.perfil.helena, unidade: ID.unidade.UPAN, orgao: ID.orgao.SMS_CONT });
       await recusa(sql2, params2, "sem_area");
     } finally {
@@ -248,7 +250,7 @@ describe("autuar", () => {
     await como(c, usuario, async () => {
       const [sql, params] = autuar(opcoes);
       await recusa(sql, params, hint);
-    });
+    }, "perfil" in opcoes ? opcoes.perfil : undefined);
   });
 
   it("área inativa não recebe processo", async () => {
@@ -259,7 +261,7 @@ describe("autuar", () => {
       );
       const [sql, params] = autuar({ perfil: ID.perfil.marta_direx, areas: [ID.area.NOVA] });
       await recusa(sql, params, "destino_invalido");
-    });
+    }, ID.perfil.marta_direx);
   });
 });
 
