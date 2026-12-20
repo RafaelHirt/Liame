@@ -6,9 +6,10 @@ pela revisão do Codex e sai daqui com o número da fase. A ordem é decisão do
 
 Situação: 💡 ideia · 📝 planejar · 🔨 em andamento · ⏳ pendente (não agora) · ⏸️ suspensa
 
-**Ordem proposta das próximas fases:** ambiente Liame + ambiente do cliente (com especialidades e
-organograma) → 2.3.2 desempenho → 2.4 caminho da resposta → tempo real → PDF do ofício → 3 IA →
-4 Monitor e diretoria → 5 ML → 6 E-mail. Produção quando houver cliente real.
+**Ordem proposta das próximas fases** (recomendação do Codex; decisão do Rafael): 2.5a estrutura e
+Ambiente Liame → 2.5b usuários e convites → 2.5c ver como → segurança e endurecimento → 2.3.2
+desempenho → homologação e produção separadas → 2.4 caminho da resposta → tempo real → PDF → 3 IA
+→ 4 Monitor e diretoria → 5 ML → 6 E-mail.
 
 ## 🔒 Segurança
 
@@ -38,7 +39,7 @@ organograma) → 2.3.2 desempenho → 2.4 caminho da resposta → tempo real →
 
 | Ideia | Situação | Observações |
 |---|---|---|
-| **Ambiente Liame + ambiente do cliente (na homologação)** | 📝 próxima | Pedido do Rafael (20/12/2026). A homologação é o Supabase e a Netlify de demonstração de hoje. **Ambiente Liame** (dono do sistema): a equipe Liame cria a entidade e configura cada unidade. **Ambiente do cliente**: perfis da entidade editam o organograma, criam áreas, fazem vínculos e criam usuários. Muda o modelo de dados central e as regras de acesso: plano + revisão do Codex + aprovação. Decisão pendente: como criar usuários (convite por e-mail envia para fora; alternativa é senha inicial). |
+| **Ambiente Liame + ambiente do cliente (na homologação)** | 📝 plano em revisão (PR #8, Fase 2.5) | Pedido do Rafael (20/12/2026). A homologação é o Supabase e a Netlify de demonstração de hoje. **Ambiente Liame** (dono do sistema): a equipe Liame cria a entidade e configura cada unidade. **Ambiente do cliente**: perfis da entidade editam o organograma, criam áreas, fazem vínculos e criam usuários. Muda o modelo de dados central e as regras de acesso: plano + revisão do Codex + aprovação. Decisão pendente: como criar usuários (convite por e-mail envia para fora; alternativa é senha inicial). |
 | "Ver como" outro usuário (homologação) | 💡 | Pedido do Rafael (20/12/2026). No ambiente Liame, a equipe escolhe um usuário e vê o Liame como ele vê, para conferir a experiência. Proposta: só leitura (sem agir em nome de ninguém), cada uso registrado, faixa visível "Vendo como Fulano"; em produção, só com autorização da entidade. Entrada pelo menu no nome do usuário. Planejar junto com o ambiente Liame. |
 | Especialidades + organograma | 📝 | Catálogo fechado mantido pelo Liame (Financeiro, Jurídico, Glosas, Residência, Investimento, Assistencial...). Cada área recebe uma; novas são pedidas ao Liame. Organograma: "ligada diretamente a" (ex.: Gerência de Planejamento · Financeiro · ligada à Superintendência de Planejamento). Classificação manual primeiro, para juntar exemplos para o ML. Planejar junto com o item anterior. |
 | Fase 2.4 · Caminho da resposta | 💡 | Elaborar → aprovar → registrar envio → comprovar envio → confirmar recebimento; barra de etapas; processo de origem no Estado/SEI. |
@@ -47,8 +48,11 @@ organograma) → 2.3.2 desempenho → 2.4 caminho da resposta → tempo real →
 | Fase 4 · Monitor e diretoria | 💡 | Huddle (vencidos, ≤3 dias, parados 4+), pauta, cobranças, painel, PDF. |
 | Fase 5 · Aprendizado (ML) | 💡 | Sugestão de área e de resposta, aprendizado contínuo só com decisões humanas, taxa de acerto por especialidade visível. Rafael fornece exemplos sem dados sensíveis. |
 | Fase 6 · E-mail | 💡 | Endereço por entidade; o ofício cai numa primeira caixa e vai para a caixa sugerida, sempre com confirmação humana. |
+| **Minhas tarefas em Kanban** | 💡 | Pedido do Rafael (20/12/2026). Quadro pessoal com colunas (ex.: A fazer · Fazendo · Feito), cartões que se arrastam e podem ou não apontar para um processo. Pessoal: só a própria pessoa vê. |
+| **Minhas anotações** | 💡 | Pedido do Rafael (20/12/2026). Bloco pessoal de notas, separado da anotação da área (Fase 2.2), que é da área inteira. Pode ter dados pessoais: mesmas regras de LGPD. |
+| **Meu calendário integrado ao e-mail** | 💡 | Pedido do Rafael (20/12/2026). Agenda com prazos dos processos e compromissos, sincronizada com Outlook/Microsoft 365 ou Google. **Troca dados com serviço de fora:** decisão própria do Rafael (provedor, o que sai, LGPD) antes de planejar. Substitui o item "agenda" de "Chat, agenda, integrações". |
 | Assinatura eletrônica (gov.br, DocuSign, Clicksign) | 💡 | Adiado da 2.2. Depois da Fase 3; envia documentos para fora. |
-| Chat com monitores, agenda, integrações (SGH, RH, Financeiro) | 💡 | Só arquitetura preparada, por enquanto. |
+| Chat com monitores, integrações (SGH, RH, Financeiro) | 💡 | Só arquitetura preparada, por enquanto. |
 
 ## 🐞 Bugs
 
