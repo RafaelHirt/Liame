@@ -115,6 +115,9 @@ describe("perfil em uso no banco (isolamento)", () => {
       expect(await visiveis()).toEqual([]);
       await quem(U.marta, PF.helena); // perfil de outra pessoa e de outra entidade
       expect(await visiveis()).toEqual([]);
+      // Marta é a única administradora do HMTJ (Fase 2.5a protege o último administrador):
+      // aqui o perfil é desativado pelo caminho emergencial, só para testar o cabeçalho.
+      await banco("select set_config('liame.emergencia', $1, true)", [PF.marta]);
       await banco("update perfil set ativo = false where id = $1", [PF.marta]);
       await quem(U.marta, PF.marta);
       expect(await visiveis()).toEqual([]);

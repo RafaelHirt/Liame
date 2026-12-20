@@ -1,0 +1,550 @@
+import type { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ID, PERFIL_PADRAO, conectar, emUso } from "./helpers";
+
+// Fase 2.5a · Implantação: estados da entidade com a regra central (privado.perfil_vigente),
+// equipe Liame com identidade separada e segundo fator, registro administrativo, especialidades,
+// organograma e último administrador. Cada teste roda numa transação desfeita no fim.
+
+const U = ID.usuario;
+const PF = ID.perfil;
+const A = ID.area;
+const P = ID.processo;
+const HMTJ = ID.entidade.HMTJ;
+const FAUR = ID.entidade.FAUR;
+const EQUIPE = "50000000-0000-4000-8000-000000000009"; // implantacao@liame.test (seed)
+const SEM_PERFIL = "50000000-0000-4000-8000-000000000008";
+const ESP = { FIN: "80000000-0000-4000-8000-000000000001", PLA: "80000000-0000-4000-8000-000000000003" };
+const JUSTIFICATIVA = "Teste automatizado da implantação (fictício).";
+
+let c: Client;
+beforeAll(async () => {
+  c = await conectar();
+});
+afterAll(async () => {
+  await c?.end();
+});
+
+type Quem = (usuario: string, opcoes?: { perfil?: string | null; aal?: "aal1" | "aal2" }) => Promise<void>;
+type Banco = (sql: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
+
+/** Transação desfeita no fim; `quem` troca usuário, perfil em uso e nível do segundo fator; `banco` age como dono. */
+async function cenario(fn: (quem: Quem, banco: Banco) => Promise<void>) {
+  await c.query("begin");
+  try {
+    let atual = false;
+    const quem: Quem = async (usuario, opcoes = {}) => {
+      await c.query("set local role authenticated");
+      const claims: Record<string, string> = { sub: usuario, role: "authenticated", aal: opcoes.aal ?? "aal1" };
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
+      await emUso(c, opcoes.perfil === undefined ? (PERFIL_PADRAO[usuario] ?? null) : opcoes.perfil);
+      atual = true;
+    };
+    const banco: Banco = async (sql, params = []) => {
+      await c.query("reset role");
+      await c.query("savepoint banco");
+      try {
+        const r = await c.query(sql, params);
+        await c.query("release savepoint banco");
+        return r;
+      } catch (erro) {
+        await c.query("rollback to savepoint banco");
+        throw erro;
+      } finally {
+        if (atual) await c.query("set local role authenticated");
+      }
+    };
+    await fn(quem, banco);
+  } finally {
+    await c.query("rollback");
+  }
+}
+
+async function tenta(sql: string, params: unknown[] = []) {
+  await c.query("savepoint t");
+  try {
+    const r = await c.query(sql, params);
+    await c.query("release savepoint t");
+    return r;
+  } catch (erro) {
+    await c.query("rollback to savepoint t");
+    throw erro;
+  }
+}
+const recusa = (sql: string, params: unknown[], hint: string) => expect(tenta(sql, params)).rejects.toMatchObject({ hint });
+const q = async (sql: string, params: unknown[] = []) => (await c.query(sql, params)).rows;
+const um = async (sql: string, params: unknown[] = []) => (await c.query(sql, params)).rows[0];
+const equipe = (quem: Quem) => quem(EQUIPE, { aal: "aal2" });
+
+/** Põe a entidade no estado pedido pelo caminho oficial (equipe com segundo fator). */
+async function situacao(quem: Quem, entidade: string, estado: "ativa" | "suspensa") {
+  await equipe(quem);
+  const r = await um("select public.mudar_situacao_entidade($1, $2, $3) as r", [entidade, estado, JUSTIFICATIVA]);
+  expect(r.r).toEqual({ ok: true });
+}
+
+/** Entidade nova em implantação (pela equipe), com unidade, diretoria e uma área. */
+async function entidadeNova(quem: Quem, banco: Banco, sigla = "NOVA") {
+  await equipe(quem);
+  const r = await um("select public.criar_entidade($1, 'Entidade nova (fictícia)', $2) as r", [sigla, JUSTIFICATIVA]);
+  const ent = r.r.id as string;
+  const un = (await um("insert into unidade (entidade_id, sigla, nome) values ($1, 'UNI', 'Unidade fictícia') returning id", [ent])).id as string;
+  const dir = (await um(
+    "insert into area (entidade_id, unidade_id, sigla, nome, e_diretoria) values ($1, $2, 'DIR', 'Diretoria fictícia', true) returning id",
+    [ent, un],
+  )).id as string;
+  const ger = (await um(
+    "insert into area (entidade_id, unidade_id, sigla, nome) values ($1, $2, 'GER', 'Gerência fictícia') returning id",
+    [ent, un],
+  )).id as string;
+  void banco;
+  return { ent, un, dir, ger };
+}
+
+// ------------------------------------------------------------------------------------------------
+describe("estados da entidade: regra central em cada operação", () => {
+  it("entidades que já existiam continuam ativas; entidade nova nasce em implantação", async () => {
+    await cenario(async (quem, banco) => {
+      expect((await banco("select situacao from entidade where id = $1", [HMTJ])).rows[0].situacao).toBe("ativa");
+      const { ent } = await entidadeNova(quem, banco);
+      expect((await banco("select situacao from entidade where id = $1", [ent])).rows[0].situacao).toBe("implantacao");
+    });
+  });
+
+  it("suspensa: quem já estava logado perde leitura e escrita na próxima requisição", async () => {
+    await cenario(async (quem) => {
+      // Sessão "aberta": antes da suspensão, Juliana lê processos e a entidade.
+      await quem(U.juliana);
+      expect((await q("select id from processo")).length).toBeGreaterThan(0);
+      await situacao(quem, HMTJ, "suspensa");
+      await quem(U.juliana);
+      expect(await q("select id from entidade")).toEqual([]);
+      expect(await q("select id from processo")).toEqual([]);
+      expect(await q("select id from documento")).toEqual([]);
+      expect(await q("select id from andamento")).toEqual([]);
+      expect(await q("select id from vw_controle")).toEqual([]);
+      expect(await q("select id from vw_processo")).toEqual([]);
+      expect(await q("select id from area")).toEqual([]);
+      expect(await q("select id from unidade")).toEqual([]);
+      expect(await q("select id from orgao_externo")).toEqual([]);
+      expect(await q("select id from retorno_programado")).toEqual([]);
+      await recusa("select * from public.pendencias($1)", [PF.juliana], "entidade_indisponivel");
+      await recusa("select * from public.pendencias_da_area($1)", [PF.juliana], "entidade_indisponivel");
+    });
+  });
+
+  it("suspensa: toda função pública que recebe p_perfil recusa com entidade_indisponivel", async () => {
+    await cenario(async (quem) => {
+      await situacao(quem, HMTJ, "suspensa");
+      await quem(U.juliana);
+      const funcoes = await q(`
+        select p.oid::regprocedure::text as assinatura, p.pronargs as n
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.proargnames[1] = 'p_perfil'
+        order by 1`);
+      expect(funcoes.length).toBeGreaterThan(20);
+      // Exceções: o primeiro argumento não é o perfil de quem age, ou a função não decide acesso.
+      const EXCECOES: Record<string, string> = {
+        controle_com_marcador: "security invoker: recusa ou devolve vazio conforme o plano; conferido abaixo",
+        desativar_admin_emergencia: "p_perfil é o administrador-alvo; a função é da equipe Liame",
+      };
+      const fora: string[] = [];
+      for (const f of funcoes) {
+        const nome = String(f.assinatura).split("(")[0];
+        if (nome in EXCECOES) continue;
+        const args = [PF.juliana, ...Array.from({ length: Number(f.n) - 1 }, () => null)];
+        const marcadores = args.map((_, i) => `$${i + 1}`).join(", ");
+        try {
+          await tenta(`select * from ${nome}(${marcadores})`, args);
+          fora.push(`${f.assinatura}: não recusou`);
+        } catch (erro) {
+          if ((erro as { hint?: string }).hint !== "entidade_indisponivel") fora.push(`${f.assinatura}: ${(erro as Error).message}`);
+        }
+      }
+      expect(fora).toEqual([]);
+      // Conforme o plano de execução, recusa antes (perfil_atuante) ou devolve vazio (RLS): nunca linhas.
+      const viaMarcador = await tenta("select id from public.controle_com_marcador($1, null)", [PF.juliana]).then(
+        (r) => r.rows,
+        (e: { hint?: string }) => e.hint,
+      );
+      expect([[], "entidade_indisponivel"]).toContainEqual(viaMarcador);
+      // ler_documento recebe o perfil no 3º argumento: documento de quem estava logado também é recusado.
+      await recusa("select public.ler_documento($1, null, $2)", [P.METAS, PF.juliana], "entidade_indisponivel");
+    });
+  });
+
+  it("suspensa: administração não configura; monitora não acompanha; equipe ainda lê a estrutura", async () => {
+    await cenario(async (quem) => {
+      await situacao(quem, HMTJ, "suspensa");
+      await quem(U.marta);
+      expect(await q("select id from perfil where entidade_id = $1 and user_id <> $2", [HMTJ, U.marta])).toEqual([]);
+      const r = await c.query("update area set nome = 'Tentativa' where id = $1", [A.HEAL_GEFIN]);
+      expect(r.rowCount).toBe(0);
+      expect((await um("select public.pedir_especialidade($1, 'Nova', 'Motivo fictício do pedido.') as r", [HMTJ])).r).toEqual({
+        ok: false,
+        erro: "sem_permissao",
+      });
+      await quem(U.bianca);
+      expect(await q("select id from processo")).toEqual([]);
+      expect(await q("select id from unidade")).toEqual([]);
+      await equipe(quem);
+      expect((await q("select id from area where entidade_id = $1", [HMTJ])).length).toBeGreaterThan(0);
+      expect(await q("select id from processo")).toEqual([]); // a equipe nunca lê processos
+    });
+  });
+
+  it("a mesma pessoa com perfis em duas entidades continua trabalhando na que está ativa", async () => {
+    await cenario(async (quem, banco) => {
+      await banco(
+        "insert into perfil (id, user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, $3, 'area', $4, $5, 'Juliana Costa')",
+        ["6f000000-0000-4000-8000-000000000001", U.juliana, FAUR, ID.unidade.UPAN, A.UPAN_GEFIN],
+      );
+      await situacao(quem, HMTJ, "suspensa");
+      await quem(U.juliana, { perfil: "6f000000-0000-4000-8000-000000000001" });
+      expect((await q("select sigla from entidade")).map((r) => r.sigla)).toEqual(["FAUR"]);
+      expect((await q("select id from processo")).map((r) => r.id)).toContain(P.FAUR);
+      await quem(U.juliana, { perfil: PF.juliana });
+      expect(await q("select id from processo")).toEqual([]);
+    });
+  });
+
+  it("implantação: administração configura e lê a estrutura; área e diretor não entram; ninguém autua", async () => {
+    await cenario(async (quem, banco) => {
+      const { ent, un, ger } = await entidadeNova(quem, banco);
+      // Contas fictícias novas: administração e área da entidade em implantação.
+      const adm = "5f000000-0000-4000-8000-000000000001";
+      const area = "5f000000-0000-4000-8000-000000000002";
+      for (const u of [adm, area]) {
+        await banco("insert into auth.users (id, email) values ($1, $2)", [u, `${u}@nova.liame.test`]);
+      }
+      const pAdm = (await banco(
+        "insert into perfil (user_id, entidade_id, papel, nome_exibicao) values ($1, $2, 'admin_entidade', 'Admin fictícia') returning id",
+        [adm, ent],
+      )).rows[0].id as string;
+      const pArea = (await banco(
+        "insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'area', $3, $4, 'Área fictícia') returning id",
+        [area, ent, un, ger],
+      )).rows[0].id as string;
+
+      await quem(adm);
+      expect((await q("select situacao from entidade")).map((r) => r.situacao)).toEqual(["implantacao"]);
+      expect((await c.query("update area set nome = 'Gerência renomeada' where id = $1", [ger])).rowCount).toBe(1);
+      expect((await q("select id from area where entidade_id = $1", [ent])).length).toBe(2);
+
+      await quem(area);
+      expect(await q("select id from entidade")).toEqual([]);
+      expect(await q("select id from area")).toEqual([]);
+      await recusa("select * from public.pendencias($1)", [pArea], "entidade_indisponivel");
+      await recusa("select * from public.pessoas_da_area($1)", [pArea], "entidade_indisponivel");
+      // A administração também não opera processos durante a implantação.
+      await quem(adm, { perfil: pAdm });
+      expect(await q("select id from processo")).toEqual([]);
+    });
+  });
+
+  it("ativar exige os itens obrigatórios; suspender e reativar com justificativa", async () => {
+    await cenario(async (quem, banco) => {
+      const { ent, dir, ger } = await entidadeNova(quem, banco);
+      await recusa("select public.mudar_situacao_entidade($1, 'ativa', $2)", [ent, JUSTIFICATIVA], "implantacao_incompleta");
+      await c.query("update area set especialidade_id = $1 where id in ($2, $3)", [ESP.FIN, dir, ger]);
+      await recusa("select public.mudar_situacao_entidade($1, 'ativa', $2)", [ent, JUSTIFICATIVA], "implantacao_incompleta");
+      const adm = "5f000000-0000-4000-8000-000000000003";
+      await banco("insert into auth.users (id, email) values ($1, 'adm3@nova.liame.test')", [adm]);
+      await banco("insert into perfil (user_id, entidade_id, papel, nome_exibicao) values ($1, $2, 'admin_entidade', 'Admin fictícia')", [adm, ent]);
+      await equipe(quem);
+      await recusa("select public.mudar_situacao_entidade($1, 'ativa', 'curta')", [ent], "justificativa_invalida");
+      expect((await um("select public.mudar_situacao_entidade($1, 'ativa', $2) as r", [ent, JUSTIFICATIVA])).r).toEqual({ ok: true });
+      await recusa("select public.mudar_situacao_entidade($1, 'implantacao', $2)", [ent, JUSTIFICATIVA], "transicao_invalida");
+      expect((await um("select public.mudar_situacao_entidade($1, 'suspensa', $2) as r", [ent, JUSTIFICATIVA])).r).toEqual({ ok: true });
+      expect((await um("select public.mudar_situacao_entidade($1, 'ativa', $2) as r", [ent, JUSTIFICATIVA])).r).toEqual({ ok: true });
+      const reg = await q(
+        "select justificativa from registro_administrativo where entidade_id = $1 and operacao = 'entidade.alterar' order by id",
+        [ent],
+      );
+      expect(reg.map((r) => r.justificativa)).toEqual([JUSTIFICATIVA, JUSTIFICATIVA, JUSTIFICATIVA]);
+    });
+  });
+
+  it("o estado não muda por atualização direta (nem pela administração, nem pela equipe)", async () => {
+    await cenario(async (quem) => {
+      await quem(U.marta);
+      await recusa("update entidade set situacao = 'suspensa' where id = $1", [HMTJ], "sem_permissao");
+      await equipe(quem);
+      const r = await tenta("update entidade set situacao = 'suspensa' where id = $1", [HMTJ]).catch((e) => e);
+      expect(r.rowCount ?? 0).toBe(0); // sem política de alteração para a equipe
+    });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+describe("equipe Liame: identidade separada, segundo fator e poderes", () => {
+  it("sem segundo fator (aal1), a conta da equipe não tem acesso administrativo; a recusa fica registrada", async () => {
+    await cenario(async (quem) => {
+      await quem(EQUIPE, { aal: "aal1" });
+      expect((await um("select public.minha_equipe_liame() as r")).r).toBe("precisa_mfa");
+      expect(await q("select id from entidade")).toEqual([]);
+      expect((await um("select public.criar_entidade('XPTO', 'Recusada', $1) as r", [JUSTIFICATIVA])).r).toEqual({
+        ok: false,
+        erro: "sem_permissao",
+      });
+      await equipe(quem);
+      expect((await um("select public.minha_equipe_liame() as r")).r).toBe("ok");
+      const rec = await um(
+        "select autor, autor_tipo, resultado from registro_administrativo where operacao = 'entidade.criar' order by id desc limit 1",
+      );
+      expect(rec).toMatchObject({ autor: EQUIPE, autor_tipo: "equipe", resultado: "recusa" });
+    });
+  });
+
+  it("cliente não é da equipe, e tentar operação da equipe é recusado e registrado", async () => {
+    await cenario(async (quem) => {
+      await quem(U.marta, { aal: "aal2" });
+      expect((await um("select public.minha_equipe_liame() as r")).r).toBe("nao");
+      expect((await um("select public.criar_entidade('XPTO', 'Recusada', $1) as r", [JUSTIFICATIVA])).r).toMatchObject({ ok: false });
+      expect((await um("select public.salvar_especialidade(null, 'XYZ', 'Recusada', null, true) as r")).r).toMatchObject({ ok: false });
+      expect(await q("select * from public.administradores_da_entidade($1)", [HMTJ])).toEqual([]);
+    });
+  });
+
+  it("integrante desativado perde o acesso na requisição seguinte; a última conta da equipe não é desativada", async () => {
+    await cenario(async (quem, banco) => {
+      await expect(banco("update equipe_liame set ativo = false where user_id = $1", [EQUIPE])).rejects.toMatchObject({ hint: "ultima_equipe" });
+      await expect(banco("delete from equipe_liame where user_id = $1", [EQUIPE])).rejects.toMatchObject({ hint: "ultima_equipe" });
+      const outra = "5f000000-0000-4000-8000-000000000010";
+      await banco("insert into auth.users (id, email) values ($1, 'outra@equipe.liame.test')", [outra]);
+      await banco("insert into equipe_liame (user_id, nome) values ($1, 'Outra pessoa da equipe (fictícia)')", [outra]);
+      await equipe(quem);
+      expect((await q("select id from entidade")).length).toBe(2);
+      await banco("update equipe_liame set ativo = false where user_id = $1", [EQUIPE]);
+      await equipe(quem);
+      expect(await q("select id from entidade")).toEqual([]);
+      expect((await um("select public.minha_equipe_liame() as r")).r).toBe("nao");
+    });
+  });
+
+  it("conta da equipe não recebe perfil de cliente, e conta com perfil não entra na equipe", async () => {
+    await cenario(async (quem, banco) => {
+      await expect(
+        banco("insert into perfil (user_id, entidade_id, papel, nome_exibicao) values ($1, $2, 'admin_entidade', 'Mistura')", [EQUIPE, HMTJ]),
+      ).rejects.toMatchObject({ hint: "identidade_misturada" });
+      await expect(banco("insert into equipe_liame (user_id, nome) values ($1, 'Juliana Costa')", [U.juliana])).rejects.toMatchObject({
+        hint: "identidade_misturada",
+      });
+      // Perfil inativo não impede; reativar com a conta na equipe é recusado.
+      await banco("insert into equipe_liame (user_id, nome) values ($1, 'Sem perfil')", [SEM_PERFIL]);
+      await expect(
+        banco("insert into perfil (user_id, entidade_id, papel, nome_exibicao, ativo) values ($1, $2, 'admin_entidade', 'X', true)", [SEM_PERFIL, HMTJ]),
+      ).rejects.toMatchObject({ hint: "identidade_misturada" });
+      void quem;
+    });
+  });
+
+  it("ninguém concede perfil a si mesmo: a equipe não tem política sobre perfis e a administração não vira equipe", async () => {
+    await cenario(async (quem) => {
+      await equipe(quem);
+      await expect(
+        tenta("insert into perfil (user_id, entidade_id, papel, nome_exibicao) values ($1, $2, 'admin_entidade', 'Eu mesma')", [U.juliana, HMTJ]),
+      ).rejects.toMatchObject({ code: "42501" });
+      await quem(U.marta);
+      await expect(tenta("insert into equipe_liame (user_id, nome) values ($1, 'Marta')", [U.marta])).rejects.toMatchObject({ code: "42501" });
+      await expect(tenta("select * from equipe_liame")).rejects.toMatchObject({ code: "42501" });
+    });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+describe("registro administrativo", () => {
+  it("guarda autor, entidade, antes e depois só com campos permitidos; não aceita alteração nem exclusão", async () => {
+    await cenario(async (quem, banco) => {
+      await quem(U.marta);
+      await c.query("update area set nome = 'Gerência Financeira (renomeada)' where id = $1", [A.HEAL_GEFIN]);
+      const r = await um(
+        "select * from registro_administrativo where alvo_id = $1 and operacao = 'area.alterar' order by id desc limit 1",
+        [A.HEAL_GEFIN],
+      );
+      expect(r).toMatchObject({ autor: U.marta, autor_tipo: "administracao", entidade_id: HMTJ, resultado: "sucesso" });
+      expect(r.antes.nome).toBe("Gerência Financeira");
+      expect(r.depois.nome).toBe("Gerência Financeira (renomeada)");
+      expect(Object.keys(r.depois).sort()).toEqual(
+        ["ativa", "e_diretoria", "especialidade_id", "ligada_a_id", "nome", "recebe_ciencia", "sigla", "unidade_id"].sort(),
+      );
+      // Perfil: nunca o nome nem o e-mail.
+      await banco("update perfil set nome_exibicao = 'Outro nome' where id = $1", [PF.juliana]);
+      const semMudanca = await q("select id from registro_administrativo where alvo_id = $1 and operacao = 'perfil.alterar'", [PF.juliana]);
+      expect(semMudanca).toEqual([]); // só o nome mudou: nada a registrar
+      await expect(banco("update registro_administrativo set operacao = 'x'")).rejects.toMatchObject({ hint: "historico_imutavel" });
+      await expect(banco("delete from registro_administrativo")).rejects.toMatchObject({ hint: "historico_imutavel" });
+      await expect(banco("truncate registro_administrativo")).rejects.toMatchObject({ hint: "historico_imutavel" });
+    });
+  });
+
+  it("acesso: equipe vê tudo; administração vê só a própria entidade; demais perfis não veem", async () => {
+    await cenario(async (quem) => {
+      await quem(U.marta);
+      await c.query("update area set nome = 'GEFIN fictícia' where id = $1", [A.HEAL_GEFIN]);
+      await quem(U.helena);
+      await c.query("update area set nome = 'GEFIN da UPA' where id = $1", [A.UPAN_GEFIN]);
+      await quem(U.marta);
+      const daMarta = await q("select distinct entidade_id from registro_administrativo where entidade_id is not null");
+      expect(daMarta.map((r) => r.entidade_id)).toEqual([HMTJ]);
+      await quem(U.juliana);
+      expect(await q("select id from registro_administrativo")).toEqual([]);
+      await equipe(quem);
+      const daEquipe = await q("select distinct entidade_id from registro_administrativo where entidade_id is not null");
+      expect(daEquipe.map((r) => r.entidade_id).sort()).toEqual([HMTJ, FAUR].sort());
+    });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+describe("especialidades", () => {
+  it("só a equipe grava o catálogo; o código é permanente; todos leem", async () => {
+    await cenario(async (quem, banco) => {
+      await quem(U.marta);
+      expect((await q("select codigo from especialidade order by codigo")).length).toBeGreaterThan(5);
+      await expect(tenta("insert into especialidade (codigo, nome) values ('XYZ', 'Direta')")).rejects.toThrow();
+      await equipe(quem);
+      await expect(tenta("select public.salvar_especialidade(null, 'ENG2', 'Inválida', null, true)")).rejects.toMatchObject({ code: "23514" });
+      await expect(tenta("select public.salvar_especialidade(null, 'FIN', 'Repetida', null, true)")).rejects.toMatchObject({ code: "23505" });
+      const ok = await um("select public.salvar_especialidade(null, ' engc ', 'Engenharia Clínica', 'Equipamentos', true) as r");
+      expect(ok.r.ok).toBe(true);
+      await um("select public.salvar_especialidade($1, null, 'Engenharia Clínica e Hospitalar', null, true)", [ok.r.id]);
+      expect((await um("select codigo, nome from especialidade where id = $1", [ok.r.id]))).toEqual({
+        codigo: "ENGC",
+        nome: "Engenharia Clínica e Hospitalar",
+      });
+      await expect(banco("update especialidade set codigo = 'OUTRO' where id = $1", [ok.r.id])).rejects.toMatchObject({ hint: "codigo_permanente" });
+    });
+  });
+
+  it("área só recebe especialidade ativa; desativar não mexe nas áreas que já usam", async () => {
+    await cenario(async (quem) => {
+      await equipe(quem);
+      await um("select public.salvar_especialidade($1, null, 'Planejamento', null, false)", [ESP.PLA]);
+      await quem(U.marta);
+      await recusa("update area set especialidade_id = $1 where id = $2", [ESP.PLA, A.HEAL_GEPES], "especialidade_invalida");
+      // GEMOD já era Planejamento: continua, e pode mudar outro campo sem trocar a especialidade.
+      expect((await um("select especialidade_id from area where id = $1", [A.HEAL_GEMOD])).especialidade_id).toBe(ESP.PLA);
+      await c.query("update area set nome = 'GEMOD renomeada' where id = $1", [A.HEAL_GEMOD]);
+    });
+  });
+
+  it("pedido de especialidade: a administração pede, a equipe aprova (cria no catálogo) ou recusa com motivo", async () => {
+    await cenario(async (quem) => {
+      await quem(U.marta);
+      const p1 = (await um("select public.pedir_especialidade($1, 'Residência Médica', 'Temos uma área só para residência.') as r", [HMTJ])).r;
+      const p2 = (await um("select public.pedir_especialidade($1, 'Outra coisa', 'Pedido que será recusado no teste.') as r", [HMTJ])).r;
+      expect(p1.ok && p2.ok).toBe(true);
+      await quem(U.helena);
+      expect(await q("select id from pedido_especialidade")).toEqual([]); // outra entidade não vê
+      await equipe(quem);
+      const ap = (await um("select public.responder_pedido_especialidade($1, true, 'RES', null) as r", [p1.id])).r;
+      expect((await um("select codigo, nome from especialidade where id = $1", [ap.especialidade_id]))).toEqual({ codigo: "RES", nome: "Residência Médica" });
+      await recusa("select public.responder_pedido_especialidade($1, false, null, 'curta')", [p2.id], "justificativa_invalida");
+      await um("select public.responder_pedido_especialidade($1, false, null, 'Use a especialidade Gestão.')", [p2.id]);
+      await recusa("select public.responder_pedido_especialidade($1, true, 'OUT', null)", [p2.id], "pedido_respondido");
+      expect((await um("select situacao from pedido_especialidade where id = $1", [p1.id])).situacao).toBe("aprovado");
+      expect((await um("select situacao from pedido_especialidade where id = $1", [p2.id])).situacao).toBe("recusado");
+    });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+describe("organograma", () => {
+  it("corporativa só se liga a corporativa; área de unidade liga à própria unidade ou à corporativa", async () => {
+    await cenario(async (quem) => {
+      await quem(U.marta);
+      await recusa("update area set ligada_a_id = $1 where id = $2", [A.HEAL_DIR, A.DIREX], "organograma_corporativa");
+      await recusa("update area set ligada_a_id = $1 where id = $2", [A.HCRI_DIR, A.HEAL_GEFIN], "organograma_outra_unidade");
+      await c.query("update area set ligada_a_id = $1 where id = $2", [A.DIREX, A.HEAL_DIR]);
+      await c.query("update area set ligada_a_id = $1 where id = $2", [A.HEAL_DIR, A.HEAL_GEFIN]);
+      // Outra entidade: a chave estrangeira composta recusa.
+      await expect(tenta("update area set ligada_a_id = $1 where id = $2", [A.UPAN_GEFIN, A.HEAL_GEPES])).rejects.toThrow();
+      const reg = await um(
+        "select antes->>'ligada_a_id' as antes, depois->>'ligada_a_id' as depois from registro_administrativo where alvo_id = $1 order by id desc limit 1",
+        [A.HEAL_GEFIN],
+      );
+      expect(reg).toEqual({ antes: null, depois: A.HEAL_DIR });
+    });
+  });
+
+  it("sem ciclos, sem ligar a área desativada, e não desativa área com subordinadas ativas", async () => {
+    await cenario(async (quem) => {
+      await quem(U.marta);
+      await recusa("update area set ligada_a_id = $1 where id = $1", [A.HEAL_GEFIN], "organograma_ciclo");
+      await c.query("update area set ligada_a_id = $1 where id = $2", [A.HEAL_DIR, A.HEAL_GEFIN]);
+      await c.query("update area set ligada_a_id = $1 where id = $2", [A.HEAL_GEFIN, A.HEAL_GEPES]);
+      await recusa("update area set ligada_a_id = $1 where id = $2", [A.HEAL_GEPES, A.HEAL_DIR], "organograma_ciclo");
+      await recusa("update area set ativa = false where id = $1", [A.HEAL_GEFIN], "area_com_subordinadas");
+      // Área desativada não recebe ligação (área nova, sem perfis, criada e desativada no teste).
+      const nova = (await um(
+        "insert into area (entidade_id, unidade_id, sigla, nome) values ($1, $2, 'TMP', 'Área temporária') returning id",
+        [HMTJ, ID.unidade.HEAL],
+      )).id;
+      await c.query("update area set ativa = false where id = $1", [nova]);
+      await recusa("update area set ligada_a_id = $1 where id = $2", [nova, A.HEAL_GAS], "organograma_superior_inativa");
+    });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+describe("último administrador", () => {
+  it("não desativa o último administrador de entidade ativa; o procedimento emergencial da equipe registra a justificativa", async () => {
+    await cenario(async (quem) => {
+      await quem(U.marta);
+      await recusa("update perfil set ativo = false where id = $1", [PF.marta], "ultimo_administrador");
+      await equipe(quem);
+      expect((await q("select nome, ativo from public.administradores_da_entidade($1)", [HMTJ]))).toEqual([{ nome: "Marta Ribeiro", ativo: true }]);
+      await recusa("select public.desativar_admin_emergencia($1, 'curta')", [PF.marta], "justificativa_invalida");
+      expect((await um("select public.desativar_admin_emergencia($1, $2) as r", [PF.marta, JUSTIFICATIVA])).r).toEqual({ ok: true });
+      const reg = await um(
+        "select autor_tipo, justificativa, depois->>'ativo' as ativo from registro_administrativo where alvo_id = $1 order by id desc limit 1",
+        [PF.marta],
+      );
+      expect(reg).toEqual({ autor_tipo: "equipe", justificativa: JUSTIFICATIVA, ativo: "false" });
+      const painel = await q("select etapa, ok, detalhe from public.painel_implantacao($1) where etapa = 'administrador'", [HMTJ]);
+      expect(painel).toEqual([{ etapa: "administrador", ok: false, detalhe: "pendente" }]);
+    });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+describe("teste de catálogo (proteção complementar dos testes funcionais)", () => {
+  it("nenhuma função ou política lê perfil.ativo sem a regra central, salvo exceções justificadas", async () => {
+    // Exceções: não decidem acesso de quem chama.
+    const EXCECOES: Record<string, string> = {
+      perfil_vigente: "é a própria regra central",
+      perfil_atuante: "lê o perfil ativo só para escolher a mensagem; decide pela regra central em seguida",
+      valida_perfil: "validação de dados do perfil (área e unidade ativas)",
+      valida_area: "regra de estrutura: área com perfis ativos não é desativada",
+      valida_unidade: "regra de estrutura: unidade com perfis ativos não é desativada",
+      nome_na_entidade: "retrato do nome para o histórico, sem decidir acesso",
+      solta_atribuicoes: "gatilho que solta atribuições quando o perfil sai",
+      perfil_solta_atribuicoes: "gatilho que solta atribuições quando o perfil sai",
+      atribuir: "confere a pessoa-alvo na área do perfil já validado pela regra central",
+      assumir_processo: "confere a pessoa-alvo na área do perfil já validado pela regra central",
+      equipe_sem_perfil: "separação de identidades (qualquer perfil ativo conta)",
+      perfil_sem_equipe: "separação de identidades",
+      protege_ultimo_admin: "último administrador (estrutura)",
+      painel_implantacao: "contagem do painel, para equipe ou administração já autorizadas",
+      administradores_da_entidade: "lista para a equipe, já autorizada pela regra da equipe",
+      mudar_situacao_entidade: "requisito de ativação (administrador ativo)",
+      pessoas_por_area: "contagem para equipe ou administração já autorizadas",
+      pessoas_da_area: "lista de pessoas da área do perfil já validado pela regra central",
+    };
+    const funcoes = await q(`
+      select p.proname as nome from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('public', 'privado')
+        and p.prosrc ~* 'public\\.perfil\\b'
+        and p.prosrc ~* '\\mativo\\M'
+        and p.prosrc !~* 'perfil_vigente'
+      order by 1`);
+    const semRegra = funcoes.map((f) => String(f.nome)).filter((n) => !(n in EXCECOES));
+    expect(semRegra).toEqual([]);
+    const politicas = await q(`
+      select tablename, policyname from pg_policies
+      where schemaname = 'public'
+        and (coalesce(qual, '') ~* '\\mperfil\\M.*\\mativo\\M' or coalesce(with_check, '') ~* '\\mperfil\\M.*\\mativo\\M')`);
+    expect(politicas).toEqual([]);
+  });
+});

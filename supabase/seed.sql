@@ -2,9 +2,10 @@
 -- Roda só no ambiente local (supabase db reset). Senha de todos os usuários: LiameDemo2026
 
 -- ---------------------------------------------------------------- entidades
-insert into public.entidade (id, sigla, nome) values
-  ('10000000-0000-4000-8000-000000000001', 'HMTJ', 'Instituto Horizonte de Saúde (fictício)'),
-  ('10000000-0000-4000-8000-000000000002', 'FAUR', 'Fundação Aurora (fictícia)');
+-- Já em uso (Fase 2.5a: entidade nova nasce em implantação; estas são as de demonstração).
+insert into public.entidade (id, sigla, nome, situacao) values
+  ('10000000-0000-4000-8000-000000000001', 'HMTJ', 'Instituto Horizonte de Saúde (fictício)', 'ativa'),
+  ('10000000-0000-4000-8000-000000000002', 'FAUR', 'Fundação Aurora (fictícia)', 'ativa');
 
 -- ---------------------------------------------------------------- unidades
 insert into public.unidade (id, entidade_id, sigla, nome) values
@@ -54,7 +55,9 @@ with u (id, email, nome) as (values
   ('50000000-0000-4000-8000-000000000006'::uuid, 'cofin@ses.liame.test',     'Atendimento SES/COFIN'),
   ('50000000-0000-4000-8000-000000000007'::uuid, 'helena@faur.liame.test',   'Helena Duarte'),
   -- Usuário sem perfil ativo (testa o aviso de "sem perfil" no login).
-  ('50000000-0000-4000-8000-000000000008'::uuid, 'semperfil@liame.test',     'Usuário sem perfil')
+  ('50000000-0000-4000-8000-000000000008'::uuid, 'semperfil@liame.test',     'Usuário sem perfil'),
+  -- Equipe Liame (Fase 2.5): conta administrativa separada, sem perfil de cliente.
+  ('50000000-0000-4000-8000-000000000009'::uuid, 'implantacao@liame.test',   'Equipe de Implantação (fictícia)')
 ), ins as (
   insert into auth.users (
     instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -293,3 +296,29 @@ insert into public.modelo_documento_versao (entidade_id, modelo_id, versao, nome
   ('10000000-0000-4000-8000-000000000001', '72000000-0000-4000-8000-000000000002', 1, 'Resposta ao órgão',
    E'Senhor(a),\n\nEm atenção ao {{numero_documento}}, referente a {{assunto}}, encaminhamos as informações solicitadas dentro do prazo de {{prazo}}.\n\nColocamo-nos à disposição.\n\n{{responsavel}} · {{area}}',
    '50000000-0000-4000-8000-000000000001', 'Marta Ribeiro');
+
+-- ---------------------------------------------------------------- implantação (Fase 2.5a)
+-- Conta da equipe Liame (fictícia). O segundo fator é cadastrado no primeiro acesso.
+insert into public.equipe_liame (user_id, nome) values
+  ('50000000-0000-4000-8000-000000000009', 'Equipe de Implantação (fictícia)');
+
+-- Catálogo de especialidades (exemplo; o código é permanente).
+insert into public.especialidade (id, codigo, nome, descricao) values
+  ('80000000-0000-4000-8000-000000000001', 'FIN', 'Financeiro', 'Finanças, prestação de contas e pagamentos.'),
+  ('80000000-0000-4000-8000-000000000002', 'ASS', 'Assistencial', 'Assistência à saúde e qualidade do cuidado.'),
+  ('80000000-0000-4000-8000-000000000003', 'PLA', 'Planejamento', 'Metas, indicadores e planejamento.'),
+  ('80000000-0000-4000-8000-000000000004', 'JUR', 'Jurídico', 'Pareceres, contratos e demandas jurídicas.'),
+  ('80000000-0000-4000-8000-000000000005', 'ENG', 'Engenharia', 'Obras, manutenção e infraestrutura.'),
+  ('80000000-0000-4000-8000-000000000006', 'RH', 'Gestão de Pessoas', 'Pessoal, escalas e residência.'),
+  ('80000000-0000-4000-8000-000000000007', 'GLO', 'Glosas', 'Glosas e faturamento.'),
+  ('80000000-0000-4000-8000-000000000008', 'GER', 'Gestão', 'Direção e coordenação geral.');
+
+-- Algumas áreas do HMTJ já com especialidade; as demais ficam "A definir".
+update public.area set especialidade_id = '80000000-0000-4000-8000-000000000001'
+  where id in ('30000000-0000-4000-8000-000000000005', '30000000-0000-4000-8000-000000000010');
+update public.area set especialidade_id = '80000000-0000-4000-8000-000000000003'
+  where id in ('30000000-0000-4000-8000-000000000004', '30000000-0000-4000-8000-000000000009');
+update public.area set especialidade_id = '80000000-0000-4000-8000-000000000006'
+  where id = '30000000-0000-4000-8000-000000000006';
+update public.area set especialidade_id = '80000000-0000-4000-8000-000000000008'
+  where id = '30000000-0000-4000-8000-000000000001';
