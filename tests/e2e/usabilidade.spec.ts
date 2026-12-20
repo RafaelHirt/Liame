@@ -249,9 +249,12 @@ test("busca do cabeçalho mantém a área resolvida pela tela, mesmo sem ?como= 
   await entrar(page, "marta@hmtj.liame.test");
   // Sem ?como=, o Controle abre na DIREX (área em que ela atua), não na administração.
   await page.goto("/processos");
+  // Marta só atua na DIREX (o perfil de administração não tem área), então não há seletor:
+  // o contexto do cabeçalho do Controle mostra a área resolvida.
+  await expect(page).not.toHaveURL(/como=/);
   await expect(
-    page.getByRole("navigation", { name: "Área em que estou" }).getByRole("link", { name: "HMTJ/DIREX", exact: true }),
-  ).toHaveAttribute("aria-current", "true");
+    page.getByRole("heading", { name: "Controle de Processos" }).filter({ visible: true }).locator("xpath=preceding-sibling::p"),
+  ).toHaveText("HMTJ/DIREX");
   await page.getByLabel("Buscar em todos os processos").fill("2026");
   await page.getByLabel("Buscar em todos os processos").press("Enter");
   await expect(page).toHaveURL(/\/pesquisa\?.*como=[0-9a-f-]{36}/);
