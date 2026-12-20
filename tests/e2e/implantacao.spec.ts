@@ -1,0 +1,273 @@
+import { expect, type Page, test } from "@playwright/test";
+import { Client } from "pg";
+import { codigoTotp, proximoPasso } from "./totp";
+
+// Fase 2.5a · Implantação (precisa do Supabase local, com TOTP ligado no config). Roda depois de
+// estrutura.spec.ts e antes de tramitacao.spec.ts (ordem alfabética). A entidade criada aqui é
+// nova; as mudanças na HMTJ (ligação da GEFIN) não alteram nenhum fluxo dos testes seguintes, e os
+// perfis extras da Helena são desativados no fim.
+test.skip(!process.env.E2E_SUPABASE, "requer Supabase local em execução (npx supabase start)");
+test.describe.configure({ mode: "serial" });
+
+const SENHA = "LiameDemo2026"; // senha FICTÍCIA do seed local
+const EQUIPE = "implantacao@liame.test";
+const sufixo = String(Date.now() % 10_000).padStart(4, "0");
+const SIGLA = `IMP${sufixo}`;
+const segredos: string[] = [];
+
+const FAUR = "10000000-0000-4000-8000-000000000002";
+const UPAN = "20000000-0000-4000-8000-000000000003";
+const UPAN_DIR = "30000000-0000-4000-8000-000000000012";
+const UPAN_GEFIN = "30000000-0000-4000-8000-000000000013";
+const HELENA = "50000000-0000-4000-8000-000000000007";
+const HELENA_ADMIN = "60000000-0000-4000-8000-000000000007";
+const HELENA_GEFIN = "6a000000-0000-4000-8000-000000000001";
+const HELENA_DIR = "6a000000-0000-4000-8000-000000000002";
+const PROCESSO_FAUR = "70000000-0000-4000-8000-000000000010";
+
+async function tela(page: Page, nome: string) {
+  await page.screenshot({ path: `test-results/telas/${nome}.png`, fullPage: true });
+}
+
+async function login(page: Page, email: string) {
+  await page.context().clearCookies();
+  await page.goto("/login");
+  await page.getByLabel("E-mail").fill(email);
+  await page.getByLabel("Senha").fill(SENHA);
+  await page.getByRole("button", { name: "Entrar" }).click();
+}
+
+async function banco<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+  const c = new Client({ connectionString: process.env.DATABASE_URL });
+  await c.connect();
+  try {
+    return (await c.query(sql, params)).rows as T[];
+  } finally {
+    await c.end();
+  }
+}
+
+/** Cadastra um fator na tela do segundo fator (o teste faz o papel do aplicativo autenticador). */
+async function cadastrarFator(page: Page, nome: string) {
+  await page.getByLabel("Nome do fator").fill(nome);
+  await page.getByRole("button", { name: "Gerar QR code" }).click();
+  const segredo = (await page.getByTestId("segredo-totp").textContent())!.trim();
+  segredos.push(segredo);
+  await page.getByLabel("Código de 6 números").fill(codigoTotp(segredo));
+  await page.getByRole("button", { name: "Confirmar fator" }).click();
+}
+
+/** Entra como equipe: senha → segundo fator (cadastra os dois na primeira vez) → /liame. */
+async function entrarEquipe(page: Page) {
+  await login(page, EQUIPE);
+  await expect(page).toHaveURL(/\/liame\/segundo-fator$/);
+  if (segredos.length === 0) {
+    await expect(page.getByRole("heading", { name: "Cadastre o segundo fator" })).toBeVisible();
+    await tela(page, "50-liame-segundo-fator");
+    await cadastrarFator(page, "Celular");
+    await expect(page.getByRole("heading", { name: "Cadastre o fator de contingência" })).toBeVisible();
+    await proximoPasso();
+    await cadastrarFator(page, "Contingência");
+  } else {
+    await expect(page.getByRole("heading", { name: "Digite o código do autenticador" })).toBeVisible();
+    await proximoPasso();
+    await page.getByLabel("Código de 6 números").fill(codigoTotp(segredos[0]!));
+    await page.getByRole("button", { name: "Entrar no Ambiente Liame" }).click();
+  }
+  await expect(page).toHaveURL(/\/liame$/);
+  await expect(page.getByRole("heading", { name: "Painel das entidades" })).toBeVisible();
+}
+
+test("faixa de homologação aparece no login", async ({ page }) => {
+  test.skip(process.env.NEXT_PUBLIC_LIAME_AMBIENTE !== "homologacao", "faixa só no build de homologação");
+  await page.goto("/login");
+  await expect(page.getByTestId("faixa-homologacao")).toHaveText("Ambiente de homologação · dados fictícios");
+});
+
+test("conta de cliente não abre o Ambiente Liame", async ({ page }) => {
+  await login(page, "marta@hmtj.liame.test");
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/liame");
+  await expect(page).toHaveURL(/\/liame\/sem-acesso$/);
+  await expect(page.getByTestId("liame-sem-acesso")).toBeVisible();
+  await page.goto("/liame/especialidades");
+  await expect(page).toHaveURL(/\/liame\/sem-acesso$/);
+});
+
+test("administração do cliente edita área, liga no organograma e pede especialidade", async ({ page }) => {
+  await login(page, "marta@hmtj.liame.test");
+  await page.goto("/estrutura");
+  const gefin = page.locator('[data-caminho="HMTJ/HEAL/GEFIN"]');
+  await expect(gefin).toContainText("FIN · Financeiro");
+  await gefin.getByText("Editar nome, especialidade ou ligação").click();
+  await gefin.getByLabel("GEFIN ligada a").selectOption({ label: "Ligada a DIREX" });
+  await gefin.getByRole("button", { name: "Salvar GEFIN" }).click();
+  await expect(gefin.getByRole("status")).toHaveText("Salvo.");
+  // Organograma: GEFIN aparece abaixo da DIREX.
+  await expect(page.locator('[data-org="DIREX"] [data-org="GEFIN"]')).toBeVisible();
+  await page.getByLabel("Nome da especialidade pedida").fill(`Residência ${sufixo}`);
+  await page.getByLabel("Motivo do pedido").fill("Área de residência médica sem especialidade adequada (teste).");
+  await page.getByRole("button", { name: "Enviar pedido" }).click();
+  await expect(page.getByText("Pedido enviado à equipe Liame.")).toBeVisible();
+  await tela(page, "51-estrutura-organograma");
+});
+
+test("equipe entra só com segundo fator e monta uma entidade até faltar só o administrador", async ({ page }) => {
+  // Sem segundo fator, a conta da equipe não chega ao /liame nem ao app do cliente.
+  await login(page, EQUIPE);
+  await expect(page).toHaveURL(/\/liame\/segundo-fator$/);
+  await page.goto("/liame");
+  await expect(page).toHaveURL(/\/liame\/segundo-fator$/);
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/liame\/segundo-fator$/);
+
+  await entrarEquipe(page);
+  await expect(page.getByTestId("ind-total")).not.toHaveText("0");
+  await tela(page, "52-liame-painel");
+
+  // Nova entidade: nasce em implantação e abre a tela dela.
+  await page.getByLabel("Sigla da entidade").fill(SIGLA);
+  await page.getByLabel("Nome da entidade").fill(`Entidade de implantação ${sufixo} (fictícia)`);
+  await page.getByLabel("Justificativa").fill("Contrato fictício assinado para o teste de implantação.");
+  await page.getByRole("button", { name: "Criar entidade" }).click();
+  await expect(page).toHaveURL(/\/liame\/entidades\/[0-9a-f-]{36}$/);
+  await expect(page.getByTestId("situacao-entidade")).toContainText("Em implantação");
+  await expect(page.locator('[data-etapa="unidades"]')).toHaveAttribute("data-ok", "nao");
+
+  await page.getByLabel("Sigla da nova unidade").fill("HOSP");
+  await page.getByLabel("Nome da nova unidade").fill("Hospital fictício");
+  await page.getByRole("button", { name: "Criar unidade" }).click();
+  await expect(page.getByRole("navigation", { name: "Unidade em exibição" }).getByRole("link", { name: "HOSP" })).toBeVisible();
+
+  const novaArea = async (sigla: string, nome: string, especialidade: string, opcoes: { diretoria?: boolean; ligadaA?: string } = {}) => {
+    const resumo = page.getByText("Nova área", { exact: true });
+    if (!(await page.getByLabel("Sigla da nova área").isVisible())) await resumo.click();
+    await page.getByLabel("Sigla da nova área").fill(sigla);
+    await page.getByLabel("Nome da nova área").fill(nome);
+    await page.getByLabel("Especialidade da nova área").selectOption({ label: especialidade });
+    if (opcoes.ligadaA) await page.getByLabel("Nova área ligada a").selectOption({ label: `Ligada a ${opcoes.ligadaA}` });
+    if (opcoes.diretoria) await page.getByLabel("Diretoria da unidade").check();
+    await page.getByRole("button", { name: "Criar área" }).click();
+    await expect(page.locator(`[data-area="${sigla}"]`)).toBeVisible();
+  };
+  await novaArea("DIR", "Diretoria Geral", "GER · Gestão", { diretoria: true });
+  await novaArea("GEFIN", "Gerência Financeira", "FIN · Financeiro", { ligadaA: "DIR" });
+
+  // Painel: tudo pronto, menos o administrador (convites só na 2.5b).
+  await expect(page.getByTestId("so-falta-administrador")).toBeVisible();
+  await expect(page.locator('[data-etapa="administrador"]')).toHaveAttribute("data-ok", "nao");
+  for (const etapa of ["unidades", "areas", "diretorias", "especialidades"]) {
+    await expect(page.locator(`[data-etapa="${etapa}"]`)).toHaveAttribute("data-ok", "sim");
+  }
+  await expect(page.getByTestId("ativar-entidade")).toHaveCount(0);
+  await expect(page.locator('[data-org="DIR"] [data-org="GEFIN"]')).toBeVisible();
+  await tela(page, "53-liame-entidade-implantacao");
+
+  // Organograma: a tela nem oferece a ligação que formaria ciclo (o banco também recusa).
+  const dir = page.locator('[data-area="DIR"]');
+  await expect(dir.getByLabel("DIR ligada a").locator("option", { hasText: "Ligada a GEFIN" })).toHaveCount(0);
+
+  // Busca no painel encontra a entidade nova; indicador de implantação conta ela.
+  await page.goto(`/liame?q=${SIGLA}`);
+  await expect(page.locator(`[data-entidade="${SIGLA}"]`)).toContainText("Em implantação");
+});
+
+test("equipe aprova o pedido de especialidade e confere o registro administrativo", async ({ page }) => {
+  await entrarEquipe(page);
+  await page.getByRole("link", { name: "Especialidades" }).first().click();
+  const pedido = page.getByTestId("pedidos-especialidade").locator("li", { hasText: `Residência ${sufixo}` });
+  await pedido.getByLabel(`Código para Residência ${sufixo}`).fill(`R${sufixo.replace(/\d/g, (d) => "ABCDEFGHIJ"[Number(d)]!)}`.slice(0, 6));
+  await pedido.getByRole("button", { name: `Aprovar Residência ${sufixo}` }).click();
+  await expect(page.getByTestId("catalogo-especialidades")).toContainText(`Residência ${sufixo}`);
+
+  await page.getByRole("link", { name: "Registro administrativo" }).click();
+  const lista = page.getByTestId("registro-lista");
+  await expect(lista.locator('[data-operacao="entidade.incluir"]').first()).toContainText(SIGLA);
+  await expect(lista.locator('[data-operacao="mfa.fator_cadastrado"]').first()).toContainText("Equipe Liame");
+  await tela(page, "54-liame-registro");
+});
+
+test("suspender pede confirmação com o cliente afetado, a sigla digitada e justificativa", async ({ page }) => {
+  await entrarEquipe(page);
+  const [faur] = await banco<{ id: string }>("select id from entidade where sigla = 'FAUR'");
+  await page.goto(`/liame/entidades/${faur!.id}`);
+  await page.getByTestId("suspender-entidade").click();
+  const dialogo = page.getByRole("dialog", { name: "Suspender a entidade" });
+  await expect(dialogo).toContainText("FAUR · Fundação Aurora (fictícia)");
+  await expect(dialogo).toContainText("Ninguém da entidade entra mais no Liame");
+  const botao = dialogo.getByRole("button", { name: "Suspender" });
+  await expect(botao).toBeDisabled();
+  await dialogo.getByLabel("Digite FAUR para confirmar").fill("faur");
+  await expect(botao).toBeEnabled();
+  await tela(page, "55-liame-confirmar-suspensao");
+  // Não suspende: a FAUR é usada pelos testes seguintes.
+  await dialogo.getByRole("button", { name: "Cancelar" }).click();
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByTestId("situacao-entidade")).toContainText("Ativa");
+});
+
+test.describe("menu no nome e regra de recebimento", () => {
+  test.beforeAll(async () => {
+    // Helena (admin da FAUR) ganha duas áreas para trocar: GEFIN e a diretoria da UPAN.
+    await banco(
+      `insert into perfil (id, user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values
+         ($1, $3, $4, 'area', $5, $6, 'Helena Duarte'), ($2, $3, $4, 'diretor', $5, $7, 'Helena Duarte')
+       on conflict (id) do update set ativo = true`,
+      [HELENA_GEFIN, HELENA_DIR, HELENA, FAUR, UPAN, UPAN_GEFIN, UPAN_DIR],
+    );
+  });
+  test.afterAll(async () => {
+    await banco("update perfil set ativo = false where id in ($1, $2)", [HELENA_GEFIN, HELENA_DIR]);
+  });
+
+  const recebidoEm = async (area: string) =>
+    (await banco<{ recebida_em: string | null }>("select recebida_em from processo_area where processo_id = $1 and area_id = $2", [PROCESSO_FAUR, area]))[0]
+      ?.recebida_em ?? null;
+
+  test("consulta sem área não recebe; link direto com área recebe; trocar de área não abre o processo", async ({ page }) => {
+    expect(await recebidoEm(UPAN_GEFIN)).toBeNull();
+    await login(page, "helena@faur.liame.test");
+    await expect(page).toHaveURL(/\/(\?.*)?$/);
+
+    // Consulta da administração (sem área): vê, mas não registra recebimento.
+    await page.goto(`/processos/${PROCESSO_FAUR}?como=${HELENA_ADMIN}`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    expect(await recebidoEm(UPAN_GEFIN)).toBeNull();
+
+    // Link direto com a área GEFIN: abertura intencional, registra.
+    await page.goto(`/processos/${PROCESSO_FAUR}?como=${HELENA_GEFIN}`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect.poll(() => recebidoEm(UPAN_GEFIN)).not.toBeNull();
+
+    // Texto em edição: trocar de área pede confirmação; cancelar fica no processo.
+    const campo = page.locator("main form textarea").filter({ visible: true }).first();
+    await campo.fill("Despacho em edição (teste).");
+    const menu = page.getByTestId("menu-usuario");
+    await menu.click();
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await expect(menu).toBeFocused();
+
+    await menu.click();
+    page.once("dialog", (d) => {
+      expect(d.message()).toContain("Há texto não salvo neste formulário");
+      void d.dismiss();
+    });
+    await page.locator(`[data-perfil="${HELENA_DIR}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/processos/${PROCESSO_FAUR}`));
+
+    await menu.click();
+    page.once("dialog", (d) => void d.accept());
+    await page.locator(`[data-perfil="${HELENA_DIR}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/processos\\?como=${HELENA_DIR}&trocou=${PROCESSO_FAUR}`));
+    await expect(page.getByTestId("aviso-troca").filter({ visible: true })).toContainText("Você trocou para");
+    await tela(page, "56-troca-de-area");
+    // A troca não registrou recebimento na diretoria.
+    const naDiretoria = await banco("select recebida_em from processo_area where processo_id = $1 and area_id = $2 and recebida_em is not null", [
+      PROCESSO_FAUR,
+      UPAN_DIR,
+    ]);
+    expect(naDiretoria).toEqual([]);
+  });
+});
