@@ -36,7 +36,8 @@ test("admin da HMTJ vê a estrutura, cria e desativa uma área", async ({ page }
   await tela(page, "01-inicio-admin");
 
   await page.getByRole("link", { name: "Unidades e áreas" }).click();
-  await expect(page.getByText("HMTJ/HEAL/GEMOD")).toBeVisible();
+  // Linha da área (o caminho também aparece nas opções de redistribuição).
+  await expect(page.locator('[data-caminho="HMTJ/HEAL/GEMOD"]')).toBeVisible();
   await expect(page.getByText("FAUR/UPAN/DIR")).toHaveCount(0);
   await tela(page, "02-estrutura-admin");
 
@@ -71,7 +72,7 @@ test("sigla repetida é recusada com mensagem clara", async ({ page }) => {
 test("admin de outra entidade não enxerga nada da HMTJ", async ({ page }) => {
   await entrar(page, "helena@faur.liame.test");
   await page.goto("/estrutura");
-  await expect(page.getByText("FAUR/UPAN/DIR")).toBeVisible();
+  await expect(page.locator('[data-caminho="FAUR/UPAN/DIR"]')).toBeVisible();
   await expect(page.getByText("HMTJ/HEAL/GEMOD")).toHaveCount(0);
   await page.goto("/usuarios");
   await expect(page.getByRole("cell", { name: "Helena Duarte", exact: true })).toBeVisible();
@@ -115,6 +116,14 @@ test("troca de diretoria pela interface: transfere o diretor antes de desativar 
   await expect(carlos.getByText(`HMTJ/HEAL/${sigla}`).first()).toBeVisible();
 
   await page.goto("/estrutura");
+  // Processos abertos na diretoria antiga vão para a nova antes da desativação.
+  await antiga.getByRole("button", { name: "Desativar HMTJ/HEAL/DIR" }).click();
+  await expect(antiga.getByRole("alert")).toContainText("Há processos abertos nesta área");
+  await expect(antiga.getByText(/processos? abertos?$/)).toBeVisible();
+  await antiga.getByLabel("Destino dos processos de HMTJ/HEAL/DIR").selectOption({ label: `HMTJ/HEAL/${sigla}` });
+  await antiga.getByRole("button", { name: "Redistribuir processos de HMTJ/HEAL/DIR" }).click();
+  // Sem processos abertos, o selo e o formulário de redistribuição somem da área.
+  await expect(antiga.getByText(/processos? abertos?$/)).toHaveCount(0);
   await antiga.getByRole("button", { name: "Desativar HMTJ/HEAL/DIR" }).click();
   await expect(antiga.getByText("Inativa")).toBeVisible();
   const nova = page.locator(`[data-caminho="HMTJ/HEAL/${sigla}"]`);
@@ -131,6 +140,10 @@ test("perfil inativo com área desativada: admin transfere e depois reativa", as
 
   await page.goto("/estrutura");
   const gefin = page.locator('[data-caminho="HMTJ/HEAL/GEFIN"]');
+  await expect(gefin.getByText(/processos? abertos?$/)).toBeVisible();
+  await gefin.getByLabel("Destino dos processos de HMTJ/HEAL/GEFIN").selectOption({ label: "HMTJ/HEAL/GEMOD" });
+  await gefin.getByRole("button", { name: "Redistribuir processos de HMTJ/HEAL/GEFIN" }).click();
+  await expect(gefin.getByText(/processos? abertos?$/)).toHaveCount(0);
   await gefin.getByRole("button", { name: "Desativar HMTJ/HEAL/GEFIN" }).click();
   await expect(gefin.getByText("Inativa")).toBeVisible();
 

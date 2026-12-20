@@ -10,8 +10,13 @@ afterAll(async () => {
   await c?.end();
 });
 
-const TABELAS = ["entidade", "unidade", "area", "orgao_externo", "perfil", "monitor_unidade"] as const;
-const COM_ENTIDADE_FIXA = ["unidade", "area", "orgao_externo", "perfil", "monitor_unidade"] as const;
+const TABELAS = [
+  "entidade", "unidade", "area", "orgao_externo", "perfil", "monitor_unidade",
+  "feriado", "processo", "processo_area", "documento", "andamento", "acesso_documento",
+] as const;
+const COM_ENTIDADE_FIXA = [
+  "unidade", "area", "orgao_externo", "perfil", "monitor_unidade", "feriado", "processo", "processo_area",
+] as const;
 
 const coluna = async (sql: string, params: unknown[] = []) =>
   (await c.query(sql, params)).rows.map((r) => Object.values(r)[0] as string).sort();
@@ -274,6 +279,11 @@ describe("integridade da estrutura", () => {
         [ID.area.NOVA, ID.entidade.HMTJ, ID.unidade.HEAL],
       );
       await c.query("update perfil set area_id = $1 where id = $2", [ID.area.NOVA, ID.perfil.carlos]);
+      // Processos abertos na diretoria antiga precisam ir para a nova antes da desativação.
+      await expect(tenta("update area set ativa = false where id = $1", [ID.area.HEAL_DIR])).rejects.toThrow(
+        /processos abertos nesta área/,
+      );
+      await c.query("select public.redistribuir_processos($1, $2, $3)", [ID.perfil.marta, ID.area.HEAL_DIR, ID.area.NOVA]);
       await c.query("update area set ativa = false where id = $1", [ID.area.HEAL_DIR]);
       await c.query("update area set e_diretoria = true where id = $1", [ID.area.NOVA]);
       await expect(tenta("update area set ativa = true where id = $1", [ID.area.HEAL_DIR])).rejects.toThrow(
@@ -311,13 +321,14 @@ describe("integridade da estrutura", () => {
   it("perfil inativo em área desativada: reativar falha, transferir para área disponível e reativar funciona", async () => {
     await como(c, ID.usuario.marta, async () => {
       await c.query("update perfil set ativo = false where id = $1", [ID.perfil.juliana]);
-      await c.query("update area set ativa = false where id = $1", [ID.area.HEAL_GEMOD]);
-      await expect(tenta("update perfil set ativo = true where id = $1", [ID.perfil.juliana])).rejects.toThrow(
-        /área inativa/,
-      );
       await c.query(
         "insert into area (id, entidade_id, unidade_id, sigla, nome) values ($1, $2, $3, 'GEMOD2', 'Nova gerência')",
         [ID.area.NOVA, ID.entidade.HMTJ, ID.unidade.HEAL],
+      );
+      await c.query("select public.redistribuir_processos($1, $2, $3)", [ID.perfil.marta, ID.area.HEAL_GEMOD, ID.area.NOVA]);
+      await c.query("update area set ativa = false where id = $1", [ID.area.HEAL_GEMOD]);
+      await expect(tenta("update perfil set ativo = true where id = $1", [ID.perfil.juliana])).rejects.toThrow(
+        /área inativa/,
       );
       await c.query("update perfil set area_id = $1 where id = $2", [ID.area.NOVA, ID.perfil.juliana]);
       await c.query("update perfil set ativo = true where id = $1", [ID.perfil.juliana]);
@@ -329,11 +340,13 @@ describe("integridade da estrutura", () => {
   it("diretor desativado após troca de diretoria: reativação exige transferir para a nova diretoria", async () => {
     await como(c, ID.usuario.marta, async () => {
       await c.query("update perfil set ativo = false where id = $1", [ID.perfil.carlos]);
-      await c.query("update area set ativa = false where id = $1", [ID.area.HEAL_DIR]);
       await c.query(
-        "insert into area (id, entidade_id, unidade_id, sigla, nome, e_diretoria) values ($1, $2, $3, 'DIRG', 'Nova diretoria', true)",
+        "insert into area (id, entidade_id, unidade_id, sigla, nome) values ($1, $2, $3, 'DIRG', 'Nova diretoria')",
         [ID.area.NOVA, ID.entidade.HMTJ, ID.unidade.HEAL],
       );
+      await c.query("select public.redistribuir_processos($1, $2, $3)", [ID.perfil.marta, ID.area.HEAL_DIR, ID.area.NOVA]);
+      await c.query("update area set ativa = false where id = $1", [ID.area.HEAL_DIR]);
+      await c.query("update area set e_diretoria = true where id = $1", [ID.area.NOVA]);
       await expect(tenta("update perfil set ativo = true where id = $1", [ID.perfil.carlos])).rejects.toThrow(
         /área inativa/,
       );

@@ -45,7 +45,8 @@ Saúde) e as **entidades gestoras** (OS, fundações) que administram **unidades
 
 ## Stack
 
-- Next.js (App Router) + TypeScript estrito + Tailwind. Deploy no Netlify.
+- Next.js (App Router) + TypeScript estrito + Tailwind. Deploy no Netlify (`netlify.toml`: build
+  `npm run build`, publish `.next`, Node 22; variáveis `NEXT_PUBLIC_SUPABASE_*` no painel).
 - Supabase: Postgres, Auth, Storage (PDFs originais), pgvector. **RLS em TODAS as tabelas.**
   Multi-tenant por entidade: toda tabela de negócio tem `entidade_id` e política RLS.
 - IA: API da Anthropic (Claude) para leitura, classificação e rascunho, com saída JSON validada
@@ -99,6 +100,39 @@ Senha de todos: `LiameDemo2026`.
   unidade ativas. Área/unidade com perfis ativos não é desativada: transfere-se antes (é assim
   que se troca uma diretoria). `vw_area.disponivel` = área e unidade ativas.
 - Caminho `ENTIDADE/UNIDADE/AREA`: fonte oficial é a view `vw_area`.
+- Tramitação (Fase 2): leitura pelo RLS (`privado.pode_ver_processo`); **toda escrita** de
+  processo, documento, andamento e áreas passa pelas funções `public.autuar`, `tramitar`,
+  `despachar`, `concluir_na_area`, `responder` e `redistribuir_processos`, que validam o
+  perfil atuante e gravam o andamento na mesma transação. `authenticated` não tem
+  INSERT/UPDATE nessas tabelas.
+- Listas e contagens: filtrar, ordenar, paginar e contar **no banco** (PostgREST `range`,
+  `count`, views). Nunca buscar tudo e filtrar no servidor: a API corta em `max_rows` (1000).
+- Texto de documento (LGPD): `authenticated` lê de `documento` só as colunas de metadados. O
+  conteúdo sai apenas por `public.ler_documento(processo, documento)`, que grava
+  `acesso_documento` na mesma transação. Nunca copiar trecho do texto para andamento, título,
+  log ou outra coluna legível.
+- Quem vê um processo: admin da entidade (todos); diretor (a sua unidade; sem unidade = toda a
+  entidade); diretor/área (onde a sua área participa ou participou, inclusive a área que autuou);
+  monitor (unidades que acompanha). Ente público: nada, por enquanto.
+- Quem tramita e responde: admin, diretor da unidade, ou área com providências abertas. Concluir
+  na área fecha a linha; sem providências abertas, volta para a diretoria da unidade, que conclui
+  respondendo. Área com conhecimento "registra ciência".
+- Autuação: a diretoria ativa da unidade sempre recebe para conhecimento (com ou sem
+  `recebe_ciencia`), salvo se já recebe para providências; demais áreas, só com `recebe_ciencia`.
+- Ordem do histórico e dos documentos: `criado_em` e, no empate (mesma transação), `ordem`.
+- Página do processo filtra pela entidade da sessão: endereço de outra entidade = não encontrado.
+- "Responder ao órgão" registra e numera o ofício de resposta e conclui; **não envia nada** para
+  fora do Liame (envio externo precisa de decisão do Rafael).
+- Prazo: calculado na autuação e gravado. Corridos = recebimento + N, empurrado para o próximo
+  dia útil; úteis = N dias úteis a partir do dia seguinte; `data_fixa` = data do ofício. Dia útil =
+  seg–sex fora de `feriado` ativo (nacional ou da entidade).
+- Área com providências abertas não é desativada; unidade com processos em aberto também não. Na
+  troca de diretoria: transferir os perfis, `redistribuir_processos`, desativar a antiga.
+- Documento e andamento são imutáveis (trigger + sem grant); texto do histórico é montado em
+  `src/lib/andamento.ts` a partir de `acao` + `detalhe` (retrato gravado na hora).
+- Abrir o texto de um documento registra `acesso_documento` antes de mostrar (`abrirDocumento`).
+- Toda recusa do banco usa `hint` com mensagem em `src/lib/erros.ts` (o teste
+  `erros.test.ts` falha se faltar).
 - Uma fase = uma branch `claude/fase-N-<tema>` = um Pull Request com: o que mudou, como testar,
   prints das telas, testes passando.
 

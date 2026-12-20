@@ -149,3 +149,26 @@ export async function marcarDiretoria(_: EstadoForm, dados: FormData): Promise<E
   refresh();
   return { ok: true };
 }
+
+/** Move os processos abertos de uma área para outra da entidade, com andamento em cada processo. */
+export async function redistribuirProcessos(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
+  const { sessao, erro } = await exigirAdmin();
+  if (!sessao) return erro;
+  const r = z.object({ origem_id: z.uuid(), destino_id: z.uuid({ message: "Escolha a área de destino." }) }).safeParse({
+    origem_id: dados.get("origem_id"),
+    destino_id: dados.get("destino_id"),
+  });
+  if (!r.success) return { mensagem: r.error.issues[0]?.message ?? "Pedido inválido." };
+  const admin = sessao.perfisNaEntidade.find((p) => p.papel === "admin_entidade");
+  if (!admin) return { mensagem: "Só a administração da entidade redistribui processos." };
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("redistribuir_processos", {
+    p_perfil: admin.id,
+    p_origem: r.data.origem_id,
+    p_destino: r.data.destino_id,
+  });
+  if (error) return { mensagem: mensagemDeErro(error) };
+  refresh();
+  const n = data as number;
+  return { ok: true, mensagem: n === 1 ? "1 processo redistribuído." : `${n} processos redistribuídos.` };
+}

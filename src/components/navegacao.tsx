@@ -6,7 +6,13 @@ import { usePathname } from "next/navigation";
 type Item = { href: string; rotulo: string; fase?: string };
 
 const GRUPOS: { titulo?: string; itens: Item[] }[] = [
-  { itens: [{ href: "/", rotulo: "Início" }, { href: "/demandas", rotulo: "Demandas", fase: "Fase 2" }] },
+  {
+    itens: [
+      { href: "/", rotulo: "Início" },
+      { href: "/demandas", rotulo: "Demandas" },
+      { href: "/demandas/nova", rotulo: "Nova demanda" },
+    ],
+  },
   {
     titulo: "Acompanhamento",
     itens: [
@@ -19,12 +25,13 @@ const GRUPOS: { titulo?: string; itens: Item[] }[] = [
     itens: [
       { href: "/estrutura", rotulo: "Unidades e áreas" },
       { href: "/usuarios", rotulo: "Usuários e perfis" },
+      { href: "/feriados", rotulo: "Feriados" },
     ],
   },
 ];
 
-export function Navegacao() {
-  const atual = usePathname();
+/** Menu com o item atual marcado. Sem pathname (pré-renderização), nenhum item fica marcado. */
+export function ListaNavegacao({ atual }: { atual: string }) {
   return (
     <nav aria-label="Principal" className="space-y-6">
       {GRUPOS.map((g, i) => (
@@ -47,7 +54,9 @@ export function Navegacao() {
                 <li key={item.href}>
                   <Link
                     href={item.href}
-                    aria-current={atual === item.href ? "page" : undefined}
+                    aria-current={
+                      atual === item.href || (item.href === "/demandas" && /^\/demandas\/(?!nova)/.test(atual)) ? "page" : undefined
+                    }
                     className="block rounded-lg px-3 py-2 text-white/80 hover:bg-white/5 hover:text-white aria-[current=page]:bg-white/10 aria-[current=page]:text-white"
                   >
                     {item.rotulo}
@@ -60,4 +69,8 @@ export function Navegacao() {
       ))}
     </nav>
   );
+}
+
+export function Navegacao() {
+  return <ListaNavegacao atual={usePathname()} />;
 }

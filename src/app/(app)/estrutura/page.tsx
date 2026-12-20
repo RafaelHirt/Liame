@@ -7,10 +7,19 @@ import { obterSessao } from "@/lib/sessao";
 import { criarArea, criarOrgao, criarUnidade } from "./actions";
 import { BotaoAtivo } from "./botao-ativo";
 import { BotaoDiretoria } from "./botao-diretoria";
+import { RedistribuirProcessos } from "./redistribuir";
+import { criarClienteServidor } from "@/lib/supabase/server";
+
+type Contexto = { processos: Map<string, number>; destinos: { id: string; caminho: string }[] };
 
 export const metadata: Metadata = { title: "Unidades e áreas" };
 
-function ListaAreas({ areas, eAdmin, unidadeAtiva = true }: { areas: Area[]; eAdmin: boolean; unidadeAtiva?: boolean }) {
+function ListaAreas({ areas, eAdmin, ctx, unidadeAtiva = true }: {
+  areas: Area[];
+  eAdmin: boolean;
+  ctx: Contexto;
+  unidadeAtiva?: boolean;
+}) {
   if (!areas.length) return <p className="text-sm text-apagado">Nenhuma área cadastrada.</p>;
   const temDiretoriaAtiva = areas.some((a) => a.e_diretoria && a.ativa);
   const podeTornarDiretoria = (a: Area) =>
@@ -26,9 +35,21 @@ function ListaAreas({ areas, eAdmin, unidadeAtiva = true }: { areas: Area[]; eAd
             {a.recebe_ciencia && <Selo tom="info">Recebe ciência</Selo>}
             {!a.ativa && <Selo tom="alerta">Inativa</Selo>}
             {a.ativa && !a.disponivel && <Selo tom="alerta">Indisponível · unidade inativa</Selo>}
+            {(ctx.processos.get(a.id) ?? 0) > 0 && (
+              <Selo tom="neutro">
+                {ctx.processos.get(a.id) === 1 ? "1 processo aberto" : `${ctx.processos.get(a.id)} processos abertos`}
+              </Selo>
+            )}
           </span>
           {eAdmin && (a.ativa || unidadeAtiva) && (
             <span className="ml-auto flex items-center gap-2">
+              {(ctx.processos.get(a.id) ?? 0) > 0 && (
+                <RedistribuirProcessos
+                  origemId={a.id}
+                  caminho={a.caminho}
+                  destinos={ctx.destinos.filter((d) => d.id !== a.id)}
+                />
+              )}
               {podeTornarDiretoria(a) && <BotaoDiretoria id={a.id} rotulo={a.caminho} />}
               <BotaoAtivo tabela="area" id={a.id} ativo={a.ativa} rotulo={a.caminho} />
             </span>
@@ -65,6 +86,13 @@ async function Conteudo() {
   const s = await obterSessao();
   const { unidades, areas, orgaos } = await carregarEstrutura(s.entidade.id);
   const daEntidade = areas.filter((a) => !a.unidade_id);
+  // Processos com providências abertas por área (o admin vê todos os da entidade).
+  const supabase = await criarClienteServidor();
+  const { data: abertas } = s.eAdmin
+    ? await supabase.from("vw_area_processos").select("area_id, abertos").eq("entidade_id", s.entidade.id)
+    : { data: [] as { area_id: string; abertos: number }[] };
+  const processos = new Map<string, number>((abertas ?? []).map((l) => [l.area_id, l.abertos]));
+  const ctx: Contexto = { processos, destinos: areas.filter((a) => a.disponivel).map((a) => ({ id: a.id, caminho: a.caminho })) };
 
   return (
     <>
@@ -81,7 +109,7 @@ async function Conteudo() {
 
       <div className="space-y-6">
         <Cartao titulo={<>Nível da entidade · <span className="font-mono normal-case">{s.entidade.sigla}</span></>}>
-          <ListaAreas areas={daEntidade} eAdmin={s.eAdmin} />
+          <ListaAreas areas={daEntidade} eAdmin={s.eAdmin} ctx={ctx} />
           {s.eAdmin && (
             <details className="mt-4 rounded-lg border border-dashed border-linha p-4">
               <summary className="cursor-pointer text-sm font-medium text-marca">Nova área da entidade</summary>
@@ -105,7 +133,7 @@ async function Conteudo() {
             acao={s.eAdmin ? <BotaoAtivo tabela="unidade" id={u.id} ativo={u.ativa} rotulo={u.sigla} /> : undefined}
           >
             <div data-unidade={u.sigla}>
-              <ListaAreas areas={areas.filter((a) => a.unidade_id === u.id)} eAdmin={s.eAdmin} unidadeAtiva={u.ativa} />
+              <ListaAreas areas={areas.filter((a) => a.unidade_id === u.id)} eAdmin={s.eAdmin} ctx={ctx} unidadeAtiva={u.ativa} />
               {s.eAdmin && !u.ativa && (
                 <p className="mt-4 text-sm text-apagado">Unidade inativa: reative-a para criar ou reativar áreas.</p>
               )}

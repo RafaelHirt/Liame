@@ -12,6 +12,20 @@ export function formatarData(valor: string | Date): string {
   return fmtData.format(typeof valor === "string" ? new Date(valor) : valor);
 }
 
+const fmtDataHora = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: FUSO,
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** Data e hora (dd/mm/aaaa hh:mm) no fuso de São Paulo. */
+export function formatarDataHora(valor: string | Date): string {
+  return fmtDataHora.format(typeof valor === "string" ? new Date(valor) : valor).replace(",", "");
+}
+
 export const SIGLA_REGEX = /^[A-Z0-9]{2,12}$/;
 
 /** Normaliza uma sigla digitada: sem espaços nas pontas, maiúscula, sem acento. */
