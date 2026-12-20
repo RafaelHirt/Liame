@@ -379,10 +379,10 @@ describe("Ambiente Liame: lista, indicadores e segundo fator", () => {
       const F2 = "f1000000-0000-4000-8000-000000000002";
       const NAO = "f1000000-0000-4000-8000-000000000003";
       await banco(
-        `insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, secret, created_at) values
-           ($1, $4, 'Celular', 'totp', 'verified', 'SEGREDO-FICTICIO-1', now() - interval '2 minutes'),
-           ($2, $4, 'Contingência', 'totp', 'verified', 'SEGREDO-FICTICIO-2', now() - interval '1 minute'),
-           ($3, $4, 'Pendente', 'totp', 'unverified', 'SEGREDO-FICTICIO-3', now())`,
+        `insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, secret, created_at, updated_at) values
+           ($1, $4, 'Celular', 'totp', 'verified', 'SEGREDO-FICTICIO-1', now() - interval '2 minutes', now()),
+           ($2, $4, 'Contingência', 'totp', 'verified', 'SEGREDO-FICTICIO-2', now() - interval '1 minute', now()),
+           ($3, $4, 'Pendente', 'totp', 'unverified', 'SEGREDO-FICTICIO-3', now(), now())`,
         [F1, F2, NAO, EQUIPE],
       );
       const mfa = () =>
