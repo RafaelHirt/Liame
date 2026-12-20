@@ -86,8 +86,13 @@ export function AcoesProcesso(props: {
   const [, responder, pendenteR] = useActionState(envolver(responderProcesso), null);
   const [, reabrir, pendenteA] = useActionState(envolver(reabrirProcesso), null);
   const [, atribuir, pendenteT] = useActionState(envolver(atribuirProcesso), null);
+  // Minutas como estavam quando o painel foi aberto: o texto na tela, o id e a versão andam
+  // juntos. Se outra pessoa gravar depois (e a página recarregar os dados), os campos ocultos
+  // não mudam por baixo do texto digitado: o banco recusa com minuta_alterada.
+  const [base, setBase] = useState({ despacho: props.minutaDespacho, resposta: props.minutaResposta });
   const alternar = (p: Painel) => {
     setMensagem(null);
+    setBase({ despacho: props.minutaDespacho, resposta: props.minutaResposta });
     setPainel((atual) => (atual === p ? null : p));
   };
   // Botão com formAction de função: o React usa o "name" do botão para si, então a operação
@@ -195,20 +200,20 @@ export function AcoesProcesso(props: {
         <form action={minuta} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Despacho">
           <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
           <input type="hidden" name="tipo" value="despacho" />
-          <input type="hidden" name="rascunho_id" value={props.minutaDespacho?.id ?? ""} />
-          <input type="hidden" name="versao" value={props.minutaDespacho?.versao ?? ""} />
+          <input type="hidden" name="rascunho_id" value={base.despacho?.id ?? ""} />
+          <input type="hidden" name="versao" value={base.despacho?.versao ?? ""} />
           <label className="block">
             <span className="mb-1 block text-xs text-apagado">Registre o que foi feito ou o que falta</span>
             <textarea
               name="texto"
               rows={5}
               maxLength={20000}
-              defaultValue={props.minutaDespacho?.texto ?? ""}
+              defaultValue={base.despacho?.texto ?? ""}
               aria-label="Texto do despacho"
               className={estiloCampo}
             />
           </label>
-          <AvisoMinuta minuta={props.minutaDespacho} />
+          <AvisoMinuta minuta={base.despacho} />
           <p className="text-xs text-apagado">Depois de finalizado, o despacho entra no processo e não pode mais ser alterado.</p>
           <div className="flex flex-wrap gap-2">
             <button type="submit" name="operacao" value="finalizar" className={estiloBotao} disabled={pendente}>
@@ -217,7 +222,7 @@ export function AcoesProcesso(props: {
             <button type="submit" name="operacao" value="salvar" className={estiloBotaoSecundario} disabled={pendente}>
               Salvar minuta
             </button>
-            {props.minutaDespacho && (
+            {base.despacho && (
               <button type="submit" name="operacao" value="excluir" className={estiloBotaoSecundario} disabled={pendente}>
                 Excluir minuta
               </button>
@@ -250,8 +255,8 @@ export function AcoesProcesso(props: {
         <form action={responder} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Responder ao órgão">
           <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
           <input type="hidden" name="tipo" value="oficio_resposta" />
-          <input type="hidden" name="rascunho_id" value={props.minutaResposta?.id ?? ""} />
-          <input type="hidden" name="versao" value={props.minutaResposta?.versao ?? ""} />
+          <input type="hidden" name="rascunho_id" value={base.resposta?.id ?? ""} />
+          <input type="hidden" name="versao" value={base.resposta?.versao ?? ""} />
           <p className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-mono text-xs">{props.caminhoAtual}</span>→<span className="font-mono text-xs">{props.orgao}</span>
           </p>
@@ -261,12 +266,12 @@ export function AcoesProcesso(props: {
               name="texto"
               rows={10}
               maxLength={100000}
-              defaultValue={props.minutaResposta?.texto ?? props.respostaPadrao}
+              defaultValue={base.resposta?.texto ?? props.respostaPadrao}
               aria-label="Texto do ofício de resposta"
               className={estiloCampo}
             />
           </label>
-          <AvisoMinuta minuta={props.minutaResposta} />
+          <AvisoMinuta minuta={base.resposta} />
           {props.pendencias.length > 0 && (
             <div className="space-y-2 rounded-lg bg-alerta-suave px-3 py-3 text-sm text-alerta" data-testid="pendencias">
               <p className="font-medium">Ainda há pendências. Responder agora as encerra:</p>
@@ -294,7 +299,7 @@ export function AcoesProcesso(props: {
             <button type="submit" formAction={minutaCom("salvar")} className={estiloBotaoSecundario} disabled={pendente}>
               Salvar minuta
             </button>
-            {props.minutaResposta && (
+            {base.resposta && (
               <button type="submit" formAction={minutaCom("excluir")} className={estiloBotaoSecundario} disabled={pendente}>
                 Excluir minuta
               </button>
