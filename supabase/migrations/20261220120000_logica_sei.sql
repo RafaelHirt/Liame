@@ -1218,10 +1218,25 @@ begin
     v_total := v_total + 1;
   end loop;
 
-  -- Retornos da área de origem, um a um, já com a área nova no lugar dela. Cancelados, cada um
-  -- com registro: o que deixaria a área esperando por si mesma, o que daria ao destino um
-  -- segundo retorno no mesmo processo e o que fecharia um ciclo (a área que deve devolver passaria
-  -- a esperar, pela cadeia de retornos, a própria área que cobra). Os demais passam para a área nova.
+  -- Retornos da área de origem, já com a área nova no lugar dela, em duas etapas (o resultado
+  -- não depende da ordem em que os retornos foram criados):
+  -- 1) cancela, com registro, os que virariam autocobrança (a área esperando por si mesma);
+  -- 2) entre os que restam, um a um: cancela, com registro, o que daria ao destino um segundo
+  --    retorno no mesmo processo ou fecharia um ciclo (a área que deve devolver passaria a
+  --    esperar, pela cadeia de retornos, a própria área que cobra). Os demais passam para a área nova.
+  for v_ret in
+    update public.retorno_programado r set situacao = 'cancelado', encerrado_em = now()
+    where r.situacao = 'pendente' and r.entidade_id = v_perfil.entidade_id
+      and ((r.area_origem_id = p_origem and r.area_destino_id = p_destino)
+        or (r.area_destino_id = p_origem and r.area_origem_id = p_destino))
+    returning r.*
+  loop
+    perform privado.registrar_andamento(v_perfil, v_ret.processo_id, 'retorno_cancelado', jsonb_build_object(
+      'destino', privado.caminho_area(v_ret.area_destino_id), 'origem', privado.caminho_area(v_ret.area_origem_id),
+      'data', v_ret.data, 'motivo', 'redistribuicao', 'de', v_origem, 'para', v_destino));
+    v_cancelados := v_cancelados + 1;
+  end loop;
+
   for v_ret in
     select r.* from public.retorno_programado r
     where r.situacao = 'pendente' and r.entidade_id = v_perfil.entidade_id
@@ -1232,9 +1247,7 @@ begin
     v_nova_origem := case when v_ret.area_origem_id = p_origem then p_destino else v_ret.area_origem_id end;
     v_novo_destino := case when v_ret.area_destino_id = p_origem then p_destino else v_ret.area_destino_id end;
     v_motivo := null;
-    if v_nova_origem = v_novo_destino then
-      v_motivo := 'redistribuicao';
-    elsif v_novo_destino <> v_ret.area_destino_id and exists (
+    if v_novo_destino <> v_ret.area_destino_id and exists (
       select 1 from public.retorno_programado o
       where o.processo_id = v_ret.processo_id and o.situacao = 'pendente' and o.id <> v_ret.id
         and (case when o.area_destino_id = p_origem then p_destino else o.area_destino_id end) = v_novo_destino

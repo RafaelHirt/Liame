@@ -136,7 +136,9 @@ Senha de todos: `LiameDemo2026`.
     cancela (`/retornos`). Cada retorno é independente (devolver cumpre só o próprio); sem
     ciclos (`retorno_circular`); nunca sobrescrito. Área/unidade com retorno pendente não é
     desativada; a redistribuição transfere ou cancela cada retorno com registro no andamento,
-    sem criar retorno circular (motivo `redistribuicao_ciclo`). A área origem ou destino de um
+    sem criar retorno circular (motivo `redistribuicao_ciclo`): primeiro cancela as
+    autocobranças, depois avalia duplicidade e ciclo entre os restantes, preservando os prazos
+    válidos. A área origem ou destino de um
     retorno pendente vê o processo (metadados, prorrogar, cancelar) mesmo sem ter passado por
     ele; o conteúdo continua restrito. O prazo do órgão não muda com os prazos internos.
   - Concluir na área fecha a linha; sem providências abertas, volta para a diretoria da unidade.

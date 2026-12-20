@@ -110,7 +110,9 @@ Dentro do modelo aprovado; nada foi enviado para fora do Liame.
 Terceira revisão do PR #3 (corrigido no mesmo PR): despacho finalizado numa transação só,
 com identidade e versão da minuta conferidas (versão obrigatória); redistribuição sem retorno
 circular; a área que herda a cobrança de um retorno vê o processo (sem o conteúdo); orientação
-visível sobre dados pessoais em assunto e objeto. Decisões de produto registradas: metadados
+visível sobre dados pessoais em assunto e objeto. Quarta revisão: a redistribuição cancela
+primeiro as autocobranças e só depois avalia duplicidade e ciclo, sem perder cobranças válidas
+nem depender da ordem de criação dos retornos. Decisões de produto registradas: metadados
 com vários perfis aceitos provisoriamente (rever na Fase 2.2); monitor continua sem o texto.
 
 Sugestão do revisor, para decisão do Rafael (não incluída): Fase 2.2 com modelos de

@@ -72,7 +72,7 @@ const retornos = async (processo: string) =>
     await c.query(
       `select vo.caminho as origem, vd.caminho as destino, r.data::text as data, r.situacao
        from retorno_programado r join vw_area vo on vo.id = r.area_origem_id join vw_area vd on vd.id = r.area_destino_id
-       where r.processo_id = $1 order by vd.caminho`,
+       where r.processo_id = $1 order by vd.caminho, vo.caminho`,
       [processo],
     )
   ).rows;
@@ -692,6 +692,45 @@ describe("terceira revisão do PR #3", () => {
         ) select count(*)::int as n from cadeia where atual = inicio`);
       expect(ciclos.rows[0].n).toBe(0);
     });
+  });
+
+  it("redistribuição cancela a autocobrança e preserva a cobrança válida, em qualquer ordem (quarta revisão)", async () => {
+    for (const invertida of [false, true]) {
+      await cenario(async (quem) => {
+        // DIR → GEMOD com retorno em 5 dias; GEMOD → GEFIN com retorno em 3, mantendo aberto.
+        await quem(U.carlos);
+        await c.query(TRAMITAR, [PF.carlos, P.INVENTARIO, [A.HEAL_GEMOD], true, dia(5)]);
+        await quem(U.juliana);
+        await c.query("select public.receber($1, $2)", [PF.juliana, P.INVENTARIO]);
+        await c.query(TRAMITAR, [PF.juliana, P.INVENTARIO, [A.HEAL_GEFIN], true, dia(3)]);
+        if (invertida) {
+          // O resultado não pode depender da ordem de criação dos retornos.
+          await c.query("reset role");
+          await c.query(
+            "update retorno_programado set criado_em = criado_em - case when area_destino_id = $2 then interval '2 hours' else interval '1 hour' end where processo_id = $1",
+            [P.INVENTARIO, A.HEAL_GEFIN],
+          );
+          await c.query("set local role authenticated");
+        }
+        // A GEMOD é redistribuída para a GEFIN: a GEFIN não cobra a si mesma, mas a DIR
+        // continua esperando, agora da GEFIN, no prazo original.
+        await quem(U.marta);
+        const r = (await c.query("select public.redistribuir_processos($1, $2, $3) as r", [PF.marta, A.HEAL_GEMOD, A.HEAL_GEFIN])).rows[0].r;
+        expect(r).toMatchObject({ retornos_transferidos: 1, retornos_cancelados: 1 });
+        expect(await retornos(P.INVENTARIO)).toEqual([
+          { origem: "HMTJ/HEAL/DIR", destino: "HMTJ/HEAL/GEFIN", data: dia(5), situacao: "pendente" },
+          { origem: "HMTJ/HEAL/GEMOD", destino: "HMTJ/HEAL/GEFIN", data: dia(3), situacao: "cancelado" },
+        ]);
+        const acoes = (await c.query(
+          "select acao, detalhe->>'motivo' as motivo, detalhe->>'papel' as papel from andamento where processo_id = $1 and acao in ('retorno_cancelado', 'retorno_redistribuido') order by ordem",
+          [P.INVENTARIO],
+        )).rows;
+        expect(acoes).toEqual([
+          { acao: "retorno_cancelado", motivo: "redistribuicao", papel: null },
+          { acao: "retorno_redistribuido", motivo: null, papel: "destino" },
+        ]);
+      });
+    }
   });
 
   it("área que herda a cobrança do retorno vê o processo e o acompanha, sem ler o conteúdo (IMPORTANTE 3)", async () => {
