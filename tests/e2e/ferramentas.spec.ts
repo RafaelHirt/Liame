@@ -138,7 +138,10 @@ test.describe.serial("ferramentas da área", () => {
     await expect(page.locator(`[data-relacionado="${nupInventario}"]`)).toBeVisible();
     await expect(page.getByTestId("andamento")).toContainText(`Relacionado ao processo ${nupInventario}.`);
 
-    await page.locator(`[data-relacionado="${nupInventario}"]`).getByRole("link").click();
+    // Abre pelo endereço do link (carregamento completo: a navegação no cliente mantém a página
+    // anterior montada por um instante).
+    const href = await page.locator(`[data-relacionado="${nupInventario}"]`).getByRole("link").getAttribute("href");
+    await page.goto(href ?? "/");
     await expect(page.getByRole("heading", { name: INVENTARIO })).toBeVisible();
     await expect(page.getByTestId("andamento")).toContainText("Relacionado ao processo");
     await page.getByTestId("relacionados").getByRole("button", { name: "Desfazer" }).click();
