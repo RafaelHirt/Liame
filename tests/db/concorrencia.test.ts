@@ -141,3 +141,61 @@ describe("marcadores com duas sessões", () => {
     expect(ev.rows[0].n).toBe(1);
   });
 });
+
+// Fase 2.3 · "Assumir processo" com duas sessões: só uma pessoa assume; a outra espera a trava do
+// processo e, depois do commit da primeira, recebe ja_atribuido com o nome de quem assumiu.
+describe("assumir processo com duas sessões", () => {
+  const PROC = "7b000000-0000-4000-8000-000000000001";
+  const PERFIL_ROBERTO_GEMOD = "6b000000-0000-4000-8000-000000000001";
+
+  afterEach(async () => {
+    await adm.query("begin");
+    await adm.query("set local session_replication_role = replica"); // só para apagar o que o teste criou
+    await adm.query("delete from andamento where processo_id = $1", [PROC]);
+    await adm.query("delete from processo_area where processo_id = $1", [PROC]);
+    await adm.query("delete from processo where id = $1", [PROC]);
+    await adm.query("delete from perfil where id = $1", [PERFIL_ROBERTO_GEMOD]);
+    await adm.query("commit");
+  });
+
+  it("as duas tentam ao mesmo tempo: só a primeira assume; a segunda é recusada e nada é sobrescrito", async () => {
+    await adm.query("begin");
+    await adm.query(
+      `insert into processo (id, entidade_id, nup, tipo, assunto, orgao_id, unidade_id, recebido_em, prazo, prazo_tipo)
+       values ($1, $2, 'LIA-2097.000001', 'Solicitação de informações', 'Demanda fictícia de teste', $3, $4,
+               privado.hoje() - 1, privado.hoje() + 10, 'data_fixa')`,
+      [PROC, ID.entidade.HMTJ, ID.orgao.GEMOD, ID.unidade.HEAL],
+    );
+    await adm.query(
+      "insert into processo_area (processo_id, entidade_id, area_id, papel, recebida_em) values ($1, $2, $3, 'providencias', now())",
+      [PROC, ID.entidade.HMTJ, A.HEAL_GEMOD],
+    );
+    await adm.query(
+      "insert into perfil (id, user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, $3, 'area', $4, $5, 'Roberto Lima')",
+      [PERFIL_ROBERTO_GEMOD, U.roberto, ID.entidade.HMTJ, ID.unidade.HEAL, A.HEAL_GEMOD],
+    );
+    await adm.query("commit");
+
+    await comoJuliana(a);
+    await b.query("begin");
+    await b.query("set local role authenticated");
+    await b.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U.roberto, role: "authenticated" })]);
+    await emUso(b, PERFIL_ROBERTO_GEMOD);
+    const pidB = await pidDe(b);
+
+    await a.query("select public.assumir_processo($1, $2)", [PF.juliana, PROC]);
+    const segunda = b.query("select public.assumir_processo($1, $2)", [PERFIL_ROBERTO_GEMOD, PROC]).then(
+      () => null,
+      (e: { hint?: string; detail?: string }) => e,
+    );
+    expect(await bloqueada(pidB)).toBe(true);
+    await a.query("commit");
+    expect(await segunda).toMatchObject({ hint: "ja_atribuido", detail: "Juliana Costa" });
+    await b.query("rollback");
+
+    const { rows } = await adm.query("select atribuida_a, atribuida_nome from processo_area where processo_id = $1", [PROC]);
+    expect(rows).toEqual([{ atribuida_a: U.juliana, atribuida_nome: "Juliana Costa" }]);
+    const ev = await adm.query("select count(*)::int as n from andamento where processo_id = $1 and acao = 'atribuido'", [PROC]);
+    expect(ev.rows[0].n).toBe(1);
+  });
+});

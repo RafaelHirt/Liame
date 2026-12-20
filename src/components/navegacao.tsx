@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-type Item = { href: string; rotulo: string; fase?: string };
+type Item = { href: string; rotulo: string; emBreve?: boolean };
 
 const GRUPOS: { titulo?: string; itens: Item[] }[] = [
   {
@@ -26,8 +26,8 @@ const GRUPOS: { titulo?: string; itens: Item[] }[] = [
   {
     titulo: "Acompanhamento",
     itens: [
-      { href: "/monitor", rotulo: "Monitor e huddle", fase: "Fase 4" },
-      { href: "/diretoria", rotulo: "Painel da diretoria", fase: "Fase 4" },
+      { href: "/monitor", rotulo: "Monitor e huddle", emBreve: true },
+      { href: "/diretoria", rotulo: "Painel da diretoria", emBreve: true },
     ],
   },
   {
@@ -49,15 +49,15 @@ export function ListaNavegacao({ atual }: { atual: string }) {
           {g.titulo && <p className="mb-2 px-3 text-[11px] font-medium uppercase tracking-wider text-white/40">{g.titulo}</p>}
           <ul className="space-y-0.5">
             {g.itens.map((item) =>
-              item.fase ? (
+              item.emBreve ? (
                 <li key={item.href}>
                   <span
                     aria-disabled="true"
                     className="flex items-center justify-between rounded-lg px-3 py-2 text-white/35"
-                    title={`Disponível na ${item.fase}`}
+                    title="Ainda não disponível"
                   >
                     {item.rotulo}
-                    <span className="text-[10px] uppercase tracking-wide">{item.fase}</span>
+                    <span className="text-[10px] uppercase tracking-wide">Em breve</span>
                   </span>
                 </li>
               ) : (

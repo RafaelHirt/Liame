@@ -206,7 +206,7 @@ acao_andamento + 'recebido', 'atribuido', 'retorno_definido', 'retorno_prorrogad
 - **Testes:** cada regra acima ganha teste de banco (inclusive as recusas) e o fluxo ponta a ponta
   ganha E2E: receber, atribuir, enviar com retorno, devolver, concluir e reabrir.
 
-## Fase 2.2 · Ferramentas da área (aprovada com ajustes em 20/12/2026; implementação em PR rascunho)
+## Fase 2.2 · Ferramentas da área (aprovada com ajustes em 20/12/2026; incorporada pelo PR #5)
 
 Fecha o "motor do SEI" antes da IA (Fase 3). Sugestão do Codex na revisão da Fase 2.1, aceita
 pelo Rafael em 20/12/2026; plano revisado pelo Codex (APROVAR COM AJUSTES) e ajustes
@@ -354,4 +354,336 @@ Liame. Nada passa de uma entidade para outra.
   quem o vê (rastreabilidade). O que identifica ou descreve o **outro** processo (id, id do
   vínculo, assunto, prazo, situação, quem o relacionou do lado de lá) só aparece para quem também
   vê o outro processo; para os demais, apenas o NUP, como no SEI.
+
+
+## Fase 2.3 · Usabilidade do dia a dia (aprovada com ajustes em 20/12/2026)
+
+Origem: avaliação da demonstração por dois consultores (20/12/2026), triada pelo Claude e
+aprovada pelo Rafael. Plano revisado pelo Codex (APROVAR COM AJUSTES: 2 bloqueantes de projeto,
+5 importantes, 3 sugestões), todos incorporados abaixo. Objetivo: ao abrir o Liame, a pessoa
+responde de imediato a quatro perguntas: **o que preciso fazer, quem é responsável, qual é o
+prazo e o que está impedindo a conclusão**.
+
+**Sem mudança no modelo de dados central.** Uma migração nova, aditiva: colunas no fim das views,
+funções de leitura (pendências) e a função `assumir_processo`. Nenhuma tabela nova, nenhuma regra
+de acesso afrouxada, nenhuma migração anterior editada.
+
+### Fora do escopo (decisões pendentes do Rafael, fases próprias)
+
+| Item | Onde |
+|---|---|
+| Caminho completo da resposta: elaborar → aprovar → registrar envio → comprovar envio → confirmar recebimento; barra de etapas; processo de origem no Estado/SEI | Fase 2.4 |
+| Anexar o PDF do ofício (arquivo com dados pessoais e de saúde) | Fase própria, antes da IA |
+| Tirar `?como=` do endereço (cookie) | Adiado (muda a correção I3 do PR #5) |
+| Notificações (sino interno; e-mail é envio para fora) | Adiado |
+| Envio para conhecimento no painel de envio (altera `tramitar`) | Adiado |
+| Áreas frequentes no envio | Adiado |
+| IA | Fase 3, suspensa |
+
+Enquanto a 2.4 não vem, os textos da interface dizem o que o Liame faz hoje: o botão final da
+resposta passa a **"Registrar resposta e concluir"** (o Liame registra; não envia nada ao órgão).
+
+### 1. Próxima ação: precedência determinística (bloqueante 1)
+
+Uma única regra, pura e testada (`src/lib/proxima-acao.ts`). **A primeira condição verdadeira, de
+cima para baixo, decide a ação principal.** O destaque só muda o peso visual do botão: nada é
+executado sozinho, e o banco continua revalidando cada ação.
+
+| # | Situação (área em que se está) | Ação principal |
+|---|---|---|
+| 1 | Processo respondido, ou perfil só de consulta (sem área, monitor) | Nenhuma |
+| 2 | Processo fechado na área, mas a área participou | Nenhuma principal; **Reabrir** fica como ação secundária |
+| 3 | Aberto para conhecimento | **Registrar ciência** |
+| 4 | Providências sem responsável | **Assumir processo** |
+| 5 | Providências atribuídas e retorno programado devido pela área | **Devolver para <área>** |
+| 6 | Diretoria competente (da unidade, com providências), sem outras providências abertas e sem retornos pendentes | **Responder ao órgão** |
+| 7 | Providências atribuídas à própria pessoa | **Elaborar despacho** |
+| 8 | Providências atribuídas a outra pessoa | Nenhuma principal; mostra o responsável e as ações secundárias |
+| 9 | Demais situações (processo não aberto e sem participação da área) | Nenhuma |
+
+- As ações secundárias continuam as de hoje: quem deve devolver pode elaborar despacho antes; a
+  diretoria com pendências mantém a resposta excepcional com justificativa; a atribuição a outra
+  pessoa não tira dos colegas o que eles já podiam fazer.
+- "Despacho" passa a **"Elaborar despacho"**; "Enviar processo" passa a **"Encaminhar para outra
+  área"**.
+
+### 2. Assumir processo sem sobrescrever (bloqueante 2)
+
+| Operação | Comportamento |
+|---|---|
+| **Assumir processo** (`public.assumir_processo`, nova) | Só quando a linha da área está sem responsável. Trava o processo (`processo_para_agir`, `for update`), relê a linha **depois da trava** e confere. Se outra pessoa assumiu antes: recusa com `ja_atribuido` e o nome de quem assumiu; a tela mostra "Este processo acabou de ser assumido por <nome>. A tela foi atualizada." Se a própria pessoa já é a responsável, não faz nada. Só providências (conhecimento não tem responsável operacional). Registra `atribuido` no andamento, como hoje. |
+| **Atribuir** (`public.atribuir`, sem mudança) | Escolher uma pessoa da área. |
+| **Reatribuir** (mesma função) | Trocar deliberadamente o responsável: na tela, o botão vira "Reatribuir" quando já há responsável. |
+
+Teste obrigatório com **duas sessões independentes** do PostgreSQL: as duas tentam assumir ao
+mesmo tempo; só uma consegue, a outra recebe `ja_atribuido` com o nome da primeira.
+
+### 3. Início: "Pendências da minha área" (importante 1)
+
+Contadores **contados no banco** (`public.pendencias_da_area`), sempre restritos à área do perfil
+validado pelo banco (`privado.perfil_atuante`: perfil passado = perfil em uso), com a
+visibilidade conferida (`perfil_ve_processo`). Datas pelo fuso de São Paulo (`privado.hoje()`).
+Cada processo conta **uma vez por contador** e pode aparecer em mais de um contador.
+
+| Grupo | Contador | Regra |
+|---|---|---|
+| Prazos | **Vencidos** | Providências abertas na área e prazo do órgão **antes de hoje** |
+| Prazos | **Vencem hoje** | Providências abertas na área e prazo do órgão **igual a hoje** |
+| Prazos | **Próximos 3 dias** | Providências abertas na área e prazo do órgão **de amanhã até hoje + 3**, inclusive |
+| Prazos | **Para devolver** | Retorno programado **pendente devido pela área** (destino = área) |
+| Organização | **Novos na área** | Participação aberta (providências ou conhecimento) com recebimento ainda não registrado |
+| Organização | **Sem responsável** | **Providências** abertas na área sem atribuição (conhecimento não entra) |
+| Organização | **Parados** | Providências abertas e paradas na área há **4 dias corridos** ou mais (seção 4) |
+| Organização | **Aguardando retorno** | Retorno programado **pendente solicitado pela área** (origem = área), **mesmo sem o processo aberto na área** (vem de `retorno_programado`, não do Controle) |
+
+- O prazo do órgão e o prazo de devolução (retorno programado) **nunca se misturam**: "Para
+  devolver" usa só o retorno; os três de prazo usam só o prazo do órgão.
+- Tela em dois grupos (Prazos; Organização da área) e, abaixo, **uma lista de trabalho** que segue
+  o contador escolhido (`public.pendencias`, mesma regra e mesmo filtro), paginada e ordenada no
+  banco (data mais urgente, NUP, id), 50 por página.
+- Os alertas atuais (Controle e Pesquisa) passam a separar **vencidos** (antes de hoje) de **vencem
+  hoje** (`src/lib/processos.ts`), para não contradizer os indicadores.
+- Sem área (administração sem área, monitor): resumo pelo perfil de consulta (vencidos, vencem
+  hoje, próximos 3 dias da entidade ou das unidades acompanhadas) e atalho para a Pesquisa.
+- Menu lateral: itens futuros com o rótulo "Em breve" no lugar de "Fase 4".
+
+### 4. "Parado" por área e por ciclo (importante 2)
+
+- **Última movimentação do processo** (já existe em `vw_processo`): atividade geral dos autos.
+- **Parado na minha área** (novo, `parado_desde` na `vw_controle`): a mais recente entre o início
+  do ciclo atual da área (`processo_area.aberta_em`, que a reabertura renova) e o último ato
+  **relevante da própria área** nesse ciclo.
+- Atos relevantes (lista fechada): autuar, encaminhar (tramitar), despacho, ciência, concluir na
+  área, responder, reabrir, prorrogar ou cancelar retorno, conclusão excepcional.
+- **Não reiniciam o relógio:** abrir/receber, atribuir/assumir, marcador, anotação, relacionar,
+  acompanhamento, cobrança do monitor e movimentação de **outra** área.
+- Limiar inicial: **4 dias corridos**, alinhado ao que o AGENTS.md já prevê para o monitor (decisão
+  de produto do Rafael; pode mudar sem mexer no modelo).
+
+### 5. Tela do processo: topo com o essencial
+
+- Bloco de abertura no lugar da faixa colorida com frase longa: assunto; o que o órgão pede
+  (primeiras linhas do Objeto, com "ver mais"); indicadores separados: **Prazo do órgão**,
+  **Devolver para <área>** (quando houver retorno devido; seção 7), **Com quem está**, **Para
+  conhecimento**, **Responsável** (ou "Sem responsável"), **Parado na área há X dias**.
+- Selo do canto e bloco usam a mesma fonte de verdade.
+- Próxima ação em destaque (seção 1); demais ações secundárias.
+- Coluna direita: "Com quem está" e os retornos sobem para ela (o andamento segue no corpo).
+
+### 6. Busca normalizada por número (importante 3)
+
+- Duas chaves novas, separadas, no fim da `vw_processo`: `nup_busca` e `numero_busca` =
+  minúsculas **só com letras e dígitos** (sem pontos, barras, traços, espaços, acentos). Nada de
+  concatenar campos numa chave só. Campo nulo dá chave nula.
+- O app normaliza o termo do mesmo jeito (`src/lib/busca.ts`); se o termo normalizado ficar vazio
+  (só pontuação), a condição normalizada é ignorada. A busca textual atual continua.
+
+| Cadastrado | Pesquisa | Encontra? |
+|---|---|---|
+| Ofício nº 2.184/2026 | 2184/2026 | Sim |
+| Ofício nº 2.184/2026 | 21842026 | Sim |
+| Ofício nº 2.184/2026 | 2.184/2026 | Sim |
+| Ofício nº 2.184/2026 | 2184 | Sim |
+| LIA-2026.000412 | LIA2026000412 | Sim |
+| LIA-2026.000412 | lia-2026.000412 | Sim |
+| LIA-2026.000412 | 2026000412 | Sim |
+| Ofício nº 2.184/2026 | 2184/2025 | Não |
+
+### 7. Prazo do órgão × prazo de devolução (importante 5)
+
+- Quando a área deve um retorno programado, cartão (Controle e Início) e tela do processo mostram
+  **os dois prazos**, com a obrigação mais urgente da área em destaque. Exemplo:
+  "Devolver à HMTJ/HEAL — vencido há 2 dias" e, abaixo, "Prazo do órgão — faltam 8 dias".
+- O vermelho fica só para atraso (de qualquer um dos dois prazos); processo que ninguém da área
+  abriu passa a **"Novo na área"** (tom informativo), no Controle, no Início e no processo.
+- "Vencido há X dias" com tamanho legível (nunca 11 px).
+
+### 8. Controle de Processos
+
+- **Cartão inteiro clicável**, com `prefetch={false}`: abrir o processo registra o recebimento, e
+  passar o mouse ou rolar a tela **não pode** tirar o "Novo na área".
+- O cartão mostra **com quem está** (áreas com providências), **responsável da própria área** e
+  **dias que faltam** (ou há quantos venceu), além do retorno devido (seção 7).
+- **Visão em lista** (`?visao=lista`), ordenável por prazo, NUP e recebimento, com ordem estável e
+  paginação no banco.
+- **Filtro por situação do prazo** (vencidos, vencem hoje, próximos 3 dias), no banco, combinável
+  com "Atribuídos a mim", marcador e paginação.
+
+### 9. Views: RLS e cardinalidade (importante 4)
+
+- `create or replace view` mantendo **`security_invoker = true`** nas duas views, com as colunas
+  novas **no fim**, sem mudar nome, tipo ou ordem das existentes.
+- `vw_controle` continua com **uma linha por processo e área aberta**. Colunas novas:
+  `providencias_abertas` (caminhos das áreas com providências abertas, agregados numa subconsulta,
+  sem junção que multiplique linhas), `parado_desde` e `retorno_devido_origem_id`. A atribuição
+  mostrada é sempre a da **própria linha** (a área do Controle), nunca a de outras áreas.
+- Nada de texto de documento, minuta, anotação ou marcador nas views.
+- `controle_com_marcador` (que devolve o tipo da `vw_controle`) é conferida depois da mudança.
+- Monitor continua vendo só as unidades atribuídas: as colunas novas não ampliam linhas (o RLS da
+  view de origem é o mesmo).
+
+### 10. Iniciar processo, envio, siglas, legibilidade e contexto
+
+- **Iniciar:** prazo vazio e obrigatório; dica curta de LGPD junto aos campos (mantém o testid
+  `orientacao-dados-pessoais`); áreas com sigla e nome.
+- **Envio:** busca de área (filtro local sobre a lista já carregada) e o texto "Todas as áreas
+  marcadas recebem para providências".
+- **Siglas:** o componente de caminho mostra o nome da área ao passar o mouse, **ao receber foco
+  pelo teclado e ao toque** (celular); nos pontos de decisão o nome aparece direto ao lado.
+- **Legibilidade:** texto base de 14 para 15 px, cinzas mais escuros, contraste mínimo WCAG AA
+  (4,5:1) conferido por teste unitário sobre as cores do tema.
+- **Telas vazias** explicam a função e oferecem a ação.
+- **Pesquisa:** busca no topo, em destaque; busca geral no cabeçalho que leva à Pesquisa com o
+  perfil em uso.
+- **Voltar preservando o contexto:** os links para o processo levam `volta=<endereço de origem>`
+  (Controle com área, página, filtros, ordenação e visão; Início com o contador; Pesquisa com
+  filtro e termo). O botão de voltar do processo usa esse endereço, aceito **só se for um caminho
+  interno** do Liame (começa com uma das rotas conhecidas; nunca `//` ou endereço externo); senão,
+  volta ao Controle com o perfil em uso.
+
+### Testes
+
+- **Banco:**
+  - duas sessões assumindo ao mesmo tempo (só uma consegue);
+  - cada contador nos limites de data: ontem, hoje, amanhã, D+3 e D+4;
+  - processo aberto em três áreas (GEMOD e GEFIN com providências, diretoria com conhecimento):
+    uma linha na GEMOD, GEFIN listada em "com quem está", atribuição da GEMOD, contadores sem
+    duplicar;
+  - "Aguardando retorno" sem o processo aberto na área;
+  - devolução vencida com prazo do órgão futuro (conta em "Para devolver", não em "Vencidos");
+  - movimentação de outra área não reinicia "parado" local; reabrir reinicia o ciclo;
+  - usuário com dois perfis: contagens diferentes por perfil; perfil ausente recusado com vários
+    perfis e aceito com um só;
+  - monitor com unidades atribuídas e não atribuídas;
+  - Controle combinando marcador, situação do prazo, atribuição e paginação;
+  - busca normalizada (tabela da seção 6, espaços, letras, pontuação isolada, nulos, caracteres
+    especiais, termo vazio depois de normalizar);
+  - mais de 1.000 processos na área: contagens e última página da lista de pendências.
+- **Unidade:** próxima ação (cada linha e combinações com várias condições verdadeiras, inclusive
+  diretoria com retorno pendente); normalização do termo; dias até o prazo com virada do dia no
+  fuso de São Paulo; textos dos indicadores; contraste do tema; validação do endereço de volta.
+- **E2E:** Início com contadores e lista; cartão clicável **sem** registrar recebimento ao passar o
+  mouse; visão em lista ordenada; "Assumir processo" muda a ação para "Elaborar despacho";
+  diretoria com retorno pendente; processo fechado na área com "Reabrir"; prazo fixo já vencido
+  (posterior ao recebimento) no Iniciar; busca "2184/2026"; voltar preserva filtros; navegação por
+  teclado nos cartões. Os E2E existentes com textos alterados são atualizados no mesmo PR.
+
+### Entrega
+
+- PR em rascunho (`claude/fase-2-3-usabilidade`), CI verde, auditoria do Codex. Sem merge pelo
+  Claude, sem mexer no Supabase hospedado (a migração aditiva vai para lá só depois da aprovação),
+  sem iniciar a Fase 3.
+
+### Segunda auditoria do Codex (commit 57a1bbe): correções antes do merge
+
+- **Enter na busca de áreas:** no painel "Encaminhar para outra área", Enter no campo "Buscar
+  área" só filtra e nunca envia o formulário. O envio é só pelo botão. Teste E2E: Enter com área
+  marcada não envia nada (confirmado recarregando a página).
+- **Vários retornos aguardados:** quando a área espera retorno de várias áreas no mesmo processo,
+  o retorno mais próximo continua em destaque ("Aguardando X (e mais N áreas)"). O aviso de prazo
+  considera **todos** os retornos pendentes e diz quantas áreas retornam depois do prazo do órgão
+  ("1 de 2 áreas aguardadas tem retorno depois do prazo do órgão"). `pendencias` ganha
+  `aguardando_total` e `aguardando_apos_prazo` no fim, com uma linha por processo, então os
+  contadores continuam contando cada processo uma vez. Testes de banco, de unidade e E2E.
+
+## Fase 2.3.2 · Testes de desempenho (recomendação do Codex, a planejar)
+
+Antes de produção com muitas unidades: carga com volume simulado (fictício), por exemplo 30+
+unidades, milhares de usuários e dezenas de milhares de processos. Medir:
+- tempo de resposta do Início, do Controle, da Pesquisa e do encaminhamento;
+- planos de consulta (`explain analyze`) de `pendencias`, `vw_controle` e da busca normalizada,
+  incluindo a revisão de índices;
+- comportamento com muitos usuários simultâneos.
+
+As metas de desempenho saem dessa fase. As metas de tempo real estão na seção seguinte.
+
+## Fases futuras registradas (pedido do Rafael, 20/12/2026; cada uma com plano e revisão próprios)
+
+### Tempo real: a tela reage sem F5
+
+Quando um processo é encaminhado, a tela de quem está na área destinatária (mesmo aberta há horas)
+deve se atualizar sozinha: aviso de processo novo, Recebidos +1, contadores atualizados.
+
+- **Tecnologia a avaliar:** Supabase Realtime, com **canais privados por área**, autorizados pelo
+  mesmo perfil em uso e pelas mesmas regras de acesso.
+- **Sem conteúdo nas notificações:** o evento só diz "algo mudou no processo X da área Y". A tela
+  busca de novo o que mudou, pelas regras de sempre.
+- **Eventos:**
+
+| Evento | Atualização automática |
+|---|---|
+| Processo encaminhado | Aparece na caixa da área destinatária |
+| Processo recebido | Atualiza o status para os demais integrantes |
+| Processo assumido | Exibe o novo responsável |
+| Processo devolvido | Atualiza a área solicitante |
+| Despacho finalizado | Indica nova movimentação |
+| Resposta registrada | Atualiza o status do processo |
+| Retorno prorrogado | Atualiza o prazo |
+| Processo concluído | Remove da caixa de pendências |
+
+- **Metas (a validar em teste):**
+
+| Operação | Meta |
+|---|---|
+| Confirmar encaminhamento | até 1,5 s |
+| Aparecer na tela do destinatário conectado | até 2 s |
+| Atualizar contadores | até 3 s |
+| Atualizar responsável | até 2 s |
+| Recuperar atualizações após reconexão | até 5 s |
+
+- **Sem consulta periódica da página inteira.** Com 1.000 usuários, consultar a cada 5 s dá 720 mil
+  consultas por hora, ou mais, porque uma página faz várias consultas. A estratégia é:
+  - atualizar só os componentes afetados pelo evento;
+  - fazer uma sincronização de segurança quando a conexão volta ou a pessoa retorna à aba.
+- **Nunca apagar o que está sendo escrito:** uma atualização automática não pode apagar uma minuta
+  ou um formulário em edição.
+- Substitui o item "Notificações (sino interno)" adiado na Fase 2.3. E-mail continua sendo envio
+  para fora e precisa de decisão própria.
+
+### Ambientes de homologação e produção, e domínio próprio
+
+- **Dois ambientes separados:**
+  - homologação: projeto Supabase próprio, com dados fictícios, onde cada PR é testado;
+  - produção: Supabase em plano pago, com backup diário e restauração testada.
+  - As migrações passam primeiro pela homologação.
+- **Domínio próprio** (por exemplo, liame.com.br), apontando para a hospedagem escolhida. O
+  tempo real não depende da hospedagem: a conexão é entre o navegador e o Supabase, e a Netlify
+  não impede isso. Trocar a Netlify por servidor próprio fica para quando houver motivo concreto
+  (contrato, exigência do cliente ou custo).
+- Contas e domínio são criados pelo Rafael.
+
+### Console do Liame (ambiente do criador da ferramenta)
+
+Área exclusiva da equipe do Liame, separada das entidades, para:
+- criar entidades e unidades;
+- desenhar o organograma: áreas e "ligada diretamente a";
+- manter o catálogo fechado de **especialidades**, das quais a área recebe uma (novas
+  especialidades são pedidas ao Liame);
+- acompanhar implantação e uso.
+
+Exige um papel novo (equipe Liame) acima das entidades, com acesso auditado. É mudança no modelo
+de dados central e em RLS, então precisa de aprovação. Proposta: planejar junto com a fase de
+Especialidades e organograma.
+
+### Aprendizado entre entidades (decisão do Rafael: sim, com segurança)
+
+Decisão de 20/12/2026: o aprendizado será compartilhado entre entidades. Isso muda a regra "dados
+de uma entidade nunca são usados para outra". A regra só deixa de valer quando esta fase for
+aprovada, e somente nestas condições, a detalhar no plano da fase de ML:
+- autorização em contrato de cada entidade, revogável;
+- só exemplos sem dados pessoais e de saúde: anonimização antes de sair da base da entidade, com
+  revisão;
+- base compartilhada separada das bases das entidades, com registro de origem e possibilidade de
+  retirar exemplos;
+- o que é compartilhado é o padrão de classificação (tipo de demanda → especialidade), nunca
+  documentos, nomes ou números de processos;
+- registro de cada uso, isolamento testado e avaliação de LGPD antes de ligar.
+
+Até lá, vale a regra atual (isolamento total por entidade).
+
+### Ordem proposta
+
+2.3 (em revisão) → Especialidades + organograma + Console do Liame → 2.3.2 desempenho → ambientes
+de homologação/produção → 2.4 caminho da resposta → tempo real → PDF → 3 IA → 4 Monitor e diretoria
+→ 5 ML (com aprendizado entre entidades) → 6 E-mail. A ordem é decisão do Rafael.
 

@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { RegistrarPerfil } from "@/components/perfil-da-tela";
 import { SeletorAtuacao } from "@/components/atuacao";
-import { Cabecalho, Caminho, Carregando, estiloCampo, Selo } from "@/components/ui";
+import { Cabecalho, Caminho, Carregando, estiloBotao, estiloCampo, Selo } from "@/components/ui";
 import { perfilDeLeitura } from "@/lib/atuacao";
 import { carregarEstrutura } from "@/lib/estrutura";
 import { alertaPrazo, FILTROS_CAIXA, type FiltroCaixa, POR_PAGINA } from "@/lib/caixa";
@@ -34,7 +35,7 @@ async function Pesquisa({ busca }: { busca: Promise<BuscaBruta> }) {
   const hoje = hojeISO();
   const filtro: FiltroCaixa = FILTROS_CAIXA.find((f) => f === params.filtro) ?? "abertos";
   const q = params.q ?? "";
-  const [{ itens: lista, total, pagina: paginaAtual }, { vencidos, emRisco }, { areas, unidades }] = await Promise.all([
+  const [{ itens: lista, total, pagina: paginaAtual }, alertas, { areas, unidades }] = await Promise.all([
     listarProcessos(s.entidade.id, perfil.id, { filtro, q, hoje, pagina }),
     contarAlertas(s.entidade.id, perfil.id, hoje),
     carregarEstrutura(s.entidade.id),
@@ -45,7 +46,7 @@ async function Pesquisa({ busca }: { busca: Promise<BuscaBruta> }) {
     areas.find((a) => a.id === p.area_id)?.caminho ??
     (p.unidade_id ? `${s.entidade.sigla}/${unidades.find((u) => u.id === p.unidade_id)?.sigla ?? "?"}` : s.entidade.sigla);
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
-  const alerta = alertaPrazo(vencidos, emRisco);
+  const alerta = alertaPrazo(alertas);
 
   // Mudar filtro ou busca volta para a página 1.
   const link = (mudar: Partial<Busca>) => {
@@ -58,6 +59,8 @@ async function Pesquisa({ busca }: { busca: Promise<BuscaBruta> }) {
     const qs = u.toString();
     return qs ? `/pesquisa?${qs}` : "/pesquisa";
   };
+  // Voltar do processo para esta mesma busca (filtro, termo, página e perfil).
+  const volta = link({ pagina: paginaAtual });
 
   return (
     <>
@@ -67,6 +70,22 @@ async function Pesquisa({ busca }: { busca: Promise<BuscaBruta> }) {
         descricao="Processos da entidade que você pode ver, inclusive os concluídos. O texto dos documentos abre só para as áreas por onde o processo passou."
       />
 
+      <form action="/pesquisa" className="mb-5 flex flex-wrap gap-2" role="search">
+        {filtro !== "abertos" && <input type="hidden" name="filtro" value={filtro} />}
+        <input type="hidden" name="como" value={comoAtual} />
+        <input
+          name="q"
+          defaultValue={q}
+          placeholder="NUP, número do ofício (ex.: 2184/2026), assunto ou órgão"
+          aria-label="Buscar processo"
+          className={`${estiloCampo} min-w-0 flex-1 py-2.5 text-base sm:max-w-xl`}
+        />
+        <button type="submit" className={estiloBotao}>
+          Buscar
+        </button>
+      </form>
+
+      <RegistrarPerfil id={perfil.id} />
       <SeletorAtuacao
         perfis={s.perfisNaEntidade}
         atual={perfil}
@@ -99,23 +118,12 @@ async function Pesquisa({ busca }: { busca: Promise<BuscaBruta> }) {
             </Link>
           ))}
         </nav>
-        <form action="/pesquisa" className="ml-auto flex gap-2" role="search">
-          {filtro !== "abertos" && <input type="hidden" name="filtro" value={filtro} />}
-          <input type="hidden" name="como" value={comoAtual} />
-          <input
-            name="q"
-            defaultValue={q}
-            placeholder="Buscar processo, documento ou assunto"
-            aria-label="Buscar processo"
-            className={`${estiloCampo} w-72`}
-          />
-        </form>
       </div>
 
       <div className="overflow-x-auto rounded-cartao border border-linha bg-cartao">
         {lista.length ? (
           <table className="w-full text-sm">
-            <thead className="border-b border-linha-2 text-left text-[11px] uppercase tracking-wider text-apagado">
+            <thead className="border-b border-linha-2 text-left text-xs uppercase tracking-wider text-apagado">
               <tr>
                 <th className="px-5 py-3 font-medium">Processo</th>
                 <th className="px-5 py-3 font-medium">Assunto</th>
@@ -131,7 +139,9 @@ async function Pesquisa({ busca }: { busca: Promise<BuscaBruta> }) {
                 return (
                   <tr key={p.id} className="align-top" data-nup={p.nup}>
                     <td className="px-5 py-3">
-                      <Link href={`/processos/${p.id}?como=${comoAtual}`} prefetch={false} className="font-mono text-info hover:underline">
+                      <Link
+                        href={`/processos/${p.id}?${new URLSearchParams({ como: comoAtual, volta })}`}
+                        prefetch={false} className="font-mono text-info hover:underline">
                         {p.nup}
                       </Link>
                       <p className="text-xs text-apagado">{p.tipo}</p>
@@ -169,7 +179,19 @@ async function Pesquisa({ busca }: { busca: Promise<BuscaBruta> }) {
             </tbody>
           </table>
         ) : (
-          <p className="px-5 py-10 text-center text-sm text-apagado">Nenhum processo neste filtro.</p>
+          <div className="px-5 py-10 text-center text-sm text-apagado" data-testid="pesquisa-vazia">
+            {q ? (
+              <p>
+                Nenhum processo encontrado para <strong className="text-tinta">{q}</strong> neste filtro. Confira o número ou{" "}
+                <Link href={link({ filtro: "todos" })} className="text-marca hover:underline">
+                  pesquise em todos
+                </Link>
+                , inclusive os respondidos.
+              </p>
+            ) : (
+              <p>Nenhum processo neste filtro. A Pesquisa mostra os processos da entidade que você pode ver.</p>
+            )}
+          </div>
         )}
       </div>
       {total > POR_PAGINA && (

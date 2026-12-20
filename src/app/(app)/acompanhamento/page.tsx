@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { RegistrarPerfil } from "@/components/perfil-da-tela";
 import { SeletorAtuacao } from "@/components/atuacao";
 import { Formulario } from "@/components/formulario";
 import { Cabecalho, Caminho, Carregando, Cartao, estiloCampo, Selo } from "@/components/ui";
@@ -46,7 +47,8 @@ async function Conteudo({ busca }: { busca: Promise<BuscaBruta> }) {
     const chave = a.grupo_nome ?? "Sem grupo";
     porGrupo.set(chave, [...(porGrupo.get(chave) ?? []), a]);
   }
-  const href = (id: string) => `/processos/${id}?como=${perfil.id}`;
+  const volta = `/acompanhamento?${new URLSearchParams({ como: perfil.id, ...(pagina > 1 ? { pagina: String(pagina) } : {}) })}`;
+  const href = (id: string) => `/processos/${id}?${new URLSearchParams({ como: perfil.id, volta })}`;
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA_ACOMPANHAMENTO));
   const linkPagina = (n: number) => `/acompanhamento?${new URLSearchParams({ como: perfil.id, ...(n > 1 ? { pagina: String(n) } : {}) })}`;
 
@@ -57,6 +59,7 @@ async function Conteudo({ busca }: { busca: Promise<BuscaBruta> }) {
         titulo="Acompanhamento especial"
         descricao="Processos que a sua área quer seguir, abertos ou não nela. Não dá acesso a nada: se a área deixar de ver um processo, ele some daqui."
       />
+      <RegistrarPerfil id={perfil.id} />
       <SeletorAtuacao perfis={perfisAtuantes(s)} atual={perfil} caminhoDe={caminhoDe} href={(id) => `/acompanhamento?como=${id}`} />
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6" data-testid="acompanhados">

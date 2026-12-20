@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import type { EstadoForm } from "@/components/formulario";
 import { perfisAtuantes } from "@/lib/atuacao";
-import { mensagemDeErro } from "@/lib/erros";
+import { mensagemDeErro, mensagemJaAtribuido } from "@/lib/erros";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -122,6 +122,23 @@ export async function atribuirProcesso(_: EstadoForm, dados: FormData): Promise<
   if (error) return { mensagem: mensagemDeErro(error) };
   refresh();
   return { ok: true, mensagem: usuario.data ? "Processo atribuído." : "Atribuição removida." };
+}
+
+/**
+ * Assumir o processo (Fase 2.3): só quando a área está sem responsável. O banco trava o processo
+ * e relê a linha; se outra pessoa assumiu antes, recusa com o nome dela e a tela é atualizada.
+ */
+export async function assumirProcesso(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
+  const { ids, supabase, erro } = await preparar(dados);
+  if (!ids) return erro;
+  const { error } = await supabase.rpc("assumir_processo", { p_perfil: ids.perfil_id, p_processo: ids.processo_id });
+  if (error?.hint === "ja_atribuido") {
+    refresh();
+    return { mensagem: mensagemJaAtribuido(error.details) };
+  }
+  if (error) return { mensagem: mensagemDeErro(error) };
+  refresh();
+  return { ok: true, mensagem: "Você assumiu o processo." };
 }
 
 /**

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Cabecalho, Carregando } from "@/components/ui";
+import { RegistrarPerfil } from "@/components/perfil-da-tela";
 import { perfilEmUso } from "@/lib/atuacao";
 import { carregarEstrutura } from "@/lib/estrutura";
 import { hojeISO } from "@/lib/prazo";
@@ -34,6 +35,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
 
   return (
     <>
+      <RegistrarPerfil id={perfil.id} />
       <Link href={`/processos?como=${perfil.id}`} className="text-sm text-marca hover:underline">← Controle de Processos</Link>
       <Cabecalho
         contexto={caminhoAtual}
@@ -49,7 +51,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
         orgaos={orgaos.filter((o) => o.ativo).map((o) => ({ id: o.id, rotulo: `${o.sigla} · ${o.nome}` }))}
         areas={areas
           .filter((a) => a.disponivel)
-          .map((a) => ({ id: a.id, caminho: a.caminho, unidade_id: a.unidade_id, e_diretoria: a.e_diretoria }))}
+          .map((a) => ({ id: a.id, caminho: a.caminho, nome: a.nome, unidade_id: a.unidade_id, e_diretoria: a.e_diretoria }))}
       />
     </>
   );

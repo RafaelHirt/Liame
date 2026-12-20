@@ -23,7 +23,7 @@ const POR_MOTIVO: Record<string, string> = {
   documento_vazio: "Cole o texto do documento recebido.",
   texto_vazio: "Escreva o texto antes de registrar.",
   sem_area: "Escolha a área em que está. Sem área, você só consulta os dados na Pesquisa.",
-  nao_recebido: "Abra o processo na sua área (receber) antes de atribuí-lo.",
+  nao_recebido: "Abra o processo na sua área (receber) antes de atribuí-lo ou assumi-lo.",
   usuario_fora_da_area: "Essa pessoa não está lotada na sua área.",
   retorno_invalido: "O retorno programado precisa ser uma data futura.",
   retorno_pendente:
@@ -59,7 +59,17 @@ const POR_MOTIVO: Record<string, string> = {
   grupo_repetido: "A área já tem um grupo com esse nome.",
   grupo_inativo: "Este grupo está desativado. Escolha outro ou reative-o em Acompanhamento especial.",
   registro_imutavel: "O vínculo entre processos não é apagado nem alterado: só pode ser desfeito.",
+  // Fase 2.3 · usabilidade
+  so_providencias: "Só quem tem o processo para providências assume. Para conhecimento, registre a ciência.",
+  ja_atribuido: "Este processo acabou de ser assumido por outra pessoa. A tela foi atualizada.",
+  filtro_invalido: "Filtro inválido. Escolha um dos contadores.",
 };
+
+/** Recusa de "assumir" porque outra pessoa assumiu antes: a mensagem traz o nome (detail do banco). */
+export function mensagemJaAtribuido(nome: string | null | undefined): string {
+  const n = nome?.trim();
+  return n ? `Este processo acabou de ser assumido por ${n}. A tela foi atualizada.` : POR_MOTIVO.ja_atribuido!;
+}
 
 /** Traduz erros do Postgres/PostgREST para mensagens em português, sem expor detalhes internos. */
 export function mensagemDeErro(erro: ErroBanco): string {

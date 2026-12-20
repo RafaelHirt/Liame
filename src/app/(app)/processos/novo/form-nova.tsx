@@ -6,7 +6,7 @@ import { estiloBotao, estiloCampo } from "@/components/ui";
 import { TIPOS_DEMANDA } from "@/lib/demanda";
 
 type Opcao = { id: string; rotulo: string };
-type AreaOpcao = { id: string; caminho: string; unidade_id: string | null; e_diretoria: boolean };
+type AreaOpcao = { id: string; caminho: string; nome: string; unidade_id: string | null; e_diretoria: boolean };
 
 const rotuloCampo = "mb-1 block text-xs font-medium uppercase tracking-wide text-apagado";
 
@@ -60,15 +60,17 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
               className={estiloCampo}
             />
           </label>
-          <p id="orientacao-dados-pessoais" role="note" data-testid="orientacao-dados-pessoais" className="rounded-lg bg-info-suave px-3 py-2 text-sm text-info sm:col-span-2">
-            Assunto e objeto aparecem nas listas, na pesquisa e para as áreas que só têm acesso aos metadados.
-            Não escreva neles nome, CPF, prontuário, diagnóstico ou outro dado pessoal ou de saúde: descreva o
-            pedido de forma genérica (ex.: “Solicitação de prontuário de paciente”). Dados pessoais ficam só no texto do documento.
-          </p>
-          <label className="sm:col-span-2">
-            <span className={rotuloCampo}>Assunto</span>
-            <input name="assunto" required minLength={3} maxLength={200} aria-describedby="orientacao-dados-pessoais" className={estiloCampo} />
-          </label>
+          <div className="sm:col-span-2">
+            <label className="block">
+              <span className={rotuloCampo}>Assunto</span>
+              <input name="assunto" required minLength={3} maxLength={200} aria-describedby="orientacao-dados-pessoais" className={estiloCampo} />
+            </label>
+            {/* Fora do label: a dica descreve o campo (aria-describedby), não faz parte do nome dele. */}
+            <p id="orientacao-dados-pessoais" role="note" data-testid="orientacao-dados-pessoais" className="mt-1 text-xs text-info">
+              Assunto e objeto aparecem nas listas. Não escreva neles nome, CPF, prontuário ou diagnóstico: descreva de forma
+              genérica (ex.: “Solicitação de prontuário de paciente”). Dados pessoais ficam só no texto do documento.
+            </p>
+          </div>
           <label className="sm:col-span-2">
             <span className={rotuloCampo}>Objeto (o que o órgão pede)</span>
             <textarea name="objeto" rows={2} maxLength={2000} aria-describedby="orientacao-dados-pessoais" className={estiloCampo} />
@@ -79,7 +81,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
               name="texto"
               required
               rows={12}
-              placeholder="Cole aqui o texto do ofício. Na Fase 3, o PDF será lido automaticamente."
+              placeholder="Cole aqui o texto do ofício recebido."
               className={`${estiloCampo} font-mono text-[13px]`}
             />
           </label>
@@ -114,7 +116,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
               required
               min={1}
               max={365}
-              defaultValue={10}
+              placeholder="Ex.: 10"
               aria-label="Prazo em dias"
               className={`${estiloCampo} mt-2 w-32`}
             />
@@ -124,7 +126,8 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
               ? "Conta a partir do dia seguinte ao recebimento, sem fins de semana e feriados."
               : prazoTipo === "corridos"
                 ? "Se o último dia cair em fim de semana ou feriado, passa para o próximo dia útil."
-                : "Use quando o ofício traz a data final."}
+                : "Use quando o ofício traz a data final. Pode ser anterior a hoje (desde que depois do recebimento): o processo já nasce vencido."}
+            {prazoTipo !== "data_fixa" && " Confira no ofício: o prazo não tem valor padrão."}
           </p>
         </fieldset>
 
@@ -138,6 +141,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
                 <label key={a.id} className="flex items-center gap-2">
                   <input type="checkbox" name="areas" value={a.id} aria-label={`Providências: ${a.caminho}`} />
                   <span className="font-mono text-xs">{a.caminho}</span>
+                  <span className="truncate text-xs text-apagado">{a.nome}</span>
                 </label>
               ))}
               <p className="pt-1 text-xs text-apagado">

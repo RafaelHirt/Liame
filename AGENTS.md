@@ -208,6 +208,34 @@ Senha de todos: `LiameDemo2026`.
   - Acompanhamento especial: por área, com `grupo_acompanhamento`; não amplia acesso (some quando
     a área deixa de ver o processo).
   - Funções `returns table` em plpgsql usam `#variable_conflict use_column`.
+- Usabilidade (Fase 2.3):
+  - Próxima ação: regra pura em `src/lib/proxima-acao.ts` (tabela de precedência do PLANO, a
+    primeira condição verdadeira decide). Só muda o destaque do botão; o banco revalida tudo.
+  - Assumir (`assumir_processo`) ≠ atribuir/reatribuir (`atribuir`): assumir só com a linha da área
+    sem responsável, trava o processo e relê a linha depois da trava (`ja_atribuido` com o nome de
+    quem assumiu em `detail`); nunca sobrescreve. Teste com duas sessões em `concorrencia.test.ts`.
+  - Contadores do Início (`pendencias_da_area`) e lista (`pendencias`, mesmo filtro): área do
+    perfil validado, datas por `privado.hoje()`, prazo do órgão e prazo de devolução nunca se
+    misturam. Alertas do Controle e da Pesquisa usam a mesma divisão (vencidos < hoje; vencem hoje;
+    próximos 3 dias). Vermelho só para atraso; quem a área ainda não abriu é "Novo na área" (info).
+  - "Parado na área" = `parado_desde` (entrada do ciclo atual em `evento_area`, nunca só
+    `aberta_em`, que não se renova quando o ciclo muda com a linha aberta; ou último ato relevante
+    da própria área, lista fechada em `privado.ato_relevante`); limiar de 4 dias corridos.
+  - Busca por número: `nup_busca`/`numero_busca` (`privado.chave_busca`) e `chaveBusca` no app
+    (`src/lib/busca.ts`) com a mesma tabela fixa, sem `lower()` nem configuração regional; os dois
+    testes usam os mesmos exemplos (`tests/fixtures/chave-busca.json`). Chave vazia = ignorada.
+  - Perfil da tela: cada página registra o perfil que resolveu (`RegistrarPerfil`); a busca do
+    cabeçalho usa esse perfil (mesmo sem `?como=`), nunca o padrão da Pesquisa.
+  - Encaminhar: a seleção de áreas é um estado próprio (`SeletorDestinos`), separado da busca; os
+    ids vão por campos ocultos e as escolhidas ficam à vista, com remoção. Enter na busca de
+    áreas nunca envia o formulário.
+  - Vários retornos aguardados no mesmo processo: o mais próximo em destaque; o aviso de prazo
+    considera todos (`aguardando_total`, `aguardando_apos_prazo`, uma linha por processo).
+  - Links que abrem um processo levam `volta=<endereço de origem>`; o processo só aceita caminhos
+    internos conhecidos (`voltaDoProcesso`), senão volta ao Controle com o perfil em uso.
+  - Cartões e itens de lista inteiros clicáveis com link estendido (um ponto de foco por cartão) e
+    `prefetch={false}`: abrir registra o recebimento, então passar o mouse não pode carregar.
+  - Tema com contraste WCAG AA conferido em `src/lib/tema.test.ts`; texto base 15 px; selos ≥ 12 px.
 - Autuação (iniciar processo): exige área; sem área marcada, o processo fica na própria área
   (gerado, recebido e atribuído a quem iniciou). A diretoria ativa da unidade sempre recebe para conhecimento (com ou sem
   `recebe_ciencia`), salvo se já recebe para providências; demais áreas, só com `recebe_ciencia`.

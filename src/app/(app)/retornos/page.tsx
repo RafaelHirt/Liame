@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { type ReactNode, Suspense } from "react";
+import { RegistrarPerfil } from "@/components/perfil-da-tela";
 import { SeletorAtuacao } from "@/components/atuacao";
 import { Formulario } from "@/components/formulario";
 import { Cabecalho, Caminho, Carregando, estiloCampo, Selo } from "@/components/ui";
@@ -87,7 +88,8 @@ async function Retornos({ busca }: { busca: Promise<BuscaBruta> }) {
   const hoje = hojeISO();
   const [quadros, { areas }] = await Promise.all([listarRetornos(s.entidade.id, perfil.id, perfil.area_id), carregarEstrutura(s.entidade.id)]);
   const caminhoDe = (p: Perfil) => areas.find((a) => a.id === p.area_id)?.caminho ?? s.entidade.sigla;
-  const hrefProcesso = (id: string) => `/processos/${id}?como=${perfil.id}`;
+  const hrefProcesso = (id: string) =>
+    `/processos/${id}?${new URLSearchParams({ como: perfil.id, volta: `/retornos?como=${perfil.id}` })}`;
   const ocultos = (r: RetornoItem) => (
     <>
       <input type="hidden" name="perfil_id" value={perfil.id} />
@@ -102,6 +104,7 @@ async function Retornos({ busca }: { busca: Promise<BuscaBruta> }) {
         titulo="Retorno programado"
         descricao="Prazos internos para devolver o processo a quem enviou. Quem deu o prazo pode prorrogá-lo ou cancelá-lo."
       />
+      <RegistrarPerfil id={perfil.id} />
       <SeletorAtuacao perfis={atuantes} atual={perfil} caminhoDe={caminhoDe} href={(id) => `/retornos?como=${id}`} />
       <div className="grid gap-6 xl:grid-cols-2">
         <Quadro

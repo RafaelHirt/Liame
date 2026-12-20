@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { mensagemDeErro } from "./erros";
+import { mensagemDeErro, mensagemJaAtribuido } from "./erros";
 
 describe("mensagemDeErro", () => {
   it("usa o motivo informado pelo banco quando existe", () => {
@@ -31,3 +31,14 @@ describe("mensagemDeErro", () => {
     }
   });
 });
+
+describe("mensagemJaAtribuido", () => {
+  it("traz o nome de quem assumiu antes", () => {
+    expect(mensagemJaAtribuido("Juliana Costa")).toBe("Este processo acabou de ser assumido por Juliana Costa. A tela foi atualizada.");
+  });
+  it("sem nome, mensagem genérica", () => {
+    expect(mensagemJaAtribuido(null)).toMatch(/outra pessoa/);
+    expect(mensagemJaAtribuido("  ")).toMatch(/outra pessoa/);
+  });
+});
+

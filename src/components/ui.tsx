@@ -44,17 +44,43 @@ const TONS: Record<Tom, string> = {
 
 export function Selo({ tom = "neutro", children }: { tom?: Tom; children: ReactNode }) {
   return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${TONS[tom]}`}>
+    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${TONS[tom]}`}>
       {children}
     </span>
   );
 }
 
-export function Caminho({ children }: { children: ReactNode }) {
+const estiloCaminho = "rounded-md border border-linha bg-papel px-1.5 py-0.5 font-mono text-[12px] text-tinta-2";
+
+/**
+ * Caminho da área (sigla). Com `nome`, mostra o nome da área ao passar o mouse, ao receber foco
+ * pelo teclado e ao toque (o toque foca o elemento); leitores de tela ouvem o nome junto.
+ */
+export function Caminho({ children, nome }: { children: ReactNode; nome?: string | null }) {
+  if (!nome) return <span className={estiloCaminho}>{children}</span>;
   return (
-    <span className="rounded-md border border-linha bg-papel px-1.5 py-0.5 font-mono text-[12px] text-tinta-2">
-      {children}
+    <span className="group relative inline-flex">
+      <span tabIndex={0} className={`${estiloCaminho} cursor-help`} data-caminho-nome={nome}>
+        {children}
+        <span className="sr-only"> ({nome})</span>
+      </span>
+      <span
+        aria-hidden
+        className="pointer-events-none invisible absolute bottom-full left-0 z-20 mb-1 w-max max-w-64 rounded-md bg-tinta px-2 py-1 text-xs text-white opacity-0 shadow group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
+      >
+        {nome}
+      </span>
     </span>
+  );
+}
+
+/** Mensagem de tela vazia: explica a função da tela e oferece a ação. */
+export function Vazio({ children, acao, testid }: { children: ReactNode; acao?: ReactNode; testid?: string }) {
+  return (
+    <div className="px-5 py-8 text-center text-sm text-apagado" data-testid={testid}>
+      <p className="mx-auto max-w-md">{children}</p>
+      {acao && <div className="mt-3">{acao}</div>}
+    </div>
   );
 }
 

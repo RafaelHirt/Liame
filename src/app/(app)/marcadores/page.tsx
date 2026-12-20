@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { RegistrarPerfil } from "@/components/perfil-da-tela";
 import { SeletorAtuacao } from "@/components/atuacao";
 import { Formulario } from "@/components/formulario";
 import { ESTILO_COR, SeloMarcador } from "@/components/marcador";
@@ -56,6 +57,7 @@ async function Conteudo({ busca }: { busca: Promise<BuscaBruta> }) {
         titulo="Marcadores da área"
         descricao="Etiquetas da sua área para organizar os processos (só a área vê). Desativar tira o marcador dos processos; o histórico de cada processo continua com o nome e a cor da época."
       />
+      <RegistrarPerfil id={perfil.id} />
       <SeletorAtuacao perfis={perfisAtuantes(s)} atual={perfil} caminhoDe={caminhoDe} href={(id) => `/marcadores?como=${id}`} />
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         <Cartao titulo="Marcadores">
