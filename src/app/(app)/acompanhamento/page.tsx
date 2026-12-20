@@ -46,7 +46,8 @@ async function Conteudo({ busca }: { busca: Promise<BuscaBruta> }) {
     const chave = a.grupo_nome ?? "Sem grupo";
     porGrupo.set(chave, [...(porGrupo.get(chave) ?? []), a]);
   }
-  const href = (id: string) => `/processos/${id}?como=${perfil.id}`;
+  const volta = `/acompanhamento?${new URLSearchParams({ como: perfil.id, ...(pagina > 1 ? { pagina: String(pagina) } : {}) })}`;
+  const href = (id: string) => `/processos/${id}?${new URLSearchParams({ como: perfil.id, volta })}`;
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA_ACOMPANHAMENTO));
   const linkPagina = (n: number) => `/acompanhamento?${new URLSearchParams({ como: perfil.id, ...(n > 1 ? { pagina: String(n) } : {}) })}`;
 

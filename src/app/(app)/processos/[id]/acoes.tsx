@@ -1,9 +1,11 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
+import type { ProximaAcao } from "@/lib/proxima-acao";
 import type { EstadoForm } from "@/components/formulario";
 import { estiloBotao, estiloBotaoSecundario, estiloCampo } from "@/components/ui";
 import {
+  assumirProcesso,
   atribuirProcesso,
   concluirProcesso,
   minutaProcesso,
@@ -72,6 +74,7 @@ export function AcoesProcesso(props: {
   minutaResposta: Minuta;
   atribuicao: { pessoas: { user_id: string; nome: string }[]; atual: string | null } | null;
   pendencias: string[];
+  acao: ProximaAcao;
 }) {
   const [painel, setPainel] = useState<Painel>(null);
   const [mensagem, setMensagem] = useState<EstadoForm>(null);
@@ -89,6 +92,8 @@ export function AcoesProcesso(props: {
   const [, responder, pendenteR] = useActionState(envolver(responderProcesso), null);
   const [, reabrir, pendenteA] = useActionState(envolver(reabrirProcesso), null);
   const [, atribuir, pendenteT] = useActionState(envolver(atribuirProcesso), null);
+  const [, assumir, pendenteS] = useActionState(envolver(assumirProcesso), null);
+  const [filtroArea, setFiltroArea] = useState("");
   // Minutas como estavam quando o painel foi aberto: o texto na tela, o id e a versão andam
   // juntos. Se outra pessoa gravar depois (e a página recarregar os dados), os campos ocultos
   // não mudam por baixo do texto digitado: o banco recusa com minuta_alterada.
@@ -104,30 +109,54 @@ export function AcoesProcesso(props: {
     d.set("operacao", operacao);
     minuta(d);
   };
-  const pendente = pendenteE || pendenteM || pendenteC || pendenteR || pendenteA || pendenteT;
+  const pendente = pendenteE || pendenteM || pendenteC || pendenteR || pendenteA || pendenteT || pendenteS;
+  // Próxima ação em destaque (botão principal); as demais continuam como secundárias.
+  const principal = props.acao.tipo;
+  const estilo = (tipo: ProximaAcao["tipo"]) => (principal === tipo ? `${estiloBotao} py-1.5` : estiloBotaoSecundario);
+  // Envio: busca local sobre a lista já carregada (sigla, caminho ou nome da área).
+  const destinos = useMemo(() => {
+    const t = filtroArea.trim().toLocaleLowerCase("pt-BR");
+    if (!t) return props.destinos;
+    return props.destinos
+      .map((g) => ({ ...g, areas: g.areas.filter((a) => `${a.caminho} ${a.nome}`.toLocaleLowerCase("pt-BR").includes(t)) }))
+      .filter((g) => g.areas.length > 0);
+  }, [filtroArea, props.destinos]);
 
   return (
     <div className="border-b border-linha-2">
-      <div className="flex flex-wrap items-center gap-2 px-5 py-3">
-        {props.podeComandar && (
-          <button type="button" className={estiloBotaoSecundario} aria-expanded={painel === "enviar"} onClick={() => alternar("enviar")}>
-            Enviar processo
+      <div className="flex flex-wrap items-center gap-2 px-5 py-3" data-testid="barra-acoes" data-proxima-acao={principal}>
+        {principal === "assumir" && (
+          <form action={assumir}>
+            <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
+            <button type="submit" className={estilo("assumir")} disabled={pendente}>
+              {pendenteS ? "Assumindo…" : "Assumir processo"}
+            </button>
+          </form>
+        )}
+        {principal === "devolver" && props.podeComandar && (
+          <button type="button" className={estilo("devolver")} aria-expanded={painel === "enviar"} onClick={() => alternar("enviar")}>
+            Devolver para {props.acao.tipo === "devolver" ? props.acao.para.join(", ") : ""}
           </button>
         )}
         {props.aberto && (
-          <button type="button" className={estiloBotaoSecundario} aria-expanded={painel === "despacho"} onClick={() => alternar("despacho")}>
-            Despacho{props.minutaDespacho ? " (minuta salva)" : ""}
+          <button type="button" className={estilo("despacho")} aria-expanded={painel === "despacho"} onClick={() => alternar("despacho")}>
+            Elaborar despacho{props.minutaDespacho ? " (minuta salva)" : ""}
+          </button>
+        )}
+        {props.podeComandar && principal !== "devolver" && (
+          <button type="button" className={estiloBotaoSecundario} aria-expanded={painel === "enviar"} onClick={() => alternar("enviar")}>
+            Encaminhar para outra área
           </button>
         )}
         {props.atribuicao && (
           <button type="button" className={estiloBotaoSecundario} aria-expanded={painel === "atribuir"} onClick={() => alternar("atribuir")}>
-            Atribuir
+            {props.atribuicao.atual ? "Reatribuir" : "Atribuir"}
           </button>
         )}
         {props.rotuloConcluir && (
           <form action={concluir}>
             <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
-            <button type="submit" className={estiloBotaoSecundario} disabled={pendente}>
+            <button type="submit" className={estilo("ciencia")} disabled={pendente}>
               {props.rotuloConcluir}
             </button>
           </form>
@@ -143,7 +172,7 @@ export function AcoesProcesso(props: {
         {props.podeResponder && (
           <button
             type="button"
-            className={`${estiloBotao} ml-auto py-1.5 text-xs`}
+            className={`${estilo("responder")} ml-auto`}
             aria-expanded={painel === "responder"}
             onClick={() => alternar("responder")}
           >
@@ -151,13 +180,18 @@ export function AcoesProcesso(props: {
           </button>
         )}
       </div>
+      {props.acao.tipo === "com_outra_pessoa" && (
+        <p className="px-5 pb-3 text-xs text-apagado" data-testid="com-outra-pessoa">
+          {props.acao.responsavel} é responsável por este processo na sua área. Você ainda pode elaborar despacho ou encaminhar.
+        </p>
+      )}
       {props.avisoConcluir && <p className="px-5 pb-3 text-xs text-apagado">{props.avisoConcluir}</p>}
       <div className="px-5 pb-3" aria-live="polite">
         <Retorno estado={mensagem} />
       </div>
 
       {painel === "enviar" && (
-        <form action={enviar} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Enviar processo">
+        <form action={enviar} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Encaminhar para outra área">
           <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
           {props.devolverPara.length > 0 && (
             <p className="rounded-lg bg-alerta-suave px-3 py-2 text-sm text-alerta" data-testid="aviso-devolver">
@@ -165,16 +199,35 @@ export function AcoesProcesso(props: {
               ela, ou mantenha o processo aberto na sua área para enviar a outras.
             </p>
           )}
-          <p className="text-sm font-medium">Enviar para (uma ou mais áreas, inclusive de outra unidade)</p>
+          <p className="text-sm font-medium">Encaminhar para (uma ou mais áreas, inclusive de outra unidade)</p>
+          <p className="text-xs text-apagado">Todas as áreas marcadas recebem para providências.</p>
+          <input
+            type="search"
+            value={filtroArea}
+            onChange={(e) => setFiltroArea(e.target.value)}
+            placeholder="Buscar área por sigla ou nome"
+            aria-label="Buscar área"
+            className={`${estiloCampo} max-w-sm`}
+          />
           <div className="grid max-h-64 gap-x-6 gap-y-1 overflow-y-auto text-sm sm:grid-cols-2">
-            {props.destinos.map((g) => (
+            {destinos.length === 0 && <p className="text-xs text-apagado">Nenhuma área encontrada.</p>}
+            {destinos.map((g) => (
               <div key={g.grupo} className="mb-2">
                 <p className="mb-1 text-[11px] uppercase tracking-wider text-apagado">{g.grupo}</p>
                 {g.areas.map((a) => (
                   <label key={a.id} className="flex items-center gap-2 py-0.5">
-                    <input type="checkbox" name="destinos" value={a.id} aria-label={`Enviar para ${a.caminho}`} />
+                    <input
+                      type="checkbox"
+                      name="destinos"
+                      value={a.id}
+                      defaultChecked={principal === "devolver" && a.devolver}
+                      aria-label={`Enviar para ${a.caminho}`}
+                    />
                     <span className="font-mono text-xs">{a.caminho}</span>
-                    <span className="truncate text-xs text-apagado">{a.devolver ? "devolver retorno" : a.nome}</span>
+                    <span className="truncate text-xs text-apagado">
+                      {a.nome}
+                      {a.devolver && " · devolver retorno"}
+                    </span>
                   </label>
                 ))}
               </div>
@@ -194,13 +247,13 @@ export function AcoesProcesso(props: {
             </label>
           </div>
           <button type="submit" className={estiloBotao} disabled={pendente}>
-            {pendenteE ? "Enviando…" : "Enviar"}
+            {pendenteE ? "Encaminhando…" : "Encaminhar"}
           </button>
         </form>
       )}
 
       {painel === "despacho" && (
-        <form action={minuta} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Despacho">
+        <form action={minuta} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Elaborar despacho">
           <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
           <input type="hidden" name="tipo" value="despacho" />
           <input type="hidden" name="rascunho_id" value={base.despacho?.id ?? ""} />
@@ -241,10 +294,16 @@ export function AcoesProcesso(props: {
       )}
 
       {painel === "atribuir" && props.atribuicao && (
-        <form action={atribuir} className="flex flex-wrap items-end gap-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Atribuir processo">
+        <form
+          action={atribuir}
+          className="flex flex-wrap items-end gap-3 border-t border-linha-2 bg-papel/60 px-5 py-4"
+          aria-label={props.atribuicao.atual ? "Reatribuir processo" : "Atribuir processo"}
+        >
           <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
           <label className="block">
-            <span className="mb-1 block text-xs text-apagado">Atribuir a (pessoa da sua área)</span>
+            <span className="mb-1 block text-xs text-apagado">
+              {props.atribuicao.atual ? "Trocar o responsável (pessoa da sua área)" : "Atribuir a (pessoa da sua área)"}
+            </span>
             <select name="usuario_id" defaultValue={props.atribuicao.atual ?? ""} aria-label="Pessoa da área" className={estiloCampo}>
               <option value="">Ninguém (tirar atribuição)</option>
               {props.atribuicao.pessoas.map((p) => (
@@ -255,7 +314,7 @@ export function AcoesProcesso(props: {
             </select>
           </label>
           <button type="submit" className={estiloBotao} disabled={pendente}>
-            {pendenteT ? "Salvando…" : "Atribuir"}
+            {pendenteT ? "Salvando…" : props.atribuicao.atual ? "Reatribuir" : "Atribuir"}
           </button>
         </form>
       )}

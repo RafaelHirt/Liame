@@ -87,7 +87,8 @@ async function Retornos({ busca }: { busca: Promise<BuscaBruta> }) {
   const hoje = hojeISO();
   const [quadros, { areas }] = await Promise.all([listarRetornos(s.entidade.id, perfil.id, perfil.area_id), carregarEstrutura(s.entidade.id)]);
   const caminhoDe = (p: Perfil) => areas.find((a) => a.id === p.area_id)?.caminho ?? s.entidade.sigla;
-  const hrefProcesso = (id: string) => `/processos/${id}?como=${perfil.id}`;
+  const hrefProcesso = (id: string) =>
+    `/processos/${id}?${new URLSearchParams({ como: perfil.id, volta: `/retornos?como=${perfil.id}` })}`;
   const ocultos = (r: RetornoItem) => (
     <>
       <input type="hidden" name="perfil_id" value={perfil.id} />

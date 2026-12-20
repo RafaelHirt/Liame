@@ -51,9 +51,11 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     nup = (await page.getByTestId("nup").textContent()) ?? "";
     expect(nup).toMatch(/^LIA-\d{4}\.\d{6}$/);
     urlProcesso = page.url().split("?")[0]!;
-    await expect(page.getByTestId("resumo-processo")).toContainText("5 dias úteis");
-    await expect(page.getByTestId("resumo-processo")).toContainText("Providências: HMTJ/HEAL/GEMOD");
+    await expect(page.getByTestId("prazo-orgao")).toContainText("5 dias úteis");
+    await expect(page.getByTestId("providencias")).toContainText("HMTJ/HEAL/GEMOD");
     await expect(page.getByTestId("atribuido")).toHaveText("Juliana Costa");
+    // Atribuído a quem iniciou: a próxima ação em destaque é elaborar despacho.
+    await expect(page.getByTestId("barra-acoes")).toHaveAttribute("data-proxima-acao", "despacho");
     await expect(andamento(page)).toContainText("Processo autuado a partir do documento de SES/COFIN.");
     await expect(andamento(page)).toContainText("Encaminhado para HMTJ/HEAL/GEMOD (providências)");
     await expect(page.getByTestId("texto-documento")).toContainText("plano de contingência");
@@ -69,14 +71,19 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
   test("envia para duas áreas com retorno programado, mantendo aberto, e finaliza um despacho a partir da minuta", async ({ page }) => {
     await entrar(page, "juliana@hmtj.liame.test");
     await page.goto(urlProcesso);
-    await page.getByRole("button", { name: "Enviar processo" }).click();
-    const form = page.getByRole("form", { name: "Enviar processo" });
+    await page.getByRole("button", { name: "Encaminhar para outra área" }).click();
+    const form = page.getByRole("form", { name: "Encaminhar para outra área" });
+    await expect(form).toContainText("Todas as áreas marcadas recebem para providências.");
+    // Busca local de área: filtra a lista sem desmarcar nada.
+    await form.getByLabel("Buscar área").fill("gepes");
+    await expect(form.getByLabel("Enviar para HMTJ/HCRI/GEMOD")).toHaveCount(0);
     await form.getByLabel("Enviar para HMTJ/HEAL/GEPES").check();
+    await form.getByLabel("Buscar área").fill("");
     await form.getByLabel("Enviar para HMTJ/HCRI/GEMOD").check();
     await form.getByLabel("Orientação para a área").fill("Levantar a escala e os leitos de retaguarda.");
     await form.getByLabel("Retorno programado").fill(daquiA(5));
     await form.getByLabel(/Manter aberto na minha área/).check();
-    await form.getByRole("button", { name: "Enviar", exact: true }).click();
+    await form.getByRole("button", { name: "Encaminhar", exact: true }).click();
     await expect(page.getByRole("status")).toHaveText("Processo enviado.");
     await expect(andamento(page)).toContainText(
       "Tramitado para HMTJ/HCRI/GEMOD e HMTJ/HEAL/GEPES, mantido aberto na área de origem.",
@@ -86,12 +93,12 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     await expect(page.getByTestId("retornos")).toContainText("HMTJ/HCRI/GEMOD");
 
     // Minuta: editável, só da área, fora dos autos até ser finalizada.
-    await page.getByRole("button", { name: "Despacho", exact: true }).click();
+    await page.getByRole("button", { name: "Elaborar despacho", exact: true }).click();
     await page.getByLabel("Texto do despacho").fill("Planilhas de faturamento anexadas.");
     await page.getByRole("button", { name: "Salvar minuta" }).click();
     await expect(page.getByRole("status")).toHaveText("Minuta salva. Só a sua área vê.");
     await expect(andamento(page)).not.toContainText("Despacho registrado.");
-    await page.getByRole("button", { name: "Despacho (minuta salva)" }).click();
+    await page.getByRole("button", { name: "Elaborar despacho (minuta salva)" }).click();
     await expect(page.getByLabel("Texto do despacho")).toHaveValue("Planilhas de faturamento anexadas.");
     await page.getByRole("button", { name: "Finalizar despacho" }).click();
     await expect(page.getByRole("status")).toHaveText("Despacho finalizado e incluído no processo.");
@@ -126,8 +133,12 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     await page.goto(urlProcesso);
     await page.getByRole("button", { name: "Concluir nesta área" }).click();
     await expect(page.getByRole("status")).toHaveText("Registrado.");
-    await expect(page.getByTestId("resumo-processo")).toContainText("Providências: HMTJ/HCRI/GEMOD, HMTJ/HEAL/GEPES");
-    await expect(page.getByRole("button", { name: "Enviar processo" })).toHaveCount(0);
+    await expect(page.getByTestId("providencias")).toContainText("HMTJ/HCRI/GEMOD");
+    await expect(page.getByTestId("providencias")).toContainText("HMTJ/HEAL/GEPES");
+    await expect(page.getByTestId("providencias")).not.toContainText("HMTJ/HEAL/GEMOD");
+    await expect(page.getByRole("button", { name: "Encaminhar para outra área" })).toHaveCount(0);
+    // Fechado na área: nenhuma ação principal; reabrir fica como secundária.
+    await expect(page.getByTestId("barra-acoes")).toHaveAttribute("data-proxima-acao", "reabrir");
     await expect(andamento(page)).toContainText("Concluído nesta área.");
 
     await page.getByRole("button", { name: "Reabrir processo na minha área" }).click();
@@ -135,32 +146,41 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     await expect(andamento(page)).toContainText("Processo reaberto na área.");
 
     // A diretoria da HEAL foi trocada em estrutura.spec.ts: o caminho tem sigla variável.
-    await page.getByRole("button", { name: "Enviar processo" }).click();
-    const form = page.getByRole("form", { name: "Enviar processo" });
+    await page.getByRole("button", { name: "Encaminhar para outra área" }).click();
+    const form = page.getByRole("form", { name: "Encaminhar para outra área" });
     await form.getByLabel(/^Enviar para HMTJ\/HEAL\/DR\d+$/).check();
-    await form.getByRole("button", { name: "Enviar", exact: true }).click();
+    await form.getByRole("button", { name: "Encaminhar", exact: true }).click();
     await expect(page.getByRole("status")).toHaveText("Processo enviado.");
     await expect(page.getByTestId("fora-da-area")).toBeVisible();
     await tela(page, "08-processo-enviado");
   });
 
-  test("diretoria recebe (sai do vermelho), atribui e responde ao órgão a partir da minuta", async ({ page }) => {
+  test("diretoria recebe (deixa de ser novo na área), atribui e responde ao órgão a partir da minuta", async ({ page }) => {
     await entrar(page, "carlos@hmtj.liame.test");
     await page.goto("/processos");
     const linha = page.getByTestId("recebidos").locator(`[data-nup="${nup}"]`);
     await expect(linha).toHaveAttribute("data-recebido", "nao");
-    await expect(linha.getByText("Não visualizado")).toBeVisible();
+    await expect(linha.getByText("Novo na área")).toBeVisible();
+    // Passar o mouse no cartão não abre nem pré-carrega o processo: continua novo na área.
+    await linha.hover();
+    await page.waitForTimeout(1500);
+    await page.reload();
+    await expect(page.getByTestId("recebidos").locator(`[data-nup="${nup}"]`)).toHaveAttribute("data-recebido", "nao");
     await linha.getByRole("link", { name: nup }).click();
     await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
     await expect(andamento(page)).toContainText("Processo recebido na área.");
+    // Sem responsável na diretoria: a ação principal é assumir (aqui, atribui pelo formulário).
+    await expect(page.getByTestId("barra-acoes")).toHaveAttribute("data-proxima-acao", "assumir");
 
-    await page.getByRole("button", { name: "Atribuir" }).click();
+    await page.getByRole("button", { name: "Atribuir", exact: true }).click();
     await page.getByLabel("Pessoa da área").selectOption({ label: "Carlos Mendes" });
     await page.getByRole("form", { name: "Atribuir processo" }).getByRole("button", { name: "Atribuir" }).click();
     await expect(page.getByRole("status")).toHaveText("Processo atribuído.");
     await expect(page.getByTestId("atribuido")).toHaveText("Carlos Mendes");
     // Quem acompanha (inclusive a monitora) vê com quem está e quem não visualizou.
-    await expect(page.getByTestId("com-quem-esta").locator('[data-area="HMTJ/HEAL/GEPES"]')).toContainText("Não visualizado");
+    await expect(page.getByTestId("com-quem-esta").locator('[data-area="HMTJ/HEAL/GEPES"]')).toContainText("Novo na área");
+    // Diretoria com outras providências e retorno pendente: não é a ação principal responder.
+    await expect(page.getByTestId("barra-acoes")).not.toHaveAttribute("data-proxima-acao", "responder");
 
     await page.getByRole("button", { name: "Responder ao órgão" }).click();
     let form = page.getByRole("form", { name: "Responder ao órgão" });
@@ -203,7 +223,7 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
   test("outra entidade não encontra o processo, nem pelo endereço", async ({ page }) => {
     await entrar(page, "helena@faur.liame.test");
     await page.goto(`/pesquisa?filtro=todos&q=${encodeURIComponent(nup)}`);
-    await expect(page.getByText("Nenhum processo neste filtro.")).toBeVisible();
+    await expect(page.getByTestId("pesquisa-vazia")).toBeVisible();
     await page.goto(urlProcesso);
     await expect(page.getByRole("heading", { name: "Processo não encontrado" })).toBeVisible();
     await expect(page.getByText(assunto)).toHaveCount(0);
@@ -213,7 +233,7 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
 test("área vê o alerta de prazo e filtra os processos atribuídos a ela", async ({ page }) => {
   await entrar(page, "juliana@hmtj.liame.test");
   await page.goto("/processos");
-  await expect(page.getByTestId("alerta-prazo")).toContainText("prazo vencido ou vencendo hoje");
+  await expect(page.getByTestId("alerta-prazo")).toContainText("com prazo vencido");
   const metas = page.getByTestId("recebidos").locator("li", { hasText: "Relatório de metas quantitativas do 3º trimestre" });
   await expect(metas.getByTestId("atribuido")).toContainText("Juliana Costa");
   await tela(page, "10-controle-de-processos");

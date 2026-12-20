@@ -1,7 +1,8 @@
 import "server-only";
 import type { AcaoAndamento } from "@/lib/andamento";
 import type { PrazoTipo } from "@/lib/prazo";
-import { type FiltroCaixa, POR_PAGINA, somarDias, termoBusca } from "@/lib/caixa";
+import { chaveBusca } from "@/lib/busca";
+import { type ContagemPrazos, type FiltroCaixa, POR_PAGINA, somarDias, termoBusca } from "@/lib/caixa";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
 export type ProcessoResumo = {
@@ -72,6 +73,8 @@ export type ControleItem = {
   prazo: string;
   retorno_data: string | null;
   retorno_origem: string | null;
+  providencias_abertas: string[];
+  parado_desde: string;
 };
 
 /** Retorno programado pendente (vw_retorno). */
@@ -124,7 +127,11 @@ export async function listarProcessos(
     if (o.filtro === "risco") c = c.lte("prazo", somarDias(o.hoje, 3));
     if (termo) {
       const v = `"*${termo}*"`;
-      c = c.or(`nup.ilike.${v},numero_documento.ilike.${v},assunto.ilike.${v},orgao_sigla.ilike.${v}`);
+      // Busca normalizada por número (Fase 2.3): "2184/2026" acha "Ofício nº 2.184/2026". A chave
+      // só tem letras e dígitos; sem ela (termo só de pontuação), vale só a busca textual.
+      const chave = chaveBusca(termo);
+      const normalizada = chave ? `,nup_busca.ilike.*${chave}*,numero_busca.ilike.*${chave}*` : "";
+      c = c.or(`nup.ilike.${v},numero_documento.ilike.${v},assunto.ilike.${v},orgao_sigla.ilike.${v}${normalizada}`);
     }
     return c;
   };
@@ -150,17 +157,21 @@ export async function listarProcessos(
   return { itens: (r.data ?? []) as ProcessoResumo[], total: r.count ?? 0, pagina: n };
 }
 
-/** Contagens do alerta de prazo, feitas no banco sobre todos os processos abertos visíveis. */
-export async function contarAlertas(entidadeId: string, perfilId: string, hoje: string): Promise<{ vencidos: number; emRisco: number }> {
+/**
+ * Contagens do alerta de prazo, feitas no banco sobre todos os processos abertos visíveis:
+ * vencidos (antes de hoje), vencem hoje e próximos 3 dias, como os contadores do Início.
+ */
+export async function contarAlertas(entidadeId: string, perfilId: string, hoje: string): Promise<ContagemPrazos> {
   const supabase = await criarClienteServidor(perfilId);
   const abertos = () =>
     supabase.from("vw_processo").select("id", { count: "exact", head: true }).eq("entidade_id", entidadeId).is("concluido_em", null);
-  const [v, r] = await Promise.all([
-    abertos().lte("prazo", hoje),
+  const [v, h, r] = await Promise.all([
+    abertos().lt("prazo", hoje),
+    abertos().eq("prazo", hoje),
     abertos().gt("prazo", hoje).lte("prazo", somarDias(hoje, 3)),
   ]);
-  if (v.error || r.error) throw new Error("Não foi possível carregar os alertas de prazo.");
-  return { vencidos: v.count ?? 0, emRisco: r.count ?? 0 };
+  if (v.error || h.error || r.error) throw new Error("Não foi possível carregar os alertas de prazo.");
+  return { vencidos: v.count ?? 0, venceHoje: h.count ?? 0, proximos: r.count ?? 0 };
 }
 
 /**
@@ -233,16 +244,32 @@ export async function abrirDocumento(
 }
 
 const CAMPOS_CONTROLE =
-  "id, papel, origem, recebida_em, atribuida_a, atribuida_nome, nup, tipo, assunto, numero_documento, orgao_sigla, prazo, retorno_data, retorno_origem";
+  "id, papel, origem, recebida_em, atribuida_a, atribuida_nome, nup, tipo, assunto, numero_documento, orgao_sigla, prazo, retorno_data, retorno_origem, providencias_abertas, parado_desde";
+
+export const FILTROS_PRAZO = ["vencidos", "vence_hoje", "proximos"] as const;
+export type FiltroPrazo = (typeof FILTROS_PRAZO)[number];
+export const ORDENS_CONTROLE = ["recebimento", "prazo", "nup"] as const;
+export type OrdemControle = (typeof ORDENS_CONTROLE)[number];
 const CAMPOS_RETORNO = "id, processo_id, nup, assunto, area_origem_id, origem_caminho, area_destino_id, destino_caminho, data";
 
 /**
- * Uma página de um grupo (Recebidos ou Gerados) do Controle de Processos da área. Filtro e
- * paginação no banco; os não visualizados (vermelhos) vêm primeiro.
+ * Uma página de um grupo (Recebidos ou Gerados) do Controle de Processos da área. Filtros
+ * (atribuição, marcador, situação do prazo), ordenação e paginação no banco. Na ordem padrão
+ * (recebimento) os novos na área vêm primeiro; toda ordem termina em NUP e id (estável).
  */
 export async function listarControle(
   entidadeId: string,
-  o: { perfilId: string; areaId: string; origem: "recebido" | "gerado"; atribuidosA: string | null; pagina: number; marcadorId?: string | null },
+  o: {
+    perfilId: string;
+    areaId: string;
+    origem: "recebido" | "gerado";
+    atribuidosA: string | null;
+    pagina: number;
+    marcadorId?: string | null;
+    prazo?: FiltroPrazo | null;
+    ordem?: OrdemControle;
+    hoje: string;
+  },
 ): Promise<{ itens: ControleItem[]; total: number; pagina: number }> {
   const supabase = await criarClienteServidor(o.perfilId);
   const filtrada = (head: boolean) => {
@@ -257,13 +284,21 @@ export async function listarControle(
       .eq("area_id", o.areaId)
       .eq("origem", o.origem);
     if (o.atribuidosA) c = c.eq("atribuida_a", o.atribuidosA);
+    // Situação do prazo do órgão, com a mesma regra dos contadores do Início (só providências).
+    if (o.prazo) c = c.eq("papel", "providencias");
+    if (o.prazo === "vencidos") c = c.lt("prazo", o.hoje);
+    if (o.prazo === "vence_hoje") c = c.eq("prazo", o.hoje);
+    if (o.prazo === "proximos") c = c.gt("prazo", o.hoje).lte("prazo", somarDias(o.hoje, 3));
     return c;
   };
   const pagina = (n: number) => {
     const inicio = (n - 1) * POR_PAGINA;
-    return filtrada(false)
-      .order("recebida_em", { ascending: false, nullsFirst: true })
+    let c = filtrada(false);
+    if (o.ordem === "prazo") c = c.order("prazo");
+    else if (o.ordem !== "nup") c = c.order("recebida_em", { ascending: false, nullsFirst: true });
+    return c
       .order("nup")
+      .order("id")
       .range(inicio, inicio + POR_PAGINA - 1);
   };
   let n = Math.max(o.pagina, 1);
@@ -278,23 +313,104 @@ export async function listarControle(
   return { itens: (r.data ?? []) as ControleItem[], total: r.count ?? 0, pagina: n };
 }
 
-/** Alertas da área: prazo do órgão (vencido, em risco) e retornos programados vencidos que a área deve. */
+/**
+ * Alertas da área: prazo do órgão das providências abertas (vencidos, vencem hoje, próximos 3
+ * dias, como os contadores do Início) e retornos programados vencidos que a área deve.
+ */
 export async function contarAlertasArea(
   entidadeId: string,
   perfilId: string,
   areaId: string,
   hoje: string,
-): Promise<{ vencidos: number; emRisco: number; retornosVencidos: number }> {
+): Promise<ContagemPrazos & { retornosVencidos: number }> {
   const supabase = await criarClienteServidor(perfilId);
   const daArea = () =>
     supabase.from("vw_controle").select("id", { count: "exact", head: true }).eq("entidade_id", entidadeId).eq("area_id", areaId);
-  const [v, r, rv] = await Promise.all([
-    daArea().lte("prazo", hoje),
-    daArea().gt("prazo", hoje).lte("prazo", somarDias(hoje, 3)),
+  const prov = () => daArea().eq("papel", "providencias");
+  const [v, h, r, rv] = await Promise.all([
+    prov().lt("prazo", hoje),
+    prov().eq("prazo", hoje),
+    prov().gt("prazo", hoje).lte("prazo", somarDias(hoje, 3)),
     daArea().lt("retorno_data", hoje),
   ]);
-  if (v.error || r.error || rv.error) throw new Error("Não foi possível carregar os alertas de prazo.");
-  return { vencidos: v.count ?? 0, emRisco: r.count ?? 0, retornosVencidos: rv.count ?? 0 };
+  if (v.error || h.error || r.error || rv.error) throw new Error("Não foi possível carregar os alertas de prazo.");
+  return { vencidos: v.count ?? 0, venceHoje: h.count ?? 0, proximos: r.count ?? 0, retornosVencidos: rv.count ?? 0 };
+}
+
+export const FILTROS_PENDENCIA = [
+  "vencidos",
+  "vence_hoje",
+  "proximos",
+  "para_devolver",
+  "novos",
+  "sem_responsavel",
+  "parados",
+  "aguardando",
+] as const;
+export type FiltroPendencia = (typeof FILTROS_PENDENCIA)[number];
+export type ContagemPendencias = Record<FiltroPendencia, number>;
+
+/** Linha da lista de trabalho do Início (public.pendencias). */
+export type PendenciaItem = {
+  id: string;
+  nup: string;
+  assunto: string;
+  prazo: string;
+  papel: "providencias" | "conhecimento" | null;
+  recebida_em: string | null;
+  atribuida_nome: string | null;
+  providencias_abertas: string[];
+  parado_desde: string | null;
+  devolver_data: string | null;
+  devolver_para: string | null;
+  aguardando_data: string | null;
+  aguardando_de: string | null;
+  vencido: boolean;
+  vence_hoje: boolean;
+  proximos: boolean;
+  para_devolver: boolean;
+  novo: boolean;
+  sem_responsavel: boolean;
+  parado: boolean;
+  aguardando: boolean;
+  urgencia: string;
+};
+
+/** Contadores do Início, contados no banco na área do perfil em uso. */
+export async function contarPendencias(perfilId: string): Promise<ContagemPendencias> {
+  const supabase = await criarClienteServidor(perfilId);
+  const { data, error } = await supabase.rpc("pendencias_da_area", { p_perfil: perfilId }).single();
+  if (error) throw new Error("Não foi possível carregar as pendências da área.");
+  return data as ContagemPendencias;
+}
+
+/** Uma página da lista de trabalho do Início, filtrada pelo contador escolhido (null = tudo). */
+export async function listarPendencias(
+  perfilId: string,
+  o: { filtro: FiltroPendencia | null; pagina: number },
+): Promise<{ itens: PendenciaItem[]; total: number; pagina: number }> {
+  const supabase = await criarClienteServidor(perfilId);
+  const consulta = (head: boolean) =>
+    supabase.rpc("pendencias", { p_perfil: perfilId, p_filtro: o.filtro }, { count: "exact", head });
+  const pagina = (n: number) => {
+    const inicio = (n - 1) * POR_PAGINA;
+    return consulta(false)
+      .select("*")
+      .order("urgencia")
+      .order("nup")
+      .order("id")
+      .range(inicio, inicio + POR_PAGINA - 1);
+  };
+  let n = Math.max(o.pagina, 1);
+  let r = await pagina(n);
+  if (r.error?.code === "PGRST103") {
+    const contagem = await consulta(true);
+    if (contagem.error) throw new Error("Não foi possível carregar as pendências.");
+    n = Math.max(1, Math.ceil((contagem.count ?? 0) / POR_PAGINA));
+    r = await pagina(n);
+  }
+  if (r.error) throw new Error("Não foi possível carregar as pendências.");
+  return { itens: (r.data ?? []) as PendenciaItem[], total: r.count ?? 0, pagina: n };
 }
 
 const LIMITE_RETORNOS = 200;
@@ -334,4 +450,17 @@ export async function pessoasDaArea(perfilId: string): Promise<{ user_id: string
   const { data, error } = await supabase.rpc("pessoas_da_area", { p_perfil: perfilId });
   if (error) throw new Error("Não foi possível carregar as pessoas da área.");
   return ((data ?? []) as { user_id: string; nome: string }[]).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+}
+
+/** Desde quando o processo está parado na área (Fase 2.3): início do ciclo ou último ato relevante dela. */
+export async function paradoNaArea(perfilId: string, processoId: string, areaId: string): Promise<string | null> {
+  const supabase = await criarClienteServidor(perfilId);
+  const { data, error } = await supabase
+    .from("vw_controle")
+    .select("parado_desde")
+    .eq("id", processoId)
+    .eq("area_id", areaId)
+    .maybeSingle();
+  if (error) throw new Error("Não foi possível carregar o processo.");
+  return (data?.parado_desde as string | undefined) ?? null;
 }

@@ -104,8 +104,8 @@ test.describe.serial("ferramentas da área", () => {
     await entrar(page, "juliana@hmtj.liame.test");
     await abrir(page, METAS);
     const nup = (await page.getByTestId("nup").textContent()) ?? "";
-    await page.getByRole("button", { name: /^Despacho/ }).click();
-    const form = page.getByRole("form", { name: "Despacho" });
+    await page.getByRole("button", { name: /^Elaborar despacho/ }).click();
+    const form = page.getByRole("form", { name: "Elaborar despacho" });
     const texto = form.getByLabel("Texto do despacho");
     await texto.fill("");
     await form.getByLabel("Modelo de despacho").selectOption({ label: "Encaminhamento para providências (da entidade)" });
@@ -172,11 +172,11 @@ test.describe.serial("ferramentas da área", () => {
     await page.getByRole("button", { name: "Iniciar processo" }).click();
     await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
     const nup = (await page.getByTestId("nup").textContent()) ?? "";
-    await page.getByRole("button", { name: "Enviar processo" }).click();
-    const enviar = page.getByRole("form", { name: "Enviar processo" });
+    await page.getByRole("button", { name: "Encaminhar para outra área" }).click();
+    const enviar = page.getByRole("form", { name: "Encaminhar para outra área" });
     await enviar.getByLabel("Enviar para HMTJ/DIREX").check();
     await enviar.getByLabel(/Manter aberto na minha área/).check();
-    await enviar.getByRole("button", { name: "Enviar", exact: true }).click();
+    await enviar.getByRole("button", { name: "Encaminhar", exact: true }).click();
     await expect(page.getByRole("status")).toHaveText("Processo enviado.");
 
     // Marta (administração e DIREX): o Controle abre na DIREX; o processo está em vermelho.
@@ -185,9 +185,10 @@ test.describe.serial("ferramentas da área", () => {
     await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Controle de Processos" }).click();
     const linha = page.getByTestId("recebidos").filter({ visible: true }).locator(`[data-nup="${nup}"]`);
     await expect(linha).toHaveAttribute("data-recebido", "nao");
-    // Abrir pelo clique leva o perfil da DIREX (não cai no perfil da administração).
+    // Abrir pelo clique leva o perfil da DIREX (não cai no perfil da administração) e o
+    // endereço de volta (o mesmo Controle).
     await linha.getByRole("link", { name: nup }).click();
-    await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}\?como=[0-9a-f-]{36}$/);
+    await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}\?como=[0-9a-f-]{36}&volta=/);
     const comoNoProcesso = new URL(page.url()).searchParams.get("como");
     await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
     const areaAtual = page.getByRole("navigation", { name: "Área em que estou" }).filter({ visible: true });
@@ -203,7 +204,7 @@ test.describe.serial("ferramentas da área", () => {
 
     // Agir na DIREX: abre de novo pelo clique e conclui a parte da área.
     await recebida.getByRole("link", { name: nup }).click();
-    await expect(page).toHaveURL(new RegExp(`como=${comoNoProcesso}$`));
+    await expect(page).toHaveURL(new RegExp(`como=${comoNoProcesso}&volta=`));
     await page.getByRole("button", { name: "Concluir nesta área" }).click();
     await expect(page.getByRole("status").filter({ visible: true })).toHaveText("Registrado.");
     await expect(page.getByTestId("andamento").filter({ visible: true })).toContainText("Concluído nesta área.");

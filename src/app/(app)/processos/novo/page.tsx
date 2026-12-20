@@ -49,7 +49,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
         orgaos={orgaos.filter((o) => o.ativo).map((o) => ({ id: o.id, rotulo: `${o.sigla} · ${o.nome}` }))}
         areas={areas
           .filter((a) => a.disponivel)
-          .map((a) => ({ id: a.id, caminho: a.caminho, unidade_id: a.unidade_id, e_diretoria: a.e_diretoria }))}
+          .map((a) => ({ id: a.id, caminho: a.caminho, nome: a.nome, unidade_id: a.unidade_id, e_diretoria: a.e_diretoria }))}
       />
     </>
   );

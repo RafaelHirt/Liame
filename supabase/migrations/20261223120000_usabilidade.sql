@@ -119,7 +119,7 @@ select
     where pp.processo_id = pa.processo_id and pp.aberta and pp.papel = 'providencias'
   ), '{}') as providencias_abertas,
   privado.parado_desde(pa.processo_id, pa.area_id, pa.aberta_em) as parado_desde,
-  r.area_origem_id as retorno_origem_id
+  r.area_origem_id as retorno_devido_origem_id
 from public.processo_area pa
 join public.processo p on p.id = pa.processo_id
 join public.orgao_externo o on o.id = p.orgao_id

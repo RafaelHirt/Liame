@@ -1,76 +1,321 @@
+import Link from "next/link";
 import { Suspense } from "react";
-import { Cabecalho, Caminho, Carregando, Cartao, Selo } from "@/components/ui";
+import { SeletorAtuacao } from "@/components/atuacao";
+import { Cabecalho, Caminho, Carregando, Cartao, Selo, Vazio } from "@/components/ui";
+import { perfilDeLeitura, perfilEmUso, perfisAtuantes } from "@/lib/atuacao";
+import { alertaPrazo, POR_PAGINA } from "@/lib/caixa";
 import { carregarEstrutura } from "@/lib/estrutura";
 import { formatarData, ROTULO_PAPEL } from "@/lib/formato";
-import { obterSessao } from "@/lib/sessao";
+import { formatarDia, hojeISO, indicadoresDePrazo, restante } from "@/lib/prazo";
+import {
+  contarAlertas,
+  contarPendencias,
+  FILTROS_PENDENCIA,
+  type FiltroPendencia,
+  listarPendencias,
+  type PendenciaItem,
+} from "@/lib/processos";
+import { obterSessao, type Perfil, type Sessao } from "@/lib/sessao";
 
-async function Conteudo() {
+type BuscaBruta = Record<string, string | string[] | undefined>;
+const primeiro = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+
+const CONTADORES: { grupo: string; itens: { chave: FiltroPendencia; rotulo: string; ajuda: string }[] }[] = [
+  {
+    grupo: "Prazos",
+    itens: [
+      { chave: "vencidos", rotulo: "Vencidos", ajuda: "Prazo do órgão antes de hoje" },
+      { chave: "vence_hoje", rotulo: "Vencem hoje", ajuda: "Prazo do órgão hoje" },
+      { chave: "proximos", rotulo: "Próximos 3 dias", ajuda: "Prazo do órgão de amanhã até daqui a 3 dias" },
+      { chave: "para_devolver", rotulo: "Para devolver", ajuda: "Retorno programado que a sua área deve" },
+    ],
+  },
+  {
+    grupo: "Organização da área",
+    itens: [
+      { chave: "novos", rotulo: "Novos na área", ajuda: "Ninguém da área abriu ainda" },
+      { chave: "sem_responsavel", rotulo: "Sem responsável", ajuda: "Providências sem pessoa atribuída" },
+      { chave: "parados", rotulo: "Parados", ajuda: "Sem ato da área há 4 dias ou mais" },
+      { chave: "aguardando", rotulo: "Aguardando retorno", ajuda: "Retorno que a sua área pediu a outra" },
+    ],
+  },
+];
+const ROTULO_FILTRO = Object.fromEntries(CONTADORES.flatMap((g) => g.itens.map((i) => [i.chave, i.rotulo]))) as Record<
+  FiltroPendencia,
+  string
+>;
+const TOM_CONTADOR: Partial<Record<FiltroPendencia, string>> = {
+  vencidos: "text-perigo",
+  vence_hoje: "text-alerta",
+  proximos: "text-alerta",
+  para_devolver: "text-alerta",
+};
+const TOM_TEXTO = { perigo: "text-perigo", alerta: "text-alerta", marca: "text-marca", neutro: "text-tinta-2" } as const;
+
+function caminhoDoPerfil(s: Sessao, areas: { id: string; caminho: string }[], unidades: { id: string; sigla: string }[]) {
+  return (p: Perfil) =>
+    areas.find((a) => a.id === p.area_id)?.caminho ??
+    (p.unidade_id ? `${s.entidade.sigla}/${unidades.find((u) => u.id === p.unidade_id)?.sigla ?? "?"}` : s.entidade.sigla);
+}
+
+function ItemPendencia({ p, hoje, href }: { p: PendenciaItem; hoje: string; href: string }) {
+  const prazos = indicadoresDePrazo(
+    p.prazo,
+    p.devolver_para && p.devolver_data ? { para: p.devolver_para, data: p.devolver_data } : null,
+    hoje,
+  );
+  return (
+    <li className="relative px-5 py-3 focus-within:bg-marca-suave/40 hover:bg-papel" data-nup={p.nup}>
+      <div className="flex flex-wrap items-center gap-2">
+        {/* Item inteiro clicável (link estendido); sem pré-carregamento: abrir registra o recebimento. */}
+        <Link
+          href={href}
+          prefetch={false}
+          className="font-mono text-info after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
+          aria-label={`Abrir processo ${p.nup}: ${p.assunto}`}
+        >
+          {p.nup}
+        </Link>
+        {p.novo && <Selo tom="info">Novo na área</Selo>}
+        {p.sem_responsavel && <Selo tom="alerta">Sem responsável</Selo>}
+        {p.parado && <Selo>Parado</Selo>}
+        {p.papel === "conhecimento" && <Selo>Conhecimento</Selo>}
+      </div>
+      <p className="mt-0.5 font-medium">{p.assunto}</p>
+      <div className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-xs">
+        {p.papel && (
+          <span className="flex flex-col gap-0.5" data-testid="prazos">
+            {prazos.map((i, n) => (
+              <span key={i.rotulo} className={n === 0 ? `text-sm font-medium ${TOM_TEXTO[i.tom]}` : "text-apagado"}>
+                {i.rotulo} — {i.texto} <span className="font-mono text-xs font-normal">({formatarDia(i.data)})</span>
+              </span>
+            ))}
+          </span>
+        )}
+        {p.aguardando && p.aguardando_de && p.aguardando_data && (
+          <span className="text-tinta-2" data-testid="aguardando">
+            Aguardando {p.aguardando_de} — {restante(p.aguardando_data, hoje).texto} ({formatarDia(p.aguardando_data)})
+          </span>
+        )}
+        {p.papel === "providencias" && (
+          <span className="text-apagado">
+            Responsável: <span className="text-tinta-2">{p.atribuida_nome ?? "ninguém"}</span>
+          </span>
+        )}
+        {p.providencias_abertas.length > 0 && (
+          <span className="text-apagado">
+            Com quem está: <span className="font-mono text-tinta-2">{p.providencias_abertas.join(", ")}</span>
+          </span>
+        )}
+      </div>
+    </li>
+  );
+}
+
+async function PendenciasDaArea({ s, perfil, filtro, pagina, caminho }: {
+  s: Sessao;
+  perfil: Perfil;
+  filtro: FiltroPendencia | null;
+  pagina: number;
+  caminho: (p: Perfil) => string;
+}) {
+  const hoje = hojeISO();
+  const [contagem, lista] = await Promise.all([contarPendencias(perfil.id), listarPendencias(perfil.id, { filtro, pagina })]);
+  const link = (m: { filtro?: FiltroPendencia | null; pagina?: number; como?: string }) => {
+    const f = { como: perfil.id, filtro, pagina: 1, ...m };
+    const u = new URLSearchParams({ como: f.como });
+    if (f.filtro) u.set("filtro", f.filtro);
+    if (f.pagina > 1) u.set("pagina", String(f.pagina));
+    return `/?${u}`;
+  };
+  // Voltar do processo para o Início com o mesmo contador e página.
+  const volta = link({ pagina: lista.pagina });
+  const hrefProcesso = (id: string) => `/processos/${id}?${new URLSearchParams({ como: perfil.id, volta })}`;
+  const paginas = Math.max(1, Math.ceil(lista.total / POR_PAGINA));
+
+  return (
+    <>
+      <SeletorAtuacao perfis={perfisAtuantes(s)} atual={perfil} caminhoDe={caminho} href={(id) => link({ como: id, filtro: null })} />
+      <section aria-labelledby="pendencias-titulo" className="mb-6">
+        <h2 id="pendencias-titulo" className="mb-3 text-lg font-semibold">
+          Pendências da minha área <span className="font-mono text-sm font-normal text-apagado">{caminho(perfil)}</span>
+        </h2>
+        <div className="grid gap-4 lg:grid-cols-2">
+          {CONTADORES.map((g) => (
+            <nav key={g.grupo} aria-label={g.grupo} className="rounded-cartao border border-linha bg-cartao p-4">
+              <p className="mb-3 text-[13px] font-semibold uppercase tracking-wide text-tinta-2">{g.grupo}</p>
+              <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {g.itens.map((c) => {
+                  const n = contagem[c.chave];
+                  const ativo = filtro === c.chave;
+                  return (
+                    <li key={c.chave}>
+                      <Link
+                        href={link({ filtro: ativo ? null : c.chave })}
+                        aria-current={ativo ? "true" : undefined}
+                        aria-label={`${c.rotulo}: ${n}. ${c.ajuda}`}
+                        title={c.ajuda}
+                        data-contador={c.chave}
+                        className="flex h-full min-h-20 flex-col justify-between rounded-lg border border-linha-2 bg-papel px-3 py-2 hover:border-marca aria-[current=true]:border-tinta aria-[current=true]:bg-cartao aria-[current=true]:ring-1 aria-[current=true]:ring-tinta"
+                      >
+                        <span className="text-xs text-tinta-2">{c.rotulo}</span>
+                        <span
+                          className={`text-2xl font-semibold ${n > 0 ? (TOM_CONTADOR[c.chave] ?? "text-tinta") : "text-apagado"}`}
+                          data-testid={`contador-${c.chave}`}
+                        >
+                          {n}
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
+          ))}
+        </div>
+      </section>
+
+      <section className="rounded-cartao border border-linha bg-cartao" aria-labelledby="lista-titulo" data-testid="lista-pendencias">
+        <header className="flex flex-wrap items-baseline justify-between gap-3 border-b border-linha-2 px-5 py-3">
+          <h2 id="lista-titulo" className="text-[13px] font-semibold uppercase tracking-wide text-tinta-2">
+            {filtro ? ROTULO_FILTRO[filtro] : "Tudo da área"} <span className="font-mono text-apagado">({lista.total})</span>
+          </h2>
+          <span className="flex gap-3 text-sm">
+            {filtro && (
+              <Link href={link({ filtro: null })} className="text-marca hover:underline">
+                Ver tudo da área
+              </Link>
+            )}
+            <Link href={`/processos?como=${perfil.id}`} className="text-marca hover:underline">
+              Controle de Processos
+            </Link>
+          </span>
+        </header>
+        {lista.itens.length ? (
+          <ul className="divide-y divide-linha-2">
+            {lista.itens.map((p) => (
+              <ItemPendencia key={p.id} p={p} hoje={hoje} href={hrefProcesso(p.id)} />
+            ))}
+          </ul>
+        ) : (
+          <Vazio
+            testid="pendencias-vazio"
+            acao={
+              <Link href={`/processos/novo?como=${perfil.id}`} className="text-marca hover:underline">
+                Iniciar processo
+              </Link>
+            }
+          >
+            {filtro
+              ? `Nada em “${ROTULO_FILTRO[filtro]}” na sua área agora.`
+              : "Nenhuma pendência na sua área agora. Os processos encaminhados para ela e os retornos que ela pediu aparecem aqui."}
+          </Vazio>
+        )}
+        {lista.total > POR_PAGINA && (
+          <nav aria-label="Páginas das pendências" className="flex items-center justify-between border-t border-linha-2 px-5 py-3 text-sm">
+            <span className="text-apagado" data-testid="paginacao">
+              {(lista.pagina - 1) * POR_PAGINA + 1}–{Math.min(lista.pagina * POR_PAGINA, lista.total)} de {lista.total}
+            </span>
+            <span className="flex gap-2">
+              {lista.pagina > 1 && (
+                <Link href={link({ pagina: lista.pagina - 1 })} className="rounded-md border border-linha px-3 py-1">
+                  Anterior
+                </Link>
+              )}
+              {lista.pagina < paginas && (
+                <Link href={link({ pagina: lista.pagina + 1 })} className="rounded-md border border-linha px-3 py-1">
+                  Próxima
+                </Link>
+              )}
+            </span>
+          </nav>
+        )}
+      </section>
+    </>
+  );
+}
+
+/** Sem área (administração sem área, monitoria): resumo do que o perfil de consulta vê. */
+async function ResumoConsulta({ s, perfil, caminho }: { s: Sessao; perfil: Perfil; caminho: (p: Perfil) => string }) {
+  const hoje = hojeISO();
+  const c = await contarAlertas(s.entidade.id, perfil.id, hoje);
+  const alerta = alertaPrazo(c);
+  const pesquisa = (filtro?: string) => `/pesquisa?${new URLSearchParams({ como: perfil.id, ...(filtro ? { filtro } : {}) })}`;
+  const numeros: [string, number, string][] = [
+    ["Vencidos", c.vencidos, "text-perigo"],
+    ["Vencem hoje", c.venceHoje, "text-alerta"],
+    ["Próximos 3 dias", c.proximos, "text-alerta"],
+  ];
+  return (
+    <section className="mb-6 rounded-cartao border border-linha bg-cartao p-5" data-testid="resumo-consulta">
+      <h2 className="mb-1 text-lg font-semibold">Prazos do que você acompanha</h2>
+      <p className="mb-4 text-sm text-apagado">
+        Você está consultando como {ROTULO_PAPEL[perfil.papel].toLowerCase()} ({caminho(perfil)}), sem área: vê os prazos e o
+        andamento, mas não age nos processos.
+      </p>
+      <dl className="mb-4 grid grid-cols-3 gap-3 text-center">
+        {numeros.map(([rotulo, n, tom]) => (
+          <div key={rotulo} className="rounded-lg bg-papel py-3">
+            <dt className="text-xs text-tinta-2">{rotulo}</dt>
+            <dd className={`text-2xl font-semibold ${n > 0 ? tom : "text-apagado"}`}>{n}</dd>
+          </div>
+        ))}
+      </dl>
+      {alerta && <p className="mb-3 text-sm text-tinta-2">{alerta.destaque}</p>}
+      <span className="flex flex-wrap gap-4 text-sm">
+        <Link href={pesquisa("risco")} className="text-marca hover:underline">
+          Ver prazos em risco na Pesquisa
+        </Link>
+        <Link href={pesquisa()} className="text-marca hover:underline">
+          Abrir a Pesquisa
+        </Link>
+      </span>
+    </section>
+  );
+}
+
+async function Conteudo({ busca }: { busca: Promise<BuscaBruta> }) {
+  const b = await busca;
+  const como = primeiro(b.como);
+  const filtro = FILTROS_PENDENCIA.find((f) => f === primeiro(b.filtro)) ?? null;
+  const pagina = Math.max(1, Math.min(10_000, Number.parseInt(primeiro(b.pagina) ?? "1", 10) || 1));
   const s = await obterSessao();
   const { unidades, areas, orgaos } = await carregarEstrutura(s.entidade.id);
-  const caminhoDe = (areaId: string | null) => areas.find((a) => a.id === areaId)?.caminho;
-  const unidadeDe = (id: string | null) => unidades.find((u) => u.id === id)?.sigla;
+  const caminho = caminhoDoPerfil(s, areas, unidades);
   const orgaoDe = (id: string | null) => orgaos.find((o) => o.id === id)?.sigla;
+  // Com área, as pendências da área em uso; sem área, o resumo do perfil de consulta.
+  const atuante = perfilEmUso(s, como);
+  const leitura = atuante ? null : perfilDeLeitura(s, como);
 
   return (
     <>
       <Cabecalho
         contexto={`${s.entidade.sigla} · ${formatarData(new Date())}`}
         titulo={`Olá, ${s.nome.split(" ")[0]}`}
-        descricao="Acompanhe os processos do Ente Público na sua entidade: inicie o processo a partir do documento recebido, envie entre as áreas e registre a resposta dentro do prazo."
+        descricao={atuante ? "O que a sua área precisa fazer, quem é responsável e qual é o prazo." : undefined}
       />
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Cartao titulo="Seus perfis" className="lg:col-span-2">
-          <ul className="divide-y divide-linha-2" data-testid="perfis">
-            {s.perfisNaEntidade.map((p) => (
-              <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
-                <div>
-                  <p className="font-medium">{ROTULO_PAPEL[p.papel]}</p>
-                  <p className="text-sm text-apagado">
-                    {p.papel === "ente_publico"
-                      ? `Envia demandas como ${orgaoDe(p.orgao_id) ?? "órgão externo"}`
-                      : p.papel === "monitor_liame"
-                        ? "Acompanha as unidades atribuídas pela Liame"
-                        : p.papel === "admin_entidade"
-                          ? "Gerencia unidades, áreas e perfis"
-                          : "Recebe e trata processos"}
-                  </p>
-                </div>
-                {caminhoDe(p.area_id) ? (
-                  <Caminho>{caminhoDe(p.area_id)}</Caminho>
-                ) : p.unidade_id ? (
-                  <Caminho>{`${s.entidade.sigla}/${unidadeDe(p.unidade_id)}`}</Caminho>
-                ) : (
-                  <Caminho>{s.entidade.sigla}</Caminho>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Cartao>
-        <Cartao titulo="Estrutura">
-          <dl className="grid grid-cols-3 gap-3 text-center">
-            {[
-              ["Unidades", unidades.length],
-              ["Áreas", areas.length],
-              ["Órgãos", orgaos.length],
-            ].map(([rotulo, n]) => (
-              <div key={rotulo as string} className="rounded-lg bg-papel py-3">
-                <dt className="text-xs text-apagado">{rotulo}</dt>
-                <dd className="text-2xl font-semibold">{n}</dd>
+      {atuante ? (
+        <PendenciasDaArea s={s} perfil={atuante} filtro={filtro} pagina={pagina} caminho={caminho} />
+      ) : (
+        leitura && <ResumoConsulta s={s} perfil={leitura} caminho={caminho} />
+      )}
+      <Cartao titulo="Seus perfis" className="mt-6">
+        <ul className="divide-y divide-linha-2" data-testid="perfis">
+          {s.perfisNaEntidade.map((p) => (
+            <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
+              <div>
+                <p className="font-medium">{ROTULO_PAPEL[p.papel]}</p>
+                <p className="text-sm text-apagado">
+                  {p.papel === "ente_publico"
+                    ? `Envia demandas como ${orgaoDe(p.orgao_id) ?? "órgão externo"}`
+                    : p.papel === "monitor_liame"
+                      ? "Acompanha as unidades atribuídas pela Liame"
+                      : p.papel === "admin_entidade"
+                        ? "Gerencia unidades, áreas e perfis"
+                        : "Recebe e trata processos"}
+                </p>
               </div>
-            ))}
-          </dl>
-        </Cartao>
-      </div>
-      <Cartao titulo="Próximas entregas" className="mt-6">
-        <ul className="grid gap-3 text-sm sm:grid-cols-3">
-          {[
-            ["Fase 3", "IA lê o ofício e sugere área, prazo e resposta"],
-            ["Fase 4", "Huddle do monitor e painel da diretoria"],
-            ["Fase 5–6", "Aprendizado com respostas e entrada por e-mail"],
-          ].map(([fase, texto]) => (
-            <li key={fase} className="rounded-lg border border-linha-2 p-3">
-              <Selo tom="info">{fase}</Selo>
-              <p className="mt-2 text-tinta-2">{texto}</p>
+              <Caminho nome={areas.find((a) => a.id === p.area_id)?.nome}>{caminho(p)}</Caminho>
             </li>
           ))}
         </ul>
@@ -79,10 +324,10 @@ async function Conteudo() {
   );
 }
 
-export default function PaginaInicio() {
+export default function PaginaInicio({ searchParams }: PageProps<"/">) {
   return (
     <Suspense fallback={<Carregando />}>
-      <Conteudo />
+      <Conteudo busca={searchParams} />
     </Suspense>
   );
 }

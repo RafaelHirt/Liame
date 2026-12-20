@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { BuscaTopo } from "@/components/busca-topo";
 import { Marca } from "@/components/marca";
 import { ListaNavegacao, Navegacao } from "@/components/navegacao";
 import { iniciais, ROTULO_PAPEL } from "@/lib/formato";
@@ -14,6 +15,9 @@ async function Topo() {
         <p className="font-mono text-xs uppercase tracking-wider text-apagado">{s.entidade.sigla}</p>
         <p className="truncate text-sm font-medium">{s.entidade.nome}</p>
       </div>
+      <Suspense fallback={null}>
+        <BuscaTopo />
+      </Suspense>
       <div className="flex items-center gap-3">
         <div className="hidden text-right sm:block">
           <p className="text-sm font-medium" data-testid="usuario-nome">{s.nome}</p>
@@ -23,7 +27,7 @@ async function Topo() {
           {iniciais(s.nome)}
         </span>
         <form action={sair}>
-          <button type="submit" className="rounded-lg px-2 py-1 text-xs text-apagado hover:text-perigo">
+          <button type="submit" className="rounded-lg px-2 py-1 text-sm text-apagado hover:text-perigo">
             Sair
           </button>
         </form>

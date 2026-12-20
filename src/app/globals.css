@@ -4,7 +4,7 @@
 @theme {
   --color-tinta: #13212b;
   --color-tinta-2: #394854;
-  --color-apagado: #6b7680;
+  --color-apagado: #56616b;
   --color-linha: #e3dfd5;
   --color-linha-2: #efece5;
   --color-papel: #f5f3ee;
@@ -13,7 +13,7 @@
   --color-marca: #0d6b5b;
   --color-marca-escura: #0a5547;
   --color-marca-suave: #e2f0ec;
-  --color-alerta: #a8620b;
+  --color-alerta: #8a5008;
   --color-alerta-suave: #fcefd9;
   --color-perigo: #b42318;
   --color-perigo-suave: #fde7e4;
@@ -34,7 +34,7 @@ body {
   background: var(--color-papel);
   color: var(--color-tinta);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }

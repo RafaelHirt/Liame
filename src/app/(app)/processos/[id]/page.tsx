@@ -19,15 +19,18 @@ import {
 } from "@/lib/ferramentas";
 import { formatarData, formatarDataHora } from "@/lib/formato";
 import { tomRetorno, somarDias } from "@/lib/caixa";
+import { proximaAcao } from "@/lib/proxima-acao";
+import { rotuloVolta, voltaDoProcesso } from "@/lib/redirecionamento";
 import {
   abrirDocumento,
   carregarProcesso,
   type DocumentoItem,
+  paradoNaArea,
   pessoasDaArea,
   receberNaArea,
   ROTULO_DOCUMENTO,
 } from "@/lib/processos";
-import { diasEntre, formatarDia, hojeISO, rotuloPrazo, situacao } from "@/lib/prazo";
+import { diasEntre, formatarDia, hojeISO, restante, rotuloPrazo, situacao } from "@/lib/prazo";
 import { obterSessao, type Perfil } from "@/lib/sessao";
 import { AcoesProcesso } from "./acoes";
 import { FerramentasDaArea } from "./ferramentas";
@@ -104,9 +107,11 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
     areas.find((a) => a.id === pf.area_id)?.caminho ??
     (pf.unidade_id ? `${s.entidade.sigla}/${unidades.find((u) => u.id === pf.unidade_id)?.sigla ?? "?"}` : s.entidade.sigla);
   const docAtual = documentos.find((d) => d.id === primeiro(b.doc)) ?? documentos.at(-1);
+  // Voltar preservando o contexto de origem (só caminhos internos conhecidos; senão, o Controle).
+  const volta = voltaDoProcesso(primeiro(b.volta), leitura.id);
   const qs = (extra: Record<string, string>) => {
     // O perfil resolvido vai sempre no link: navegar não troca a área em que a pessoa está.
-    const u = new URLSearchParams({ como: leitura.id, ...extra });
+    const u = new URLSearchParams({ como: leitura.id, ...(primeiro(b.volta) ? { volta } : {}), ...extra });
     return `/processos/${p.id}?${u}`;
   };
 
@@ -146,18 +151,38 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
     .filter((l) => l.aberta)
     .map((l) => ({ ...l, caminho: caminhoArea(l.area_id) }))
     .sort((a, b) => (a.papel === b.papel ? a.caminho.localeCompare(b.caminho) : a.papel === "providencias" ? -1 : 1));
-  const pessoas = linha?.recebida_em && perfil ? await pessoasDaArea(perfil.id) : null;
+  const [pessoas, paradoDesde] = await Promise.all([
+    linha?.recebida_em && perfil ? pessoasDaArea(perfil.id) : null,
+    linha && perfil?.area_id ? paradoNaArea(perfil.id, p.id, perfil.area_id) : null,
+  ]);
+  // Próxima ação (seção 1 do PLANO): uma regra pura; aqui só o destaque do botão.
+  const acao = proximaAcao({
+    concluido: !!p.concluido_em,
+    atuante: !!perfil,
+    linha: minhaLinha ?? null,
+    usuarioId: s.userId,
+    devolverPara: devolver.map((r) => r.origem_caminho),
+    diretoriaCompetente: !!diretoria && perfil?.area_id === diretoria.id,
+    outrasProvidencias,
+    retornosPendentes: retornos.length > 0,
+  });
+  const nomeArea = (caminho: string) => areas.find((a) => a.caminho === caminho)?.nome;
+  const providenciasAbertas = comQuem.filter((l) => l.papel === "providencias");
+  const conhecimentoAberto = comQuem.filter((l) => l.papel === "conhecimento");
+  const diasParadoArea = paradoDesde ? diasEntre(hojeISO(new Date(paradoDesde)), hoje) : null;
+  const prazoOrgao = restante(p.prazo, hoje);
+  const devolverMaisUrgente = devolver[0] ?? null;
   const caminhoAtual = perfil ? caminhoDe(perfil) : s.entidade.sigla;
   const respostaPadrao = `Senhor(a),\n\nEm atenção ao ${p.numero_documento ?? "documento recebido"}, encaminhamos as informações solicitadas referentes a: ${p.assunto.toLowerCase()}.\n\nColocamo-nos à disposição.\n\n${perfil?.nome_exibicao ?? s.nome} · ${caminhoAtual}`;
   const parado = p.ultima_movimentacao ? diasEntre(hojeISO(new Date(p.ultima_movimentacao)), hoje) : null;
-  const tomBanner = p.concluido_em ? "bg-marca-suave text-marca-escura" : sit.tom === "perigo" ? "bg-perigo-suave text-perigo" : sit.tom === "alerta" ? "bg-alerta-suave text-alerta" : "bg-info-suave text-info";
+  const TOM = { perigo: "text-perigo", alerta: "text-alerta", marca: "text-marca", neutro: "text-tinta" } as const;
 
   return (
     <>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <Link href={`/processos?como=${leitura.id}`} className="text-sm text-marca hover:underline">
-            ← Controle de Processos
+          <Link href={volta} className="text-sm text-marca hover:underline" data-testid="voltar">
+            ← {rotuloVolta(volta)}
           </Link>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">{p.assunto}</h1>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-apagado">
@@ -188,32 +213,118 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
       {linha && (
         <p className="mb-4 text-sm text-apagado" data-testid="minha-area">
           Aberto na sua área para {linha.papel === "providencias" ? "providências" : "conhecimento"}
-          {linha.atribuida_nome ? (
-            <>
-              {" "}· atribuído a <strong data-testid="atribuido">{linha.atribuida_nome}</strong>
-            </>
-          ) : (
-            " · sem atribuição"
-          )}
-          .
+          {!linha.recebida_em && " · novo na área"}.
         </p>
       )}
 
-      <p className={`mb-6 rounded-lg px-4 py-3 text-sm ${tomBanner}`} data-testid="resumo-processo">
-        {p.concluido_em ? (
-          <>Resposta registrada em {formatarDia(p.concluido_em)}. Processo concluído.</>
-        ) : (
-          <>
-            Prazo final <strong>{formatarDia(p.prazo)}</strong> ({rotuloPrazo(p.prazo_tipo, p.prazo_dias)}). Providências:{" "}
-            {p.providencias.length ? p.providencias.join(", ") : "nenhuma área"}. Conhecimento:{" "}
-            {p.conhecimento.length ? p.conhecimento.join(", ") : "—"}.
-            {parado !== null && ` Última movimentação há ${parado} ${parado === 1 ? "dia" : "dias"}.`}
-          </>
+      <section className="mb-6 rounded-cartao border border-linha bg-cartao p-5" aria-label="Resumo do processo" data-testid="resumo-processo">
+        {p.objeto && (
+          <details className="group mb-4 text-sm">
+            <summary className="cursor-pointer list-none">
+              <span className="text-xs uppercase tracking-wider text-apagado">O que o órgão pede</span>
+              <span className="mt-1 line-clamp-2 block text-tinta group-open:line-clamp-none">{p.objeto}</span>
+              <span className="text-xs text-marca group-open:hidden">ver mais</span>
+            </summary>
+          </details>
         )}
-      </p>
+        {p.concluido_em ? (
+          <p className="text-sm text-marca-escura">Resposta registrada em {formatarDia(p.concluido_em)}. Processo concluído.</p>
+        ) : (
+          <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <dt className="text-xs text-apagado">Prazo do órgão</dt>
+              <dd className={`font-medium ${TOM[prazoOrgao.tom]}`} data-testid="prazo-orgao">
+                {formatarDia(p.prazo)} — {prazoOrgao.texto}
+                <span className="block text-xs font-normal text-apagado">{rotuloPrazo(p.prazo_tipo, p.prazo_dias)}</span>
+              </dd>
+            </div>
+            {devolverMaisUrgente && (
+              <div>
+                <dt className="text-xs text-apagado">Devolver para {devolver.map((r) => r.origem_caminho).join(", ")}</dt>
+                <dd className={`font-medium ${TOM[restante(devolverMaisUrgente.data, hoje).tom]}`} data-testid="prazo-devolver">
+                  {formatarDia(devolverMaisUrgente.data)} — {restante(devolverMaisUrgente.data, hoje).texto}
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt className="text-xs text-apagado">Com quem está</dt>
+              <dd className="flex flex-wrap gap-1" data-testid="providencias">
+                {providenciasAbertas.length
+                  ? providenciasAbertas.map((l) => (
+                      <Caminho key={l.area_id} nome={nomeArea(l.caminho)}>
+                        {l.caminho}
+                      </Caminho>
+                    ))
+                  : "nenhuma área"}
+              </dd>
+            </div>
+            {conhecimentoAberto.length > 0 && (
+              <div>
+                <dt className="text-xs text-apagado">Para conhecimento</dt>
+                <dd className="flex flex-wrap gap-1">
+                  {conhecimentoAberto.map((l) => (
+                    <Caminho key={l.area_id} nome={nomeArea(l.caminho)}>
+                      {l.caminho}
+                    </Caminho>
+                  ))}
+                </dd>
+              </div>
+            )}
+            {linha?.papel === "providencias" && (
+              <div>
+                <dt className="text-xs text-apagado">Responsável na sua área</dt>
+                <dd className="font-medium">
+                  {linha.atribuida_nome ? <span data-testid="atribuido">{linha.atribuida_nome}</span> : <span className="text-alerta">Sem responsável</span>}
+                </dd>
+              </div>
+            )}
+            {diasParadoArea !== null && linha?.papel === "providencias" ? (
+              <div>
+                <dt className="text-xs text-apagado">Parado na sua área</dt>
+                <dd data-testid="parado-area">{diasParadoArea === 0 ? "movimentado hoje" : `há ${diasParadoArea} ${diasParadoArea === 1 ? "dia" : "dias"}`}</dd>
+              </div>
+            ) : (
+              parado !== null && (
+                <div>
+                  <dt className="text-xs text-apagado">Última movimentação</dt>
+                  <dd>{parado === 0 ? "hoje" : `há ${parado} ${parado === 1 ? "dia" : "dias"}`}</dd>
+                </div>
+              )
+            )}
+          </dl>
+        )}
+      </section>
 
       <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
         <div className="space-y-6">
+          {comQuem.length > 0 && (
+            <Cartao titulo="Com quem está">
+              <ul className="space-y-2 text-sm" data-testid="com-quem-esta">
+                {comQuem.map((l) => (
+                  <li key={l.area_id} className="flex flex-wrap items-center gap-2" data-area={l.caminho}>
+                    <Caminho nome={nomeArea(l.caminho)}>{l.caminho}</Caminho>
+                    {l.papel === "conhecimento" && <Selo>Conhecimento</Selo>}
+                    {l.recebida_em ? null : <Selo tom="info">Novo na área</Selo>}
+                    {l.papel === "providencias" && (
+                      <span className="text-xs text-apagado">{l.atribuida_nome ? `responsável: ${l.atribuida_nome}` : "sem responsável"}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Cartao>
+          )}
+          {retornos.length > 0 && (
+            <Cartao titulo="Retorno programado">
+              <ul className="space-y-2 text-sm" data-testid="retornos">
+                {retornos.map((r) => (
+                  <li key={r.id} className="flex flex-wrap items-center gap-2">
+                    <Caminho>{r.destino_caminho}</Caminho> devolve a <Caminho>{r.origem_caminho}</Caminho>
+                    <Selo tom={tomRetorno(r.data, hoje)}>até {formatarDia(r.data)}</Selo>
+                  </li>
+                ))}
+              </ul>
+            </Cartao>
+          )}
           <Cartao titulo="Documentos do processo">
             <ul className="-mx-5 -my-5 divide-y divide-linha-2">
               {documentos.map((d) => (
@@ -233,32 +344,6 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
               ))}
             </ul>
           </Cartao>
-          {comQuem.length > 0 && (
-            <Cartao titulo="Com quem está">
-              <ul className="space-y-2 text-sm" data-testid="com-quem-esta">
-                {comQuem.map((l) => (
-                  <li key={l.area_id} className="flex flex-wrap items-center gap-2" data-area={l.caminho}>
-                    <Caminho>{l.caminho}</Caminho>
-                    {l.papel === "conhecimento" && <Selo>Conhecimento</Selo>}
-                    {l.recebida_em ? null : <Selo tom="perigo">Não visualizado</Selo>}
-                    <span className="text-xs text-apagado">{l.atribuida_nome ? `atribuído a ${l.atribuida_nome}` : "sem atribuição"}</span>
-                  </li>
-                ))}
-              </ul>
-            </Cartao>
-          )}
-          {retornos.length > 0 && (
-            <Cartao titulo="Retorno programado">
-              <ul className="space-y-2 text-sm" data-testid="retornos">
-                {retornos.map((r) => (
-                  <li key={r.id} className="flex flex-wrap items-center gap-2">
-                    <Caminho>{r.destino_caminho}</Caminho> devolve a <Caminho>{r.origem_caminho}</Caminho>
-                    <Selo tom={tomRetorno(r.data, hoje)}>até {formatarDia(r.data)}</Selo>
-                  </li>
-                ))}
-              </ul>
-            </Cartao>
-          )}
           {ferramentas && perfil ? (
             <FerramentasDaArea
               key={`${p.id}:${perfil.id}`}
@@ -347,6 +432,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
                 minutaResposta={podeResponder ? minuta("oficio_resposta") : null}
                 pendencias={pendencias}
                 atribuicao={pessoas ? { pessoas, atual: linha?.atribuida_a ?? null } : null}
+                acao={acao}
               />
             )}
             {docAtual ? (

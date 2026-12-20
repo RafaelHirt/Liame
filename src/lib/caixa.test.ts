@@ -15,16 +15,30 @@ describe("caixa", () => {
     expect(termoBusca("x".repeat(200))).toHaveLength(80);
   });
 
-  it("alerta de prazo: vencidos têm prioridade; sem eles, aviso preventivo dos próximos 3 dias", () => {
-    expect(alertaPrazo(0, 0)).toBeNull();
-    expect(alertaPrazo(2, 1)).toEqual({
+  it("alerta de prazo: vencidos (vermelho) separados dos que vencem hoje e nos próximos 3 dias (aviso)", () => {
+    expect(alertaPrazo({ vencidos: 0, venceHoje: 0, proximos: 0 })).toBeNull();
+    expect(alertaPrazo({ vencidos: 2, venceHoje: 1, proximos: 3 })).toEqual({
       tom: "perigo",
-      destaque: "2 processos com prazo vencido ou vencendo hoje.",
-      complemento: "Outro vence nos próximos 3 dias.",
+      destaque: "2 processos com prazo vencido.",
+      complemento: "1 vence hoje; 3 vencem nos próximos 3 dias.",
     });
-    expect(alertaPrazo(1, 0)).toMatchObject({ tom: "perigo", complemento: null });
-    expect(alertaPrazo(0, 10)).toEqual({ tom: "alerta", destaque: "10 processos vencem nos próximos 3 dias.", complemento: null });
-    expect(alertaPrazo(0, 1)?.destaque).toBe("1 processo vence nos próximos 3 dias.");
+    expect(alertaPrazo({ vencidos: 1, venceHoje: 0, proximos: 0 })).toEqual({
+      tom: "perigo",
+      destaque: "1 processo com prazo vencido.",
+      complemento: null,
+    });
+    // Vencer hoje não é atraso: aviso, não vermelho, e nunca contado como vencido.
+    expect(alertaPrazo({ vencidos: 0, venceHoje: 2, proximos: 1 })).toEqual({
+      tom: "alerta",
+      destaque: "2 processos vencem hoje.",
+      complemento: "1 vence nos próximos 3 dias.",
+    });
+    expect(alertaPrazo({ vencidos: 0, venceHoje: 0, proximos: 10 })).toEqual({
+      tom: "alerta",
+      destaque: "10 processos vencem nos próximos 3 dias.",
+      complemento: null,
+    });
+    expect(alertaPrazo({ vencidos: 0, venceHoje: 0, proximos: 1 })?.destaque).toBe("1 processo vence nos próximos 3 dias.");
   });
 
   it("retorno programado: vencido antes de hoje, alerta até 3 dias, neutro depois", () => {
