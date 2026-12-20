@@ -688,7 +688,7 @@ de homologação/produção → 2.4 caminho da resposta → tempo real → PDF �
 → 5 ML (com aprendizado entre entidades) → 6 E-mail. A ordem é decisão do Rafael.
 
 
-## Fase 2.5 · Implantação: ambiente Liame e ambiente do cliente (PLANO v3 para revisão final, 20/12/2026)
+## Fase 2.5 · Implantação: ambiente Liame e ambiente do cliente (PLANO v4, aprovado com ajustes pelo Codex em 20/12/2026)
 
 Pedido do Rafael (20/12/2026). Hoje só os dados de teste criam entidades, e configurar um cliente
 depende de acesso ao banco. Esta fase permite **implantar um cliente pela tela**:
@@ -730,6 +730,18 @@ plano: 3 bloqueantes, 6 importantes e 3 sugestões. Tudo foi incorporado abaixo:
 | I4 · Sessão de suporte presa ao contexto autorizado | 2.5c: "Sessão" |
 | I5 · Preservar a regra de recebimento do SEI | "Regra de recebimento (não muda)" e "Menu no nome do usuário" |
 | S1 · Linha do tempo dos estados; S2 · separar funções da equipe | Caixa das Ideias |
+
+**v4: ajustes finais.** A terceira auditoria do Codex (commit f32d608) deu APROVAR COM AJUSTES:
+- a 2.5a pode começar;
+- os dois importantes valem antes da 2.5b;
+- as duas sugestões entram nos testes.
+
+| Apontamento | Onde está |
+|---|---|
+| I1 · Regra única de concessão de perfis | "Quem concede cada perfil" |
+| I2 · Validade, revogação e revalidação da confirmação do administrador | 2.5b: "Confirmação do administrador" |
+| S1 · Catálogo como complemento dos testes funcionais | "Estados da entidade" |
+| S2 · Concorrência nas operações administrativas | "Testes" |
 
 ### Decisões do Rafael
 
@@ -794,6 +806,21 @@ Continuam valendo:
 | Ler processos, documentos, minutas, anotações, assunto ou objeto | ❌ |
 | "Ver como" | só a consulta de suporte da 2.5c |
 
+- **Quem concede cada perfil (regra única, I1 v4).** Vale para a 2.5a, a 2.5b, a substituição e o
+  procedimento emergencial. Nenhuma outra seção abre exceção.
+
+| Perfil concedido | Quem solicita | Quem autoriza |
+|---|---|---|
+| `area` | Administração do cliente | Administração do cliente |
+| `diretor` | Administração do cliente | Administração do cliente |
+| `admin_entidade` | Administração do cliente (ex.: sucessor) **ou** equipe Liame | **Equipe Liame**, que confirma depois do aceite (2.5b) |
+| `monitor_liame` | Equipe Liame | Equipe Liame |
+| Equipe Liame | Rafael | Rafael, por procedimento administrativo (SQL guiado) |
+
+  - O administrador convidado **fica sem nenhum privilégio** até a confirmação da equipe: o perfil
+    só é criado ativo na confirmação.
+  - Na 2.5a ainda não há convites: a entidade nova termina a 2.5a com "administrador pendente"
+    no painel. A partir da 2.5b, administrador só por convite com confirmação.
 - **Sem autoconcessão.** Ninguém concede perfil ou privilégio à própria conta. Valem a separação
   de identidades e a conferência `usuário convidado ≠ quem convida`, também para a administração
   do cliente.
@@ -839,8 +866,9 @@ Continuam valendo:
 
 - O banco recusa desativar (ou desligar) o **último perfil `admin_entidade` ativo** de uma
   entidade `ativa`. A mensagem orienta: "Nomeie outro administrador antes de sair."
-- **Substituição auditada:** a administração convida o substituto. Depois do aceite (e da
-  confirmação da equipe, 2.5b), a anterior pode ser desligada. A transferência fica no registro
+- **Substituição auditada:** a administração **solicita** o substituto (emite o convite de
+  administrador). A equipe Liame confirma depois do aceite (regra única acima), e só então a
+  anterior pode ser desligada. A transferência fica no registro
   administrativo.
 - **Procedimento emergencial** (ex.: a única pessoa administradora saiu ou a conta foi
   comprometida): a equipe Liame desativa o último administrador **com justificativa** e convida o
@@ -883,9 +911,13 @@ Continuam valendo:
 
 - Uma pessoa com perfis em **duas entidades** continua trabalhando normalmente na entidade ativa
   quando a outra é suspensa.
-- **Teste de catálogo:** um teste de banco percorre as funções dos esquemas `public` e `privado` e
-  as políticas RLS (`pg_proc`, `pg_policies`). Ele falha se alguma ler `perfil` ou `perfil.ativo`
-  sem passar por `privado.perfil_vigente`. Isso impede que uma função nova esqueça a regra.
+- **Os testes funcionais são o critério de aprovação** (S1 v4): cada operação da matriz em cada
+  estado, inclusive a suspensão durante uma sessão ativa.
+- **Teste de catálogo, como proteção complementar:** um teste de banco percorre as funções dos
+  esquemas `public` e `privado` e as políticas RLS (`pg_proc`, `pg_policies`). Ele falha se alguma
+  ler `perfil.ativo` sem passar por `privado.perfil_vigente`, salvo as exceções listadas no próprio
+  teste, com o motivo (funções que só recebem perfil já validado). Serve para pegar regressões, não
+  substitui os testes funcionais.
 - **Testes de cada estado:**
   - sessão já autenticada antes da suspensão;
   - usuário com duas entidades;
@@ -1063,8 +1095,9 @@ Testes E2E cobrem cada linha. As que já existem (Controle, passar o mouse) cont
 
 **Fluxo**
 1. **Emitir** (`public.emitir_convite`):
-   - quem pode: a administração da entidade, para os papéis de hoje, ou a equipe, só para
-     administrador, com justificativa;
+   - quem pode: conforme "Quem concede cada perfil". A administração emite `area`, `diretor` e
+     `admin_entidade` (este último como solicitação, que a equipe confirma). A equipe emite
+     `admin_entidade` e `monitor_liame`, com justificativa;
    - devolve o link **uma vez**;
    - não cria conta no Auth;
    - a resposta nunca diz se o e-mail já existe no Liame ou em outra entidade.
@@ -1097,18 +1130,34 @@ Testes E2E cobrem cada linha. As que já existem (Controle, passar o mouse) cont
     configurados em `plataforma_config` (ex.: `*.liame.test`), enquanto `ambiente = homologacao`;
   - validade máxima de 72 horas;
   - revogação e reemissão;
-  - papéis restritos: `area` e `diretor` (pela administração do cliente); `admin_entidade` e
-    `monitor_liame` (pela equipe). Nenhum outro.
+  - papéis restritos aos da tabela "Quem concede cada perfil". Nenhum outro (nunca equipe Liame).
 - **Antes de clientes reais** (portão obrigatório; sem ele a produção não abre):
   - **comprovação independente do e-mail:** ter o link não basta. No aceite, a pessoa confirma
     um código enviado ao e-mail do convite, pelo Auth do Supabase.
     - Isso **envia e-mail para fora**, então volta ao Rafael como decisão própria na fase de
       produção (provedor de envio, remetente, texto).
     - O fluxo já nasce com esse passo, desligado por `plataforma_config` só na homologação.
-  - **Confirmação reforçada para administradores:** depois do aceite, o perfil `admin_entidade`
-    fica "aguardando confirmação da equipe". A equipe confirma, com justificativa, depois de
-    validar a pessoa por um canal combinado com a entidade, e só então o perfil fica ativo. Isso
-    vale desde a homologação, para ser testado.
+  - **Confirmação reforçada para administradores:** depois do aceite, o convite de
+    `admin_entidade` fica "aguardando confirmação da equipe". A equipe confirma, com
+    justificativa, depois de validar a pessoa por um canal combinado com a entidade. Vale desde a
+    homologação, para ser testado. Regras na seção "Confirmação do administrador".
+
+**Confirmação do administrador (I2 v4)**
+- **Sem privilégio na espera:** o perfil `admin_entidade` só é **criado** na confirmação. Durante a
+  espera não existe perfil administrativo, nem inativo.
+- **Validade própria:** 7 dias depois do aceite. Passado o prazo sem confirmação, vence (calculado,
+  como o convite) e exige convite novo.
+- **Revogável na espera:** pela administração que solicitou ou pela equipe, com motivo. O
+  desligamento da pessoa na entidade também revoga.
+- **Revalidação na confirmação:**
+  - a entidade permite (matriz);
+  - a conta que aceitou continua existindo, não é da equipe e o e-mail continua o do convite;
+  - quem solicitou continua com permissão e a pessoa não foi desligada depois do aceite;
+  - quem confirma é da equipe, ativo, com segundo fator, e **não é a mesma conta convidada**.
+- **Uma vez só:** a confirmação trava o convite (`for update`) e só passa de "aguardando
+  confirmação" para "aceito". Uma segunda confirmação recebe "já confirmado", e confirmar ao
+  mesmo tempo que um desligamento dá um único resultado.
+- **Registro:** quem confirmou, quando e com qual justificativa (ou quem revogou e por quê).
 - **Revalidação no aceite:**
   - a entidade está em estado que permite aceite (matriz);
   - quem emitiu ainda pode conceder aquele papel (continua ativo e com a mesma autorização);
@@ -1232,7 +1281,13 @@ alteração), entram os cenários pedidos pelo Codex:
 | Ver como não devolve minutas, anotações, documentos, assunto ou objeto | Crítica | 2.5c |
 | Sessão de suporte vencida, encerrada ou com perfil ou equipe desativados | Crítica | 2.5c |
 | Ver como desligado fora da homologação (servidor e banco) | Crítica | 2.5c |
-| **Teste de catálogo:** nenhuma função ou política lê `perfil` sem `privado.perfil_vigente` | Crítica | 2.5a |
+| **Teste de catálogo** (complementar): nenhuma função ou política lê `perfil.ativo` sem `privado.perfil_vigente`, salvo exceções justificadas | Alta | 2.5a |
+| **Concorrência** (duas sessões, como os testes de assumir e de marcadores): desativar os dois últimos administradores ao mesmo tempo → pelo menos um continua ativo (salvo emergência) | Crítica | 2.5a |
+| Concorrência: ativar a entidade enquanto a diretoria é desativada → nenhuma entidade fica ativa sem os requisitos | Alta | 2.5a |
+| Concorrência: incluir a mesma conta na equipe e numa entidade → a identidade fica num contexto só | Crítica | 2.5a |
+| Concorrência: aceite e revogação do mesmo convite → um único resultado | Crítica | 2.5b |
+| Concorrência: confirmação do administrador e desligamento → o desligamento não é revertido | Crítica | 2.5b |
+| Confirmação do administrador: vencida, revogada, duplicada, pela própria conta, após desligamento | Crítica | 2.5b |
 | Suspensão com sessões já autenticadas: cada leitura e escrita recusada na requisição seguinte; outra entidade da mesma pessoa intacta; monitor e contadores | Crítica | 2.5a |
 | Último administrador ativo não é desativado; substituição e procedimento emergencial registrados | Alta | 2.5a/2.5b |
 | Última conta da equipe não é desativada; fator perdido trocado com registro | Alta | 2.5a |
