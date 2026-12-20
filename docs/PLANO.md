@@ -206,7 +206,7 @@ acao_andamento + 'recebido', 'atribuido', 'retorno_definido', 'retorno_prorrogad
 - **Testes:** cada regra acima ganha teste de banco (inclusive as recusas) e o fluxo ponta a ponta
   ganha E2E: receber, atribuir, enviar com retorno, devolver, concluir e reabrir.
 
-## Fase 2.2 · Ferramentas da área (aprovada com ajustes em 20/12/2026; implementação em PR rascunho)
+## Fase 2.2 · Ferramentas da área (aprovada com ajustes em 20/12/2026; incorporada pelo PR #5)
 
 Fecha o "motor do SEI" antes da IA (Fase 3). Sugestão do Codex na revisão da Fase 2.1, aceita
 pelo Rafael em 20/12/2026; plano revisado pelo Codex (APROVAR COM AJUSTES) e ajustes
@@ -355,3 +355,144 @@ Liame. Nada passa de uma entidade para outra.
   vínculo, assunto, prazo, situação, quem o relacionou do lado de lá) só aparece para quem também
   vê o outro processo; para os demais, apenas o NUP, como no SEI.
 
+
+## Fase 2.3 · Usabilidade do dia a dia (plano para revisão do Codex)
+
+Origem: avaliação da demonstração por dois consultores (20/12/2026), triada pelo Claude e
+aprovada pelo Rafael para planejamento. Objetivo: quem entra no Liame vê primeiro **o que precisa
+fazer agora**, e a tela do processo mostra **o que o órgão pediu, quem age e até quando**.
+
+**Sem mudança no modelo de dados central.** O banco ganha só uma migração pequena, aditiva:
+colunas derivadas nas views e funções de contagem. Nenhuma tabela nova, nenhuma regra de acesso
+nova, nenhuma migração da `main` editada.
+
+### Fora do escopo (decisões pendentes do Rafael, fases próprias)
+
+- **Caminho completo da resposta (proposta de Fase 2.4):** elaborar → aprovação da diretoria →
+  registrar envio ao órgão com protocolo/comprovante → recebimento confirmado; barra de etapas;
+  campo do processo de origem no Estado/SEI. O Liame **registra** o envio, sem enviar nada sozinho.
+- **Anexar o PDF do ofício** (armazenamento com dados pessoais e de saúde): fase curta antes da Fase 3.
+- **Tirar `?como=` do endereço** (cookie em vez de link): muda a correção I3 aprovada no PR #5.
+- **Notificações:** sino interno e, à parte, aviso por e-mail (envio para fora).
+- **Envio para conhecimento no painel de envio:** hoje o envio é só para providências (o
+  conhecimento vem na autuação); mudar isso altera `tramitar`. Aqui o envio só deixa isso explícito.
+- **"Áreas frequentes" no envio:** precisa de estatística de envios; fica para depois.
+- IA (Fase 3).
+
+### 1. Início: "Pendências da minha área"
+
+- Substitui "Seus perfis", "Estrutura" e "Próximas entregas" (informação interna de
+  desenvolvimento) por uma lista de trabalho da área em que se está, ordenada por prazo.
+- Contadores clicáveis, **contados no banco** (nunca lista inteira no app): Vencidos, Vencem hoje,
+  Vencem em até 3 dias, Sem responsável, Novos na área (ninguém abriu), Parados há 5+ dias,
+  Aguardando outra área (retorno programado que a área espera).
+- A lista abaixo segue o filtro escolhido, paginada no banco (50 por página, ordem estável:
+  prazo, NUP), com link que leva o perfil em uso (regra do PR #5).
+- Sem área (administração, monitor): resumo da entidade pelo perfil de consulta (vencidos e em
+  risco) e atalho para a Pesquisa; sem lista de trabalho.
+- Quem tem mais de uma área usa o mesmo seletor "Área em que estou".
+- Menu lateral: itens futuros com o rótulo "Em breve" no lugar de "Fase 4".
+
+### 2. Tela do processo: topo com o essencial e próxima ação
+
+- **Bloco de abertura**, no lugar da faixa colorida com frase longa:
+  - assunto (título) e o que o órgão pede (primeiras linhas do Objeto, com "ver mais");
+  - indicadores separados: **Prazo do órgão** (data + "vence em X dias" ou "vencido há X dias",
+    com destaque proporcional), **Com quem está** (providências), **Para conhecimento**,
+    **Responsável** (ou "Sem responsável"), **Parado há X dias**;
+  - o selo do canto e o bloco usam a mesma fonte de verdade (fim da aparente contradição).
+- **Próxima ação em destaque** (botão principal; as demais ficam secundárias). Regra única, pura e
+  testada (`src/lib/proxima-acao.ts`), a partir do que a tela já carrega:
+
+  | Situação na área em que se está | Ação principal |
+  |---|---|
+  | Aberto para providências, sem responsável | **Assumir processo** (atribuir a si mesmo; mesma função do banco de "Atribuir") |
+  | Aberto para conhecimento | **Registrar ciência** |
+  | Há retorno programado que a área deve | **Devolver para <área>** |
+  | Diretoria da unidade com providências e nenhuma outra área com providências abertas | **Responder ao órgão** |
+  | Aberto para providências, com responsável | **Despacho** |
+  | Não aberto na área, concluído, ou perfil de consulta | nenhuma (só leitura) |
+
+  O banco continua revalidando cada ação; a regra só decide o destaque.
+- "Enviar processo" passa a **"Encaminhar para outra área"**.
+- Coluna direita: aproveitar o espaço vazio com "Com quem está" e os retornos (o andamento continua
+  no corpo principal).
+
+### 3. Cores e estados
+
+- **"Novo na área"** (tom informativo) para processo que ninguém da área abriu; o **vermelho fica
+  só para atraso**. Vale no Controle, no Início e na tela do processo.
+- "Vencido há X dias" com tamanho legível (nunca 11 px).
+
+### 4. Controle de Processos
+
+- **Cartão inteiro clicável** (link principal no NUP/assunto que cobre o cartão; botões internos,
+  se houver, continuam acessíveis por teclado).
+- O cartão mostra também **com quem está** (áreas com providências), **responsável** e **quantos
+  dias faltam** (ou há quantos venceu).
+- **Visão em lista** (`?visao=lista`), ordenável por prazo, NUP e recebimento, paginada e ordenada
+  no banco (ordem estável com desempate).
+- **Filtro por situação do prazo** (vencidos, até 3 dias, demais), no banco, combinável com
+  "Atribuídos a mim" e com o filtro por marcador existente.
+
+### 5. Iniciar processo
+
+- **Prazo vazio e obrigatório** (hoje vem 10 dias preenchido).
+- O aviso de LGPD vira dica curta junto de Assunto, Objeto e Texto (mantém o testid
+  `orientacao-dados-pessoais`).
+- Áreas com **sigla e nome**, como no painel de envio.
+- O campo de texto do ofício continua (o upload do PDF é fase própria).
+
+### 6. Painel de envio
+
+- Busca de área (filtro no próprio navegador sobre a lista já carregada).
+- Texto explícito: "Todas as áreas marcadas recebem **para providências**".
+
+### 7. Siglas com nome
+
+- O componente de caminho (`Caminho`) mostra o nome da área ao passar o mouse (e para leitor de
+  tela) em todo lugar; nos pontos de decisão (envio, autuação, "Com quem está") o nome aparece ao
+  lado da sigla.
+
+### 8. Pesquisa e busca
+
+- **Correção:** busca por número com e sem pontuação. "2184/2026" encontra "Ofício nº 2.184/2026"
+  e o NUP é encontrado sem ponto ou traço. No banco: coluna derivada normalizada (só letras,
+  dígitos e "/") em `vw_processo` (`create or replace view`, coluna nova no fim); o app normaliza o
+  termo do mesmo jeito. A busca atual por texto continua.
+- Campo de busca no topo da Pesquisa, em destaque, e busca geral no cabeçalho que leva à Pesquisa
+  (com o perfil em uso).
+
+### 9. Legibilidade e telas vazias
+
+- Texto base de 14 para **15 px**; cinzas mais escuros; rótulos pequenos com contraste mínimo
+  WCAG AA (4,5:1), conferido por teste unitário sobre as cores do tema.
+- Telas vazias explicam a função e oferecem a ação (ex.: Retorno programado: o que é e como
+  programar ao encaminhar).
+
+### Banco (uma migração nova, aditiva)
+
+- `vw_processo`: coluna derivada para a busca normalizada.
+- `vw_controle`: colunas no fim para o cartão e a lista (áreas com providências, última
+  movimentação), mantendo `security_invoker` e o RLS atual.
+- Contadores do Início pelo perfil em uso, via contagens com `head` sobre as views (sem trazer
+  linhas) ou função de contagem com `privado.perfil_atuante` (perfil passado = perfil em uso).
+- Nada de dados reais; seed inalterado (no máximo processos fictícios extras para os estados novos).
+
+### Testes
+
+- **Banco:** busca normalizada (com e sem pontuação, NUP sem ponto); contadores do Início
+  conferidos contra o estado do seed, inclusive com mais de 1.000 processos (contagem no banco) e
+  sem vazar processos de outra área ou entidade; perfil sem cabeçalho continua recusado.
+- **Unidade:** regra da próxima ação (cada linha da tabela); normalização do termo; contraste das
+  cores do tema; texto dos indicadores ("vence hoje", "vencido há 1 dia").
+- **E2E:** Início com pendências e filtro; cartão inteiro abre o processo; visão em lista
+  ordenada; próxima ação "Assumir processo" atribui e muda para "Despacho"; "Encaminhar para outra
+  área"; prazo obrigatório no Iniciar; busca "2184/2026"; telas atualizadas nas capturas.
+- Os E2E existentes que usam "Enviar processo" e textos alterados são atualizados no mesmo PR.
+
+### Entrega
+
+- Um PR em rascunho (`claude/fase-2-3-usabilidade`), CI verde, revisão do Codex. Sem merge pelo
+  Claude, sem mexer no Supabase hospedado (a migração aditiva vai para o hospedado só depois da
+  aprovação, como nas fases anteriores), sem iniciar a Fase 3.
