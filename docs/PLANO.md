@@ -115,8 +115,8 @@ primeiro as autocobranças e só depois avalia duplicidade e ciclo, sem perder c
 nem depender da ordem de criação dos retornos. Decisões de produto registradas: metadados
 com vários perfis aceitos provisoriamente (rever na Fase 2.2); monitor continua sem o texto.
 
-Sugestão do revisor, para decisão do Rafael (não incluída): Fase 2.2 com modelos de
-documentos, marcadores, relacionamento entre processos e acompanhamento especial, antes da IA.
+Sugestão do revisor, aceita pelo Rafael em 20/12/2026: Fase 2.2 com modelos de documentos,
+marcadores, relacionamento entre processos e acompanhamento especial, antes da IA (ver abaixo).
 
 Pedido do Rafael: "a lógica tem que ser a mesma do SEI". Referência: `docs/sei-referencia.md`,
 tirada do Manual do Usuário do SEI. Decidido em 19/12/2026: PR novo, seguindo o SEI nos três
@@ -205,3 +205,90 @@ acao_andamento + 'recebido', 'atribuido', 'retorno_definido', 'retorno_prorrogad
   (vencendo e vencido), para a demonstração.
 - **Testes:** cada regra acima ganha teste de banco (inclusive as recusas) e o fluxo ponta a ponta
   ganha E2E: receber, atribuir, enviar com retorno, devolver, concluir e reabrir.
+
+## Fase 2.2 · Ferramentas da área (plano, aguardando aprovação)
+
+Fecha o "motor do SEI" antes da IA (Fase 3). Sugestão do Codex na revisão da Fase 2.1, aceita
+pelo Rafael em 20/12/2026. Segue a lógica do SEI (`docs/sei-referencia.md`, seção 11) com o
+visual do Liame. Tudo é da **área em que se está** (perfil em uso), como na 2.1, e nada passa
+de uma entidade para outra.
+
+### O que entra
+
+1. **Modelos de documento** (texto padrão do SEI).
+   - Biblioteca de modelos de despacho e de ofício de resposta: da entidade (cadastrados pela
+     administração, valem para todas as áreas) e da área (só para ela).
+   - Campos automáticos preenchidos ao usar: NUP, órgão, nº do documento recebido, assunto,
+     prazo, unidade, área, nome de quem assina e data de hoje.
+   - Usar um modelo só preenche a minuta (rascunho); nada é finalizado nem enviado sozinho.
+     Substitui o texto de resposta fixo de hoje.
+   - Modelo não faz parte dos autos: pode ser editado ou desativado por quem o criou (a área ou
+     a administração), com registro de quem alterou e quando. Orientação visível: modelo não leva
+     dado pessoal.
+2. **Marcadores** (SEI 3.x).
+   - Cada área cria os seus (nome e cor) e marca processos, com um texto curto opcional.
+   - Só a área vê os próprios marcadores. Filtro por marcador no Controle de Processos.
+   - Pôr, trocar ou tirar um marcador fica num histórico próprio do marcador (imutável), fora
+     do andamento do processo, como no SEI.
+3. **Anotação** (SEI 4.5) — *decisão do Rafael, ver abaixo*.
+   - Recado interno da área sobre o processo, fora dos autos, com opção de prioridade. Só a
+     área vê. Aparece no Controle de Processos como alerta.
+4. **Relacionar processos** (SEI 6.3).
+   - Liga dois processos da mesma entidade nos dois sentidos, sem hierarquia (ex.: um ofício
+     que reitera outro). Quem relaciona é uma área com o processo aberto.
+   - Pode ser desfeito. Relacionar e desfazer ficam no andamento dos dois processos; o vínculo
+     desfeito continua registrado (nada é apagado).
+   - Na tela do processo, o relacionado aparece com NUP, assunto e situação só para quem pode
+     ver aquele processo; para os demais, só o NUP e "sem acesso".
+5. **Acompanhamento especial** (SEI 6.4).
+   - A área guarda numa lista própria processos que quer seguir depois que saíram dela, em
+     grupos, com observação. A tela mostra onde cada um está, prazo e retornos.
+   - Só processos que a área já pode ver: não amplia acesso nem dá leitura de conteúdo.
+   - Não entra no andamento do processo (como no SEI).
+6. **Listas pela área em uso** (pendência aceita provisoriamente na 2.1).
+   - Hoje o banco libera os metadados pela soma de todos os perfis da pessoa; as telas já
+     filtram pela área em uso, mas a regra fica só na tela.
+   - Na 2.2 as listas (Controle, Pesquisa, Retorno programado, Acompanhamento) passam a ser
+     filtradas no banco pelo perfil em uso, como já acontece com o conteúdo dos documentos.
+
+### Fica para depois
+
+- **Anexar processos** (junção permanente, SEI 6.3): é irreversível; melhor decidir com o uso
+  real — *decisão do Rafael*.
+- Sobrestar, blocos internos, operações em lote e nível de acesso sigiloso.
+- Assinatura eletrônica (gov.br ou provedor como DocuSign/Clicksign): fase própria depois da 3,
+  porque envia documentos para fora do Liame.
+
+### Banco (modelo de dados: precisa de OK)
+
+- Tabelas novas, todas com `entidade_id`, RLS e escrita só por funções (RPC):
+  - `modelo_documento` (entidade ou área, tipo, nome, texto, ativo, quem e quando alterou);
+  - `marcador` (área, nome, cor, ativo), `processo_marcador` (estado atual por área) e
+    `marcador_evento` (histórico imutável);
+  - `anotacao` (área, processo, texto, prioridade; editável pela área, fora dos autos), se
+    aprovada;
+  - `processo_relacionado` (par de processos sem ordem, quem relacionou, quando, desfeito
+    em/por; nunca apagado);
+  - `acompanhamento` (área, processo, grupo, observação).
+- `acao_andamento` + `relacionado`, `relacionamento_desfeito`.
+- Funções novas recebem a área em que se está (`p_perfil`) e conferem se o perfil é dela.
+- Listas pela área em uso: funções de leitura com `p_perfil` (como `minutas` e
+  `ler_documento`), usando `privado.perfil_ve_processo`.
+- Migrações novas; as já mergeadas não são editadas.
+
+### Testes
+
+- Banco: cada regra e cada recusa (área errada, outra entidade, processo sem acesso,
+  marcador/anotação/modelo de outra área, relacionamento duplicado ou consigo mesmo,
+  histórico imutável), e isolamento entre entidades.
+- E2E: usar modelo na minuta, marcar e filtrar, anotar, relacionar e desfazer, acompanhar.
+- Seed fictício ganha modelos, marcadores, um par de processos relacionados e acompanhamentos.
+
+### Decisões para o Rafael
+
+1. **Anotação** (recado interno da área) entra na 2.2? Recomendação: sim; é pequena e muito
+   usada no SEI.
+2. **Anexar processos** entra agora? Recomendação: não; relacionar cobre a reiteração de
+   ofícios e é reversível.
+3. **Modelos:** da entidade e da área, ou só da entidade? Recomendação: os dois.
+
