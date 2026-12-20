@@ -703,15 +703,21 @@ describe("terceira revisão do PR #3", () => {
         await quem(U.juliana);
         await c.query("select public.receber($1, $2)", [PF.juliana, P.INVENTARIO]);
         await c.query(TRAMITAR, [PF.juliana, P.INVENTARIO, [A.HEAL_GEFIN], true, dia(3)]);
-        if (invertida) {
-          // O resultado não pode depender da ordem de criação dos retornos.
-          await c.query("reset role");
-          await c.query(
-            "update retorno_programado set criado_em = criado_em - case when area_destino_id = $2 then interval '2 hours' else interval '1 hour' end where processo_id = $1",
-            [P.INVENTARIO, A.HEAL_GEFIN],
-          );
-          await c.query("set local role authenticated");
-        }
+        // O resultado não pode depender da ordem de criação dos retornos. Na mesma transação,
+        // now() é igual para os dois: os horários são fixados explicitamente nas duas ordens.
+        await c.query("reset role");
+        await c.query(
+          `update retorno_programado
+           set criado_em = now() - case when (area_destino_id = $2) = $3 then interval '2 hours' else interval '1 hour' end
+           where processo_id = $1`,
+          [P.INVENTARIO, A.HEAL_GEFIN, invertida],
+        );
+        const ordem = (await c.query(
+          "select vd.caminho from retorno_programado r join vw_area vd on vd.id = r.area_destino_id where r.processo_id = $1 order by r.criado_em",
+          [P.INVENTARIO],
+        )).rows.map((x) => x.caminho);
+        expect(ordem).toEqual(invertida ? ["HMTJ/HEAL/GEFIN", "HMTJ/HEAL/GEMOD"] : ["HMTJ/HEAL/GEMOD", "HMTJ/HEAL/GEFIN"]);
+        await c.query("set local role authenticated");
         // A GEMOD é redistribuída para a GEFIN: a GEFIN não cobra a si mesma, mas a DIR
         // continua esperando, agora da GEFIN, no prazo original.
         await quem(U.marta);
