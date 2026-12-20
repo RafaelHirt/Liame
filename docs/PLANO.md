@@ -206,7 +206,7 @@ acao_andamento + 'recebido', 'atribuido', 'retorno_definido', 'retorno_prorrogad
 - **Testes:** cada regra acima ganha teste de banco (inclusive as recusas) e o fluxo ponta a ponta
   ganha E2E: receber, atribuir, enviar com retorno, devolver, concluir e reabrir.
 
-## Fase 2.2 · Ferramentas da área (plano, aguardando aprovação)
+## Fase 2.2 · Ferramentas da área (plano; decisões do Rafael tomadas, aguarda revisão do Codex)
 
 Fecha o "motor do SEI" antes da IA (Fase 3). Sugestão do Codex na revisão da Fase 2.1, aceita
 pelo Rafael em 20/12/2026. Segue a lógica do SEI (`docs/sei-referencia.md`, seção 11) com o
@@ -230,7 +230,7 @@ de uma entidade para outra.
    - Só a área vê os próprios marcadores. Filtro por marcador no Controle de Processos.
    - Pôr, trocar ou tirar um marcador fica num histórico próprio do marcador (imutável), fora
      do andamento do processo, como no SEI.
-3. **Anotação** (SEI 4.5) — *decisão do Rafael, ver abaixo*.
+3. **Anotação** (SEI 4.5).
    - Recado interno da área sobre o processo, fora dos autos, com opção de prioridade. Só a
      área vê. Aparece no Controle de Processos como alerta.
 4. **Relacionar processos** (SEI 6.3).
@@ -253,8 +253,7 @@ de uma entidade para outra.
 
 ### Fica para depois
 
-- **Anexar processos** (junção permanente, SEI 6.3): é irreversível; melhor decidir com o uso
-  real — *decisão do Rafael*.
+- **Anexar processos** (junção permanente, SEI 6.3): é irreversível; decidir com o uso real.
 - Sobrestar, blocos internos, operações em lote e nível de acesso sigiloso.
 - Assinatura eletrônica (gov.br ou provedor como DocuSign/Clicksign): fase própria depois da 3,
   porque envia documentos para fora do Liame.
@@ -265,8 +264,7 @@ de uma entidade para outra.
   - `modelo_documento` (entidade ou área, tipo, nome, texto, ativo, quem e quando alterou);
   - `marcador` (área, nome, cor, ativo), `processo_marcador` (estado atual por área) e
     `marcador_evento` (histórico imutável);
-  - `anotacao` (área, processo, texto, prioridade; editável pela área, fora dos autos), se
-    aprovada;
+  - `anotacao` (área, processo, texto, prioridade; editável pela área, fora dos autos);
   - `processo_relacionado` (par de processos sem ordem, quem relacionou, quando, desfeito
     em/por; nunca apagado);
   - `acompanhamento` (área, processo, grupo, observação).
@@ -284,11 +282,8 @@ de uma entidade para outra.
 - E2E: usar modelo na minuta, marcar e filtrar, anotar, relacionar e desfazer, acompanhar.
 - Seed fictício ganha modelos, marcadores, um par de processos relacionados e acompanhamentos.
 
-### Decisões para o Rafael
+### Decisões do Rafael (20/12/2026)
 
-1. **Anotação** (recado interno da área) entra na 2.2? Recomendação: sim; é pequena e muito
-   usada no SEI.
-2. **Anexar processos** entra agora? Recomendação: não; relacionar cobre a reiteração de
-   ofícios e é reversível.
-3. **Modelos:** da entidade e da área, ou só da entidade? Recomendação: os dois.
-
+1. **Anotação** entra na 2.2.
+2. **Anexar processos** fica para depois; relacionar cobre a reiteração de ofícios.
+3. **Modelos** da entidade (administração) e da área.
