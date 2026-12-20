@@ -645,7 +645,8 @@ describe("perfil passado às funções = perfil em uso", () => {
 
 // ------------------------------------------------------------------------------------------------
 // Revisão do PR #5: listas acima do limite de 1.000 linhas do PostgREST se paginam no banco.
-describe("listas grandes (mais de 1.000 registros)", () => {
+// Insere mais de 1.000 registros: no runner do CI leva de 3 a 5 s; margem própria para não falhar por lentidão.
+describe("listas grandes (mais de 1.000 registros)", { timeout: 20_000 }, () => {
   const N = 1105;
   /** N processos da HEAL abertos na GEMOD (recebidos), com NUP LIA-2099.000001… */
   async function muitos(banco: Banco) {
