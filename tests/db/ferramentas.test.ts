@@ -17,6 +17,7 @@ const U = ID.usuario;
 const P = ID.processo;
 const A = ID.area;
 const PF = ID.perfil;
+const MOD = { ENCAMINHAMENTO: "72000000-0000-4000-8000-000000000001", RESPOSTA: "72000000-0000-4000-8000-000000000002" }; // seed
 
 /**
  * Transação desfeita no fim. `quem` troca o usuário (e o perfil em uso, como o cabeçalho do app);
@@ -188,14 +189,18 @@ describe("modelos de documento (versões e campos automáticos)", () => {
       const inst = (await um("select public.criar_modelo($1, 'despacho', 'Padrão', $2, true) as id", [PF.marta, MODELO])).id;
       // A administração sem área gere o institucional, mas não usa modelos numa minuta.
       expect((await q("select id from public.modelos($1, 'despacho')", [PF.marta])).length).toBe(0);
-      expect((await q("select id, pode_gerir from public.modelos($1, null, true)", [PF.marta]))).toEqual([{ id: inst, pode_gerir: true }]);
+      expect(await q("select id, pode_gerir from public.modelos($1, null, true) where id = $2", [PF.marta, inst])).toEqual([{ id: inst, pode_gerir: true }]);
+      // Os do seed (fictícios) também são da entidade.
+      expect((await q("select id from public.modelos($1, null, true)", [PF.marta])).map((r) => r.id)).toEqual(
+        expect.arrayContaining([MOD.ENCAMINHAMENTO, MOD.RESPOSTA]),
+      );
       await quem(U.juliana);
       await recusa("select public.criar_modelo($1, 'despacho', 'X', 'texto', true)", [PF.juliana], "sem_permissao");
       const area = (await um("select public.criar_modelo($1, 'despacho', 'Da GEMOD', $2) as id", [PF.juliana, MODELO])).id;
-      expect((await q("select id from public.modelos($1, 'despacho')", [PF.juliana])).map((r) => r.id)).toEqual([inst, area]);
-      expect((await q("select id from public.modelos($1, 'oficio_resposta')", [PF.juliana])).length).toBe(0);
+      expect((await q("select id from public.modelos($1, 'despacho')", [PF.juliana])).map((r) => r.id)).toEqual([MOD.ENCAMINHAMENTO, inst, area]);
+      expect((await q("select id from public.modelos($1, 'oficio_resposta')", [PF.juliana])).map((r) => r.id)).toEqual([MOD.RESPOSTA]);
       await quem(U.roberto);
-      expect((await q("select id from public.modelos($1, 'despacho')", [PF.roberto])).map((r) => r.id)).toEqual([inst]);
+      expect((await q("select id from public.modelos($1, 'despacho')", [PF.roberto])).map((r) => r.id)).toEqual([MOD.ENCAMINHAMENTO, inst]);
       await recusa("select public.alterar_modelo($1, $2, 'X', 'texto', 1)", [PF.roberto, area], "sem_permissao");
       // Outra entidade não vê nem altera.
       await quem(U.helena);

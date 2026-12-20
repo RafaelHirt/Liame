@@ -206,7 +206,7 @@ acao_andamento + 'recebido', 'atribuido', 'retorno_definido', 'retorno_prorrogad
 - **Testes:** cada regra acima ganha teste de banco (inclusive as recusas) e o fluxo ponta a ponta
   ganha E2E: receber, atribuir, enviar com retorno, devolver, concluir e reabrir.
 
-## Fase 2.2 · Ferramentas da área (aprovada com ajustes em 20/12/2026)
+## Fase 2.2 · Ferramentas da área (aprovada com ajustes em 20/12/2026; implementação em PR rascunho)
 
 Fecha o "motor do SEI" antes da IA (Fase 3). Sugestão do Codex na revisão da Fase 2.1, aceita
 pelo Rafael em 20/12/2026; plano revisado pelo Codex (APROVAR COM AJUSTES) e ajustes
@@ -326,3 +326,17 @@ Liame. Nada passa de uma entidade para outra.
   relacionamento duplicado); versionamento de modelos; perda de acesso no acompanhamento.
 - E2E: aplicar modelo, marcar e filtrar, anotar, relacionar e desfazer, acompanhar.
 - Seed fictício ganha modelos, marcadores, anotação, processos relacionados e acompanhamentos.
+
+### Fase 2.2 · notas da implementação (para revisão no PR)
+
+- Migração nova `20261222120000_ferramentas_da_area.sql`; nenhuma migração da `main` foi editada.
+- Consulta (Pesquisa e tela do processo): o seletor "Consultar como" lista todos os perfis da
+  pessoa na entidade. Sem escolha, vale o da administração (vê toda a entidade); senão a área em
+  que se está. Para agir, escolhe-se a área ("Área em que estou").
+- A estrutura (`/estrutura`) conta os processos abertos com o perfil da administração.
+- Seed: dois modelos fictícios da entidade (despacho e ofício de resposta), sem dados pessoais. O
+  texto inicial da resposta (padrão da Fase 2.1) continua; o modelo é opcional.
+- Concorrência entre duas sessões reais (commits) não cabe na suíte, que desfaz cada teste: os
+  testes cobrem a conferência de versão (modelo, anotação) e o índice único (vínculo ativo,
+  marcação, anotação por área), que é o que barra a corrida no banco.
+
