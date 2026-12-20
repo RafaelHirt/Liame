@@ -393,7 +393,8 @@ test.describe("menu no nome e regra de recebimento", () => {
 
     await menu.click();
     await page.locator('[data-entidade-menu="FAUR"]').click();
-    await expect(page).toHaveURL(/\/$/);
+    // Sai da tela com 1.200 áreas (pesada no runner): espera maior que o padrão.
+    await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
     await expect(page.getByTestId("aviso-implantacao")).toHaveCount(0);
   });
 });
