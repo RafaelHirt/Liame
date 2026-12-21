@@ -1204,6 +1204,17 @@ Testes E2E cobrem cada linha. As que já existem (Controle, passar o mouse) cont
   As listas de usuários filtram pelos perfis da própria entidade.
 - **Registro:** emissão, reemissão, aceite, revogação e tentativas recusadas, sem o link.
 
+**Múltiplas lotações (registrada na 3ª auditoria do PR #9; proposta do Codex)**
+
+Uma pessoa pode ter várias lotações (perfis em áreas diferentes), por exemplo HMTJ/DIREX, HMTJ/HEMU/DIR
+e HMTJ/HEAL/GEMOD. O modelo de perfis e a troca de área já existem (2.2 e 2.5a); falta a apresentação:
+- "Minhas áreas" passa a se chamar **"Minhas lotações"**, agrupadas por unidade (corporativa primeiro);
+- a lotação em uso fica **sempre visível no cabeçalho**, em todas as telas;
+- **lotação padrão ao entrar** (a última usada ou uma escolhida pela pessoa);
+- a lotação escolhida é **preservada durante toda a navegação**, inclusive pelos links do menu lateral;
+- testes: troca de lotação com edição em andamento (já confirmada hoje), pessoa com lotações em duas
+  entidades (isolamento mantido) e retorno à lotação padrão no próximo acesso.
+
 ### 2.5c · Ver como (B3, D4)
 
 **Mudança da v1:** a equipe **não navega pelas telas operacionais**, como Início, Controle e
