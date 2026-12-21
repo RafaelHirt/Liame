@@ -1297,7 +1297,7 @@ Nomes na tela × nomes no banco:
 | Sem cargos | Cargos: catálogo padrão do Liame mais os da entidade. Cargo **não** dá permissão. |
 | Especialidade só descreve a área | Especialidade vira **tema**, com a caixa de destino por unidade. |
 | Atuar só na área do próprio perfil | Atuar na própria caixa **e nas subordinadas** (herança H), sem cadastrar perfil em cada uma. |
-| 2.5b única | 2.5b1 estrutura, 2.5b2 autoridade hierárquica, 2.5b3 pessoas e convites. A 2.5c ("ver como") não muda. |
+| 2.5b única | 2.5b1 funil de implantação (7 etapas), 2.5b2 lado do cliente (visibilidade e autoridade). A 2.5c ("ver como") não muda. |
 
 #### A diretriz aplicada a este plano
 
@@ -1334,7 +1334,7 @@ conferências da etapa 7.
 | 3 | Cargos | Importa do catálogo padrão e cria cargos próprios. |
 | 4 | Organograma e pessoas | Cria e arrasta caixas ("caixas soltas" até ter lugar). Cadastra pessoas nas caixas. Mostra o que cada caixa vê e onde atua. |
 | 5 | Temas | Por unidade (e no Corporativo): a caixa que **recebe** cada tema e as que **acompanham**. |
-| 6 | Testar | Simula ofícios (unidade + tema → destino) e mostra, para uma pessoa escolhida, **o que ela vê e onde pode atuar**, com o motivo. Só dados da implantação, sem processos reais. |
+| 6 | Testar | Simula ofícios (unidade + tema → destino) e mostra quem está lotado na caixa de destino (2.5b1) e, a partir da 2.5b2, para uma pessoa escolhida, **o que ela vê e onde pode atuar**, com o motivo. Só dados da implantação, sem processos reais. |
 | 7 | Liberar acesso | Conferências (avisos) e convites em lote. Ativar a entidade **revalida no banco** todos os requisitos obrigatórios da v4, na mesma transação. |
 
 #### Decisões do Rafael
@@ -1584,17 +1584,21 @@ O fluxo de segurança da v4 (2.5b) continua inteiro. Acrescenta o estado `a_conv
 - **"Ver como"** só na homologação: passivo, auditado, temporário e sem conteúdo de documentos
   (2.5c).
 
-#### Entregas (A11)
+#### Entregas (A11; ordem decidida pelo Rafael em 21/12/2026: "vamos por parte")
 
-A autoridade hierárquica mexe em todas as funções de escrita. Por isso ganha uma entrega própria,
-separada da estrutura e das pessoas:
+Primeiro o **funil de implantação inteiro** (as 7 etapas, do cadastro da entidade ao envio dos
+convites), feito pela equipe Liame. Depois o **lado do cliente** (o que cada integrante vê e onde
+atua). Assim cada entrega fecha um pedaço que se usa de ponta a ponta, sem misturar as duas frentes.
 
 | Etapa | Resultado | Teste ponta a ponta |
 |---|---|---|
-| 2.5b1 · Estrutura guiada | Passo a passo das etapas 1, 2, 3, 5 e 6 (sem pessoas), organograma visual, `area_alcance`, temas, olhinho, regra V **só de visualização**, impacto antes de mover | Montar uma entidade fictícia e conferir quem vê cada ofício simulado |
-| 2.5b2 · Autoridade hierárquica | Caixa de atuação, `privado.atuacao`, seletor em três grupos, registro com origem, todas as funções de escrita e leitura revistas, `pode_ler_documento` e `pode_atuar` | Gerente atua na subordinada (despacho, encaminhar, concluir) e é recusado na lateral e na superior; o andamento mostra "por GAD" |
-| 2.5b3 · Pessoas e liberação | Etapa 4 com pessoas, CPF cifrado, `a_convidar`, lote idempotente, etapa 7, ativação revalidada | **Implantação completa até o primeiro processo** |
+| **2.5b1 · Funil de implantação (7 etapas)** | Passo a passo completo com gravação por ação e pendências: entidade (com Corporativo e Diretoria Executiva), unidades (com Diretoria), cargos (catálogo e próprios), organograma visual (arrastar, caixas soltas) e pessoas (CPF cifrado, `a_convidar`, rascunho D10), temas (`tema_destino` e `tema_acompanhamento`), Testar **o roteamento** (unidade + tema → caixa, e quem está lotado nela), Liberar acesso (conferências, lote idempotente, link copiado na homologação, D8) e ativação revalidada no banco. As regras de acesso dos integrantes continuam **as de hoje** | **Equipe Liame implanta uma entidade fictícia do zero até os convites; a pessoa convidada entra e abre o primeiro processo** |
+| 2.5b2 · Lado do cliente: visibilidade e autoridade | Regra V, olhinho (configuração e efeito juntos), `area_alcance`, impacto antes de mover, caixa de atuação, `privado.atuacao`, seletor em três grupos, registro com origem, funções de escrita e leitura revistas, `pode_ler_documento` e `pode_atuar`; o Testar ganha "o que vê e onde atua" | Gerente vê e atua na subordinada (despacho, encaminhar, concluir) e é recusado na lateral e na superior; o andamento mostra "por GAD" |
 | 2.5c · Ver como | Sem mudança | Sem mudança |
+
+Por que nessa ordem: o funil não depende das regras novas de acesso. Se a 2.5b1 ligasse o olhinho
+ou a regra V só na tela, a implantação mostraria permissões que o banco ainda não aplica; por isso
+eles entram junto com a aplicação no banco, na 2.5b2.
 
 #### Testes (A11)
 
@@ -1602,10 +1606,10 @@ Todos os cenários da v4 continuam. Novos:
 
 | Cenário | Tipo | Prioridade | Etapa |
 |---|---|---|---|
-| Regra V em cada papel; Diretoria Executiva nunca vê outra entidade; caixa do Corporativo não vê tudo | Banco | Crítica | 2.5b1 |
-| `area_alcance` consistente com duas edições simultâneas, mover subárvore, desativar e reativar | Banco, concorrência | Crítica | 2.5b1 |
+| Regra V em cada papel; Diretoria Executiva nunca vê outra entidade; caixa do Corporativo não vê tudo | Banco | Crítica | 2.5b2 |
+| `area_alcance` consistente com duas edições simultâneas, mover subárvore, desativar e reativar | Banco, concorrência | Crítica | 2.5b2 |
 | Tema: um destino por unidade (concorrência); destino de outra unidade recusado; desativar destino sem substituto recusado | Banco | Alta | 2.5b1 |
-| Olhinho e acompanhamento: veem dados de controle, não leem texto, não atuam | Banco | Crítica | 2.5b1 |
+| Olhinho e acompanhamento: veem dados de controle, não leem texto, não atuam | Banco | Crítica | 2.5b2 |
 | Herança: atua na subordinada direta e indireta; recusa na lateral, na superior e em outra entidade | Banco, E2E | Crítica | 2.5b2 |
 | Herança não concede: administrar, responder ao órgão sem lotação na diretoria, alterar permissões | Banco | Crítica | 2.5b2 |
 | Sessão aberta: mover a caixa, mudar a lotação ou desativar o perfil vale na requisição seguinte (leitura e escrita) | Banco, E2E | Crítica | 2.5b2 |
@@ -1614,11 +1618,11 @@ Todos os cenários da v4 continuam. Novos:
 | Trocar para subordinada não registra recebimento; abrir o processo dentro dela registra | E2E | Crítica | 2.5b2 |
 | Várias lotações (Corporativo e unidade); duas abas com caixas diferentes | E2E | Alta | 2.5b2 |
 | Desempenho hierárquico com RLS (cenário da 2.3.2) | Carga | Alta | 2.5b2 |
-| CPF: inválido e duplicado na entidade recusados; mesmo CPF em entidades diferentes isolado; número completo só para a administração e registrado; nunca em log, erro ou URL; rotação de chave | Banco, unidade | Crítica | 2.5b3 |
-| `a_convidar` sem acesso; lote atômico e idempotente (repetir não duplica); dois lotes simultâneos | Banco, concorrência | Crítica | 2.5b3 |
-| Emissão por quem não pode (D9) e autoconcessão recusadas | Banco | Crítica | 2.5b3 |
-| Ativação revalida os requisitos no banco, inclusive em corrida com desativação | Banco, concorrência | Alta | 2.5b3 |
-| Cargo não altera visibilidade nem atuação | Banco | Média | 2.5b3 |
+| CPF: inválido e duplicado na entidade recusados; mesmo CPF em entidades diferentes isolado; número completo só para a administração e registrado; nunca em log, erro ou URL; rotação de chave | Banco, unidade | Crítica | 2.5b1 |
+| `a_convidar` sem acesso; lote atômico e idempotente (repetir não duplica); dois lotes simultâneos | Banco, concorrência | Crítica | 2.5b1 |
+| Emissão por quem não pode (D9) e autoconcessão recusadas | Banco | Crítica | 2.5b1 |
+| Ativação revalida os requisitos no banco, inclusive em corrida com desativação | Banco, concorrência | Alta | 2.5b1 |
+| Cargo não altera visibilidade nem atuação | Banco | Média | 2.5b1 |
 
 #### Decisões que dependem do Rafael
 
@@ -1657,7 +1661,7 @@ para o Codex confirmar.
 | A8 | `a_convidar`, revisão, lote transacional e idempotente, 72 h, revogação, conta existente, D9, quem concede, sem autoconcessão, confirmação do administrador, titularidade do e-mail | Bloqueante | Seção própria | "Pessoas e convites em lote" |
 | A9 | Sete etapas, salvar e continuar, voltar, pendências, testar permissões, ativação revalidada no banco | Importante | Fluxo com gravação por ação e pendências; etapa 6 com "onde atua"; ativação transacional | "Fluxo da implantação" |
 | A10 | Preservar suspensão, último administrador, separação equipe × cliente, registro, recuperação, MFA da equipe, D7, "ver como" | Importante | Sem mudança | "Decisões de segurança anteriores" |
-| A11 | Testes de banco, unidade, E2E e concorrência; subdivisão | Importante | Tabela de testes; 2.5b1/2.5b2/2.5b3 | "Entregas"; "Testes" |
+| A11 | Testes de banco, unidade, E2E e concorrência; subdivisão | Importante | Tabela de testes; 2.5b1 funil / 2.5b2 cliente | "Entregas"; "Testes" |
 | A12 | Tabela de rastreabilidade | — | Esta tabela | — |
 
 **Pendentes:** D8 a D11 e D13 (Rafael; D12 decidido em 21/12/2026). Base legal e prazo de guarda do CPF (jurídico, via D13).
