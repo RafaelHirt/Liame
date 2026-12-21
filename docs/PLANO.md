@@ -598,6 +598,13 @@ unidades, milhares de usuários e dezenas de milhares de processos. Medir:
 - montagem do organograma em estruturas grandes (sugestão do Codex na auditoria do PR #9): a
   hierarquia já é calculada uma vez por tela (`hierarquia()`, entregue no próprio PR #9); aqui,
   medir com volume real e decidir se o organograma precisa carregar sob demanda.
+- carregamento sob demanda da estrutura (sugestão do Codex na 2ª auditoria do PR #9). Hoje as
+  telas da estrutura buscam todas as páginas (`todasAsLinhas`), o que é correto mas fica caro com
+  muitas áreas. Avaliar:
+  - organograma por expansão (abrir um ramo busca só os filhos);
+  - pesquisa de áreas feita no banco, não na lista já carregada;
+  - carregar só as unidades necessárias para a tela;
+  - medir com 1.200, 5.000 e 10.000 áreas, com vários usuários simultâneos.
 
 As metas de desempenho saem dessa fase. As metas de tempo real estão na seção seguinte.
 
