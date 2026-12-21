@@ -170,7 +170,7 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   // 2 · Unidades: nasce com a Diretoria.
   await page.getByTestId("continuar").click();
   await expect(page.locator('[aria-current="step"]')).toContainText("Unidades");
-  await page.getByLabel("Sigla").fill("HJ");
+  await page.getByLabel("Sigla", { exact: true }).fill("HJ");
   await page.getByLabel("Nome", { exact: true }).fill("Hospital da Jornada (fictício)");
   await page.getByRole("button", { name: "Criar unidade" }).click();
   await expect(page.locator('[data-unidade="HJ"]')).toContainText("1 caixa");
@@ -242,8 +242,8 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   // 5 · Temas: tema novo no catálogo e a caixa que recebe na unidade.
   await page.getByTestId("continuar").click();
   await page.getByRole("button", { name: "HJ", exact: true }).click();
-  await page.getByLabel("Novo tema").fill(TEMA);
-  await page.getByLabel("Código").fill(CODIGO_TEMA);
+  await page.getByTestId("painel-temas").getByLabel("Novo tema").fill(TEMA);
+  await page.getByTestId("painel-temas").getByLabel("Código").fill(CODIGO_TEMA);
   await page.getByRole("button", { name: "Criar", exact: true }).click();
   await page.getByLabel(`Caixa que recebe ${TEMA}`).selectOption({ label: "GEFIN · Gerência Financeira" });
   await expect(page.getByTestId("organograma-visual").locator('[data-caixa="GEFIN"]')).toContainText(TEMA);
@@ -251,11 +251,11 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
 
   // 6 · Testar: unidade + tema → caixa e motivo; quem está lotado nela.
   await page.getByTestId("continuar").click();
-  await page.getByLabel("Tema", { exact: true }).selectOption({ label: TEMA });
+  await page.getByTestId("painel-testar").getByLabel("Tema", { exact: true }).selectOption({ label: TEMA });
   await expect(page.getByTestId("resultado-teste")).toContainText("HJ · Gerência Financeira");
   await expect(page.getByTestId("resultado-teste")).toContainText("É a caixa que recebe este tema na unidade.");
   await expect(page.getByTestId("painel-testar")).toContainText(ANA.nome);
-  await page.getByLabel("Tema", { exact: true }).selectOption({ label: "Gestão" });
+  await page.getByTestId("painel-testar").getByLabel("Tema", { exact: true }).selectOption({ label: "Gestão" });
   await expect(page.getByTestId("resultado-teste")).toContainText("HJ · Diretoria");
   await tela(page, "65-funil-6-testar");
 
