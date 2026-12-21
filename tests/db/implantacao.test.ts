@@ -432,17 +432,21 @@ describe("Ambiente Liame: lista, indicadores e segundo fator", () => {
     });
   });
 
-  it("fator anterior ao gatilho (ou gravado sem ele): a conferência pelo estado atual registra uma vez", async () => {
+  it("fator anterior à entrada na equipe: a conferência pelo estado atual registra uma vez", async () => {
     await cenario(async (quem, banco) => {
+      // Sem desligar o gatilho (exige ser dono de auth.mfa_factors): o fator é cadastrado
+      // antes de a pessoa entrar na equipe, então o gatilho não registra nada.
+      const nova = "5f000000-0000-4000-8000-000000000011";
       const F = "f3000000-0000-4000-8000-000000000001";
-      await banco("alter table auth.mfa_factors disable trigger liame_registra_fator");
+      await banco("insert into auth.users (id, email) values ($1, 'antiga@equipe.liame.test')", [nova]);
       await banco(
         `insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at)
          values ($1, $2, 'Antigo', 'totp', 'verified', now(), now())`,
-        [F, EQUIPE],
+        [F, nova],
       );
-      await banco("alter table auth.mfa_factors enable trigger liame_registra_fator");
-      await quem(EQUIPE, { aal: "aal1" });
+      expect(await q("select id from registro_administrativo where alvo_id = $1", [F])).toEqual([]);
+      await banco("insert into equipe_liame (user_id, nome) values ($1, 'Pessoa da equipe (fictícia)')", [nova]);
+      await quem(nova, { aal: "aal1" });
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 1, removidos: 0 });
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 0 });
     });
