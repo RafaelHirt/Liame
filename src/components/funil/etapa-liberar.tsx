@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { confirmarAdministrador, emitirConvites, revogarConvite, type LinkGerado } from "@/app/liame/(painel)/entidades/[id]/acoes";
 import { mudarSituacao } from "@/app/liame/(painel)/actions";
 import { ConfirmarAcao } from "@/components/confirmar-acao";
@@ -12,8 +12,8 @@ import { progressoPainel } from "@/lib/painel-implantacao";
 import { botaoMini, botaoMiniPerigo, botaoPrimario, botaoSecundario, BotaoCopiar, campo, cartao, dica, Erro, rotuloCampo, useAcao } from "./comum";
 import { ModalPessoa, type PedidoPessoa } from "./modal-pessoa";
 
-/** Pessoas por lote de convites (o mesmo limite da ação do servidor). */
-const LOTE = 500;
+/** Pessoas por envio (o mesmo limite da ação do servidor). Cada envio é um lote atômico. */
+const LIMITE_ENVIO = 3000;
 
 const data = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
@@ -23,9 +23,8 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
   const { executar, pendente } = useAcao();
   const [marcados, setMarcados] = useState<Set<string>>(() => new Set(pessoas.filter((p) => p.situacao === "a_convidar").map((p) => p.id)));
   const [confirmando, setConfirmando] = useState(false);
-  // Uma chave por lote de até LOTE pessoas (S2): repetir não duplica nenhum lote.
-  const [chaves, setChaves] = useState<string[] | null>(null);
-  const parciais = useRef(new Map<string, LinkGerado>());
+  // Chave do envio: repetir (ex.: a conexão caiu) devolve o mesmo lote, sem duplicar.
+  const [chave, setChave] = useState<string | null>(null);
   const [justificativa, setJustificativa] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [links, setLinks] = useState<LinkGerado[] | null>(null);
@@ -60,7 +59,7 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
       return n;
     });
     setConfirmando(false);
-    setChaves(null);
+    setChave(null);
   };
 
   const indicadores: { rotulo: string; valor: number; etapa: number; alerta?: boolean }[] = resumo
@@ -80,26 +79,15 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
 
   const gerar = async () => {
     setErro(null);
-    if (!chaves) return;
+    if (!chave) return;
     if (justificativa.trim().length < 10) return setErro("Escreva uma justificativa de 10 a 500 caracteres (vai para o registro administrativo).");
-    // Mais de LOTE pessoas: divide sozinho em lotes (S2). Os links de cada lote ficam guardados na
-    // tela; se um lote falhar, tentar de novo repete os lotes (os já feitos não duplicam).
-    let todosRepetidos = true;
-    for (let i = 0; i < chaves.length; i++) {
-      const parte = escolhidos.slice(i * LOTE, (i + 1) * LOTE);
-      const r = await emitirConvites({ entidade_id: entidade.id, pessoas: parte.map((p) => p.id), chave: chaves[i]!, justificativa });
-      if (!r.ok) {
-        const feitos = parciais.current.size;
-        if (feitos > 0) setLinks([...parciais.current.values()]);
-        return setErro(chaves.length > 1 ? `${r.mensagem} (${feitos} de ${escolhidos.length} links já gerados; tente de novo para continuar.)` : r.mensagem);
-      }
-      todosRepetidos &&= r.repetido;
-      for (const l of r.links) parciais.current.set(l.pessoa_id, l);
-    }
-    setLinks([...parciais.current.values()]);
-    setRepetido(todosRepetidos && parciais.current.size === 0);
+    // Um envio é um lote só, atômico (I4 da 2ª auditoria do PR #11): ou todos recebem link, ou nenhum.
+    const r = await emitirConvites({ entidade_id: entidade.id, pessoas: escolhidos.map((p) => p.id), chave, justificativa });
+    if (!r.ok) return setErro(r.mensagem);
+    setLinks(r.links);
+    setRepetido(r.repetido);
     setConfirmando(false);
-    setChaves(null);
+    setChave(null);
     setJustificativa("");
     setMarcados(new Set());
   };
@@ -231,7 +219,7 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
                       onChange={(e) => {
                         setMarcados(new Set(e.target.checked ? selecionaveis.map((p) => p.id) : []));
                         setConfirmando(false);
-                        setChaves(null);
+                        setChave(null);
                       }}
                       className="size-4"
                     />
@@ -321,15 +309,18 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
             <p className="rounded-xl bg-info-suave px-3 py-2.5 text-[13px] text-info">Depois da ativação, só a administração da entidade gera novos convites. Os já gerados continuam valendo.</p>
           ) : !confirmando ? (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-linha-2 pt-3">
-              <p className={dica}>Incompletos ficam fora. Para quem já tem convite, gerar de novo substitui o link anterior.</p>
+              <p className={dica}>
+                {escolhidos.length > LIMITE_ENVIO
+                  ? `Marque até ${LIMITE_ENVIO.toLocaleString("pt-BR")} pessoas por envio (${escolhidos.length.toLocaleString("pt-BR")} marcadas).`
+                  : "Incompletos ficam fora. Para quem já tem convite, gerar de novo substitui o link anterior."}
+              </p>
               <button
                 type="button"
                 className={botaoPrimario}
-                disabled={!escolhidos.length}
+                disabled={!escolhidos.length || escolhidos.length > LIMITE_ENVIO}
                 onClick={() => {
                   setErro(null);
-                  setChaves(Array.from({ length: Math.ceil(escolhidos.length / LOTE) }, () => crypto.randomUUID()));
-                  parciais.current = new Map();
+                  setChave(crypto.randomUUID());
                   setConfirmando(true);
                 }}
                 data-testid="gerar-convites"
@@ -342,9 +333,7 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
               <p className="font-semibold">
                 Gerar {escolhidos.length === 1 ? "1 link de convite" : `${escolhidos.length} links de convite`} agora?
               </p>
-              {escolhidos.length > LOTE && (
-                <p className="text-[13px] text-tinta-2">São enviados em {Math.ceil(escolhidos.length / LOTE)} lotes de até {LOTE} pessoas, um depois do outro.</p>
-              )}
+
               <p className="text-[13px] text-tinta-2">
                 Cada pessoa recebe um link de uso único, válido por 72 horas, para criar a própria senha. Dá para cancelar ou gerar de novo depois.
                 {escolhidos.some((p) => p.situacao === "convidada") && " Quem já tinha link recebe um novo e o anterior deixa de valer."}

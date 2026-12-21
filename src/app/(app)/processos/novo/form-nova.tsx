@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useRef, useState, useTransition } from "react";
 import type { EstadoForm } from "@/components/formulario";
 import { estiloBotao, estiloCampo } from "@/components/ui";
 import { TIPOS_DEMANDA } from "@/lib/demanda";
@@ -35,7 +35,11 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
   const [recebidoEm, setRecebidoEm] = useState(hoje);
   const [tema, setTema] = useState("");
   const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
-  const [sugerida, setSugerida] = useState<string | null>(null);
+  // Última caixa marcada pela sugestão (não pela pessoa) e a escolha atual de unidade e tema, lidas
+  // quando as rotas de uma unidade chegam (I3 da 2ª auditoria do PR #11): resposta atrasada de uma
+  // unidade que já não está escolhida é descartada, e a sugestão usa o tema do momento.
+  const sugerida = useRef<string | null>(null);
+  const escolha = useRef({ unidade: unidades.length === 1 ? unidades[0]!.id : "", tema: "" });
   // Rotas carregadas por unidade (I3 da auditoria do PR #11): a da unidade única já vem da página.
   const [rotasPor, setRotasPor] = useState<Record<string, Rota[]>>(() => (unidades.length === 1 ? { [unidades[0]!.id]: rotas } : {}));
   const [, carregarRotas] = useTransition();
@@ -46,13 +50,14 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
   // O tema sugere a caixa (a pessoa confere e pode desmarcar). Troca só a sugestão anterior.
   const sugerir = (novoTema: string, novaUnidade: string, lista = rotasPor[novaUnidade] ?? []) => {
     const r = novoTema && novaUnidade ? lista.find((x) => x.especialidade_id === novoTema) : undefined;
+    const anterior = sugerida.current;
     setMarcadas((m) => {
       const n = new Set(m);
-      if (sugerida) n.delete(sugerida);
+      if (anterior) n.delete(anterior);
       if (r?.area_id) n.add(r.area_id);
       return n;
     });
-    setSugerida(r?.area_id ?? null);
+    sugerida.current = r?.area_id ?? null;
   };
 
   return (
@@ -128,16 +133,18 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
             value={unidade}
             onChange={(e) => {
               const nova = e.target.value;
+              escolha.current.unidade = nova;
               setUnidade(nova);
               setMarcadas(new Set());
-              setSugerida(null);
+              sugerida.current = null;
               if (rotasPor[nova]) {
-                sugerir(tema, nova);
+                sugerir(escolha.current.tema, nova);
               } else {
                 carregarRotas(async () => {
                   const lista = await destinosDaUnidade(nova);
                   setRotasPor((m) => ({ ...m, [nova]: lista }));
-                  sugerir(tema, nova, lista);
+                  // Só aplica se a unidade ainda é a escolhida; o tema é o atual, não o do pedido.
+                  if (escolha.current.unidade === nova) sugerir(escolha.current.tema, nova, lista);
                 });
               }
             }}
@@ -188,6 +195,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
               <select
                 value={tema}
                 onChange={(e) => {
+                  escolha.current.tema = e.target.value;
                   setTema(e.target.value);
                   sugerir(e.target.value, unidade);
                 }}
@@ -222,14 +230,17 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
                     name="areas"
                     value={a.id}
                     checked={marcadas.has(a.id)}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      // Mexer na caixa sugerida a torna escolha da pessoa: a próxima sugestão não a tira.
+                      if (sugerida.current === a.id) sugerida.current = null;
+                      const marcar = e.target.checked;
                       setMarcadas((m) => {
                         const n = new Set(m);
-                        if (e.target.checked) n.add(a.id);
+                        if (marcar) n.add(a.id);
                         else n.delete(a.id);
                         return n;
-                      })
-                    }
+                      });
+                    }}
                     aria-label={`Providências: ${a.caminho}`}
                   />
                   <span className="font-mono text-xs">{a.caminho}</span>

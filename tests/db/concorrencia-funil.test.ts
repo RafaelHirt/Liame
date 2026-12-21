@@ -194,4 +194,46 @@ describe("funil com duas sessões", () => {
     expect((await adm.query("select count(*)::int as n from perfil where user_id = $1 and papel = 'admin_entidade'", [u])).rows[0].n).toBe(0);
     expect((await adm.query("select situacao, motivo from convite where id = $1", [conv.convite_id])).rows[0]).toEqual({ situacao: "revogado", motivo: "desligamento" });
   });
+
+  /** Entidade pronta para ativar: administradora confirmada (inserida direto, fora das sessões). */
+  async function prontaParaAtivar() {
+    const base0 = await base();
+    const u = (await adm.query("insert into auth.users (id, email) values (gen_random_uuid(), 'admin@conc.liame.test') returning id")).rows[0].id as string;
+    await adm.query("insert into perfil (user_id, entidade_id, papel, nome_exibicao) values ($1, $2, 'admin_entidade', 'Admin')", [u, base0.ent]);
+    return base0;
+  }
+
+  it("I1 (2ª auditoria do PR #11): ativação antes da emissão — a emissão espera e a equipe é recusada", async () => {
+    const { ent, pessoas } = await prontaParaAtivar();
+    await como(a, EQUIPE, null, "aal2");
+    await como(b, EQUIPE, null, "aal2");
+    const pidB = await pidDe(b);
+    expect((await a.query("select public.mudar_situacao_entidade($1, 'ativa', $2) as r", [ent, JUSTIFICATIVA])).rows[0].r).toEqual({ ok: true });
+    const emissao = b.query("select public.emitir_convites($1, $2::uuid[], gen_random_uuid(), $3) as r", [ent, pessoas, JUSTIFICATIVA]);
+    expect(await bloqueada(pidB)).toBe(true);
+    await a.query("commit");
+    expect((await emissao).rows[0].r).toMatchObject({ ok: false, erro: "sem_permissao" });
+    await b.query("commit");
+    expect((await adm.query("select count(*)::int as n from convite where entidade_id = $1", [ent])).rows[0].n).toBe(0);
+  });
+
+  it("I1 (2ª auditoria do PR #11): emissão antes da ativação — a ativação espera e os convites continuam valendo", async () => {
+    const { ent, pessoas } = await prontaParaAtivar();
+    await como(a, EQUIPE, null, "aal2");
+    await como(b, EQUIPE, null, "aal2");
+    const pidB = await pidDe(b);
+    expect((await a.query("select public.emitir_convites($1, $2::uuid[], gen_random_uuid(), $3) as r", [ent, pessoas, JUSTIFICATIVA])).rows[0].r)
+      .toMatchObject({ ok: true });
+    const ativacao = b.query("select public.mudar_situacao_entidade($1, 'ativa', $2) as r", [ent, JUSTIFICATIVA]);
+    expect(await bloqueada(pidB)).toBe(true);
+    await a.query("commit");
+    expect((await ativacao).rows[0].r).toEqual({ ok: true });
+    await b.query("commit");
+    const c = await adm.query("select situacao, criado_por_tipo from convite where entidade_id = $1", [ent]);
+    expect(c.rows).toEqual([
+      { situacao: "pendente", criado_por_tipo: "equipe" },
+      { situacao: "pendente", criado_por_tipo: "equipe" },
+    ]);
+  });
 });
+

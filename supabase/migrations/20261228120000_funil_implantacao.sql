@@ -446,6 +446,7 @@ declare
   v_cif bytea;
   v_masc text;
   v_situacao text;
+  v_incompleto boolean;
   v_id uuid;
   v_area public.area%rowtype;
 begin
@@ -505,6 +506,15 @@ begin
             coalesce(p_administrador, false), v_situacao, (select auth.uid()))
     returning id into v_id;
   else
+    -- Pedido de administração aguardando confirmação (B1 da 2ª auditoria do PR #11): cai se mudar o
+    -- e-mail, a indicação de administrador ou se o cadastro ficar incompleto. Os vínculos de lotação
+    -- já criados no aceite continuam; o motivo vai para o registro.
+    v_incompleto := v_email is null or v_hmac is null or p_cargo is null or (p_area is null and not coalesce(p_administrador, false));
+    if v_email is distinct from v_atual.email or coalesce(p_administrador, false) <> v_atual.administrador or v_incompleto then
+      perform privado.revogar_convites(array(select c.id from public.convite c
+                                             where c.pessoa_id = v_atual.id and c.situacao = 'aguardando_confirmacao'),
+                                       case when v_incompleto then 'cadastro_incompleto' else 'dados_alterados' end);
+    end if;
     -- Convidada com dado de acesso mudado, ou que ficou incompleta (I6 da auditoria do PR #11):
     -- o convite pendente deixa de valer e ela volta a rascunho ou a convidar.
     if v_atual.situacao = 'convidada' and (v_email is distinct from v_atual.email or p_area is distinct from v_atual.area_id
@@ -878,6 +888,14 @@ begin
     perform privado.exige_justificativa(p_justificativa);
   end if;
   perform privado.trava_estrutura(p_entidade);
+  -- I1 da 2ª auditoria do PR #11: a ativação usa a mesma trava. Depois dela, situação e autorização
+  -- são lidas de novo: quem esperou uma ativação vê a entidade já ativa (e a equipe é recusada).
+  select * into v_ent from public.entidade where id = p_entidade;
+  v_equipe := privado.e_equipe_liame();
+  v_admin := privado.tem_papel(p_entidade, array['admin_entidade']::public.papel[]);
+  if not ((v_equipe and v_ent.situacao = 'implantacao') or (v_admin and not v_equipe and v_ent.situacao = 'ativa')) then
+    return privado.recusar(p_entidade, 'convite.emitir', 'sem_permissao');
+  end if;
 
   -- Repetição do mesmo envio (ex.: a conexão caiu antes de mostrar os links): devolve o resultado.
   select * into v_lote from public.lote_convite where chave = p_chave;
@@ -1130,6 +1148,11 @@ begin
   if v_email is distinct from v.email or v.aceito_por = (select auth.uid())
      or exists (select 1 from public.equipe_liame e where e.user_id = v.aceito_por)
      or v.aceito_por = v.criado_por
+     -- B1 da 2ª auditoria: o cadastro atual ainda indica administração, com o mesmo e-mail, a mesma
+     -- conta e completo (um pedido antigo não vale para um cadastro que mudou).
+     or not exists (select 1 from public.pessoa pe
+                    where pe.id = v.pessoa_id and pe.administrador and pe.email = v.email
+                      and pe.user_id = v.aceito_por and privado.pessoa_completa(pe))
      or exists (select 1 from public.pessoa pe where pe.id = v.pessoa_id and pe.situacao = 'desligada')
      or privado.desligado_depois(v.entidade_id, v.pessoa_id, v.aceito_por, v.aceito_em)
      or (v.criado_por_tipo = 'equipe' and not exists (select 1 from public.equipe_liame e where e.user_id = v.criado_por and e.ativo))
@@ -1213,6 +1236,11 @@ begin
     insert into privado.desligamento (entidade_id, pessoa_id, user_id, total, motivo)
     values (new.entidade_id, new.id, new.user_id, true, 'desligamento');
     perform privado.revogar_convites(array(select c.id from public.convite c where c.pessoa_id = new.id), 'desligamento');
+    -- I2 da 2ª auditoria: os perfis da pessoa nesta entidade (lotação e administração) saem juntos.
+    -- Outras entidades não mudam; a proteção do último administrador continua valendo (recusa tudo).
+    if new.user_id is not null then
+      update public.perfil set ativo = false where user_id = new.user_id and entidade_id = new.entidade_id and ativo;
+    end if;
   end if;
   return null;
 end $$;

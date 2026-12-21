@@ -801,3 +801,164 @@ describe("auditoria do PR #11 · I4, I5, I6", () => {
     });
   });
 });
+
+// ------------------------------------------------------------------------------------------------
+// 2ª auditoria do PR #11 (Codex): B1 (pedido de administração depois de editar o cadastro) e
+// I2 (desligamento retira os perfis da pessoa na entidade).
+
+describe("2ª auditoria do PR #11 · pedido de administração e cadastro alterado (B1)", () => {
+  it("só administração: tirar a indicação ou corrigir o e-mail antes da confirmação derruba o pedido", async () => {
+    await cenario(async (quem) => {
+      const { ent, cargo } = await funil(quem);
+      const a = await pessoa(ent, "Admin Fictícia", "admin@nova.liame.test", CPF[0], cargo, null, true);
+      const b = await pessoa(ent, "Outra Admin", "outra@nova.liame.test", CPF[1], cargo, null, true);
+      const e = await emitir(ent, [a.id, b.id], await novaChave());
+      const t = new Map(e.convites.map((x) => [x.pessoa_id, x]));
+      const uA = await conta("admin@nova.liame.test");
+      await quem(uA);
+      await r("public.aceitar_convite($1)", [t.get(a.id)!.token]);
+      const uB = await conta("outra@nova.liame.test");
+      await quem(uB);
+      await r("public.aceitar_convite($1)", [t.get(b.id)!.token]);
+      await equipe(quem);
+      // A: deixa de ser indicada como administradora (sem lotação: fica rascunho).
+      expect(await r("public.salvar_pessoa($1, $2, 'Admin Fictícia', 'admin@nova.liame.test', null, $3, null, false)", [a.id, ent, cargo]))
+        .toMatchObject({ ok: true, situacao: "rascunho" });
+      // B: e-mail corrigido.
+      expect(await r("public.salvar_pessoa($1, $2, 'Outra Admin', 'outra.correta@nova.liame.test', null, $3, null, true)", [b.id, ent, cargo]))
+        .toMatchObject({ ok: true, situacao: "a_convidar" });
+      expect(await dono("select nome, situacao, motivo from convite where entidade_id = $1 order by nome", [ent])).toEqual([
+        { nome: "Admin Fictícia", situacao: "revogado", motivo: "cadastro_incompleto" },
+        { nome: "Outra Admin", situacao: "revogado", motivo: "dados_alterados" },
+      ]);
+      for (const p of [a.id, b.id]) {
+        await recusa("select public.confirmar_administrador($1, $2)", [t.get(p)!.convite_id, JUST], "convite_nao_pendente");
+      }
+      expect(await dono("select id from perfil where user_id = any ($1::uuid[])", [[uA, uB]])).toEqual([]);
+      expect((await dono("select count(*)::int as n from registro_administrativo where operacao = 'convite.revogar_automatico' and entidade_id = $1", [ent]))[0].n).toBe(2);
+    });
+  });
+
+  it("com lotação: o cadastro de quem já entrou não muda por aqui; cancelar o pedido derruba só a administração", async () => {
+    await cenario(async (quem) => {
+      const { ent, dir, cargo } = await funil(quem);
+      const d = await pessoa(ent, "Diretora Fictícia", "dir@nova.liame.test", CPF[0], cargo, dir, true);
+      const c = (await emitir(ent, [d.id], await novaChave())).convites[0]!;
+      const u = await conta("dir@nova.liame.test");
+      await quem(u);
+      await r("public.aceitar_convite($1)", [c.token]);
+      await equipe(quem);
+      await recusa("select public.salvar_pessoa($1, $2, 'Diretora Fictícia', 'dir@nova.liame.test', null, $3, $4, false)", [d.id, ent, cargo, dir], "pessoa_ativa");
+      expect(await r("public.revogar_convite($1)", [c.convite_id])).toEqual({ ok: true });
+      await recusa("select public.confirmar_administrador($1, $2)", [c.convite_id, JUST], "convite_nao_pendente");
+      expect((await dono("select papel::text, ativo from perfil where user_id = $1", [u]))).toEqual([{ papel: "diretor", ativo: true }]);
+    });
+  });
+
+  it("mesmo alterado por fora da função, a confirmação confere o cadastro atual", async () => {
+    await cenario(async (quem) => {
+      const { ent, cargo } = await funil(quem);
+      const a = await pessoa(ent, "Admin Fictícia", "admin@nova.liame.test", CPF[0], cargo, null, true);
+      const c = (await emitir(ent, [a.id], await novaChave())).convites[0]!;
+      const u = await conta("admin@nova.liame.test");
+      await quem(u);
+      await r("public.aceitar_convite($1)", [c.token]);
+      await dono("update pessoa set administrador = false where id = $1", [a.id]);
+      await equipe(quem);
+      await recusa("select public.confirmar_administrador($1, $2)", [c.convite_id, JUST], "confirmacao_invalida");
+      await dono("update pessoa set administrador = true, email = 'trocado@nova.liame.test' where id = $1", [a.id]);
+      await recusa("select public.confirmar_administrador($1, $2)", [c.convite_id, JUST], "confirmacao_invalida");
+      await dono("update pessoa set email = 'admin@nova.liame.test' where id = $1", [a.id]);
+      expect(await r("public.confirmar_administrador($1, $2)", [c.convite_id, JUST])).toEqual({ ok: true });
+    });
+  });
+});
+
+describe("2ª auditoria do PR #11 · desligamento retira os perfis (I2)", () => {
+  it("lotação criada no aceite sai junto; a sessão da pessoa perde o acesso; outras entidades não mudam", async () => {
+    await cenario(async (quem) => {
+      const { ent, ger, dir, cargo, uAdm, perfilAdm } = await comAdministradora(quem);
+      await equipe(quem);
+      await r("public.mudar_situacao_entidade($1, 'ativa', $2)", [ent, JUST]);
+      await quem(uAdm, "aal1", perfilAdm);
+      const f = await pessoa(ent, "Func Fictício", "func@nova.liame.test", CPF[1], cargo, ger);
+      const d = await pessoa(ent, "Diretor Fictício", "dir@nova.liame.test", CPF[2], cargo, dir, true);
+      const e = await emitir(ent, [f.id, d.id], await novaChave(), null);
+      const t = new Map(e.convites.map((x) => [x.pessoa_id, x]));
+      const uF = await conta("func@nova.liame.test");
+      // Func também trabalha na HMTJ: esse perfil não pode mudar.
+      await dono("insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'area', $3, $4, 'Func')", [
+        uF, HMTJ, (await dono("select unidade_id from area where id = $1", [ID.area.HEAL_GEFIN]))[0].unidade_id, ID.area.HEAL_GEFIN,
+      ]);
+      await quem(uF);
+      await r("public.aceitar_convite($1)", [t.get(f.id)!.token]);
+      const uD = await conta("dir@nova.liame.test");
+      await quem(uD);
+      expect(await r("public.aceitar_convite($1)", [t.get(d.id)!.token])).toMatchObject({ perfis: 1, aguarda_confirmacao: true });
+      // Antes: as duas sessões enxergam a entidade.
+      await quem(uF);
+      expect((await q("select id from area where entidade_id = $1", [ent])).length).toBeGreaterThan(0);
+      await dono("update pessoa set situacao = 'desligada' where id = any ($1::uuid[])", [[f.id, d.id]]);
+      // Depois: perfis da entidade desativados, pedido de administração revogado, acesso perdido.
+      expect(await dono("select papel::text, ativo from perfil where user_id = any ($1::uuid[]) and entidade_id = $2 order by papel", [[uF, uD], ent]))
+        .toEqual([{ papel: "diretor", ativo: false }, { papel: "area", ativo: false }].sort((x, y) => x.papel.localeCompare(y.papel)));
+      expect((await dono("select situacao, motivo from convite where id = $1", [t.get(d.id)!.convite_id]))[0]).toEqual({ situacao: "revogado", motivo: "desligamento" });
+      await quem(uF);
+      expect(await q("select id from area where entidade_id = $1", [ent])).toEqual([]);
+      expect((await dono("select ativo from perfil where user_id = $1 and entidade_id = $2", [uF, HMTJ]))[0].ativo).toBe(true);
+      await quem(uD);
+      expect(await q("select id from area where entidade_id = $1", [ent])).toEqual([]);
+    });
+  });
+
+  it("a proteção do último administrador continua: desligar a única administradora é recusado", async () => {
+    await cenario(async (quem) => {
+      const { ent, adm } = await comAdministradora(quem);
+      await equipe(quem);
+      await r("public.mudar_situacao_entidade($1, 'ativa', $2)", [ent, JUST]);
+      await expect(dono("update pessoa set situacao = 'desligada' where id = $1", [adm.id])).rejects.toMatchObject({ hint: "ultimo_administrador" });
+      expect((await dono("select situacao from pessoa where id = $1", [adm.id]))[0].situacao).toBe("ativa");
+    });
+  });
+});
+
+describe("2ª auditoria do PR #11 · envio grande é um lote só, atômico (I4)", () => {
+  /** n pessoas prontas (CPF fictício só como resumo; não passa pela cifra para o teste ser rápido). */
+  async function muitas(ent: string, cargo: string, area: string, n: number) {
+    const linhas = await dono(
+      `insert into pessoa (entidade_id, nome, email, cpf_cifrado, cpf_hmac, cpf_mascarado, chave_versao, cargo_id, area_id, situacao)
+       select $1, 'Pessoa fictícia ' || i, 'p' || i || '@nova.liame.test', '\\x00'::bytea, extensions.digest('cpf-ficticio-' || i, 'sha256'),
+              '***.***.***-' || lpad((i % 100)::text, 2, '0'), 1, $2, $3, 'a_convidar'
+       from generate_series(1, $4) i returning id`,
+      [ent, cargo, area, n],
+    );
+    return linhas.map((x) => x.id as string);
+  }
+
+  for (const n of [501, 1200]) {
+    it(`${n} pessoas: todos os convites num lote só, com os links na mesma resposta`, async () => {
+      await cenario(async (quem) => {
+        const { ent, ger, cargo } = await funil(quem);
+        const ids = await muitas(ent, cargo, ger, n);
+        const e = await emitir(ent, ids, await novaChave());
+        expect(e).toMatchObject({ ok: true, repetido: false });
+        expect(e.convites).toHaveLength(n);
+        expect(e.convites.every((x) => typeof x.token === "string")).toBe(true);
+        expect((await um("select count(*)::int as n from lote_convite where entidade_id = $1", [ent])).n).toBe(1);
+      });
+    });
+  }
+
+  it("1.200 pessoas com uma inválida no fim: nenhum convite é emitido", async () => {
+    await cenario(async (quem) => {
+      const { ent, ger, cargo } = await funil(quem);
+      const ids = await muitas(ent, cargo, ger, 1199);
+      const rasc = await pessoa(ent, "Zé Rascunho", null, null, cargo, ger);
+      const e = await emitir(ent, [...ids, rasc.id], await novaChave());
+      expect(e).toMatchObject({ ok: false, erro: "itens_invalidos" });
+      expect(e.invalidos).toEqual([{ pessoa_id: rasc.id, nome: "Zé Rascunho", motivo: "cadastro_incompleto" }]);
+      expect((await um("select count(*)::int as n from convite where entidade_id = $1", [ent])).n).toBe(0);
+      expect((await um("select count(*)::int as n from lote_convite where entidade_id = $1", [ent])).n).toBe(0);
+    });
+  });
+});

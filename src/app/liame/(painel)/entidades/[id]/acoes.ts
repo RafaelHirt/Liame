@@ -374,7 +374,7 @@ export async function emitirConvites(entrada: { entidade_id: string; pessoas: st
   const r = z
     .object({
       entidade_id: uuid,
-      pessoas: z.array(uuid).min(1, "Escolha quem convidar.").max(500, "No máximo 500 pessoas por vez."),
+      pessoas: z.array(uuid).min(1, "Escolha quem convidar.").max(3000, "No máximo 3.000 pessoas por envio."),
       chave: uuid,
       justificativa: z.string().trim().min(10, "Escreva uma justificativa de 10 a 500 caracteres.").max(500, "Escreva uma justificativa de 10 a 500 caracteres."),
     })

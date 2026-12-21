@@ -638,3 +638,52 @@ test.describe("menu no nome e regra de recebimento", () => {
     await aba2.close();
   });
 });
+
+test("I3 (2ª auditoria do PR #11): resposta atrasada de outra unidade não troca a caixa sugerida", async ({ page }) => {
+  const FIN = "80000000-0000-4000-8000-000000000001";
+  const [HMTJ, HEAL, HCRI] = ["10000000-0000-4000-8000-000000000001", "20000000-0000-4000-8000-000000000001", "20000000-0000-4000-8000-000000000002"];
+  const [HEAL_GEFIN, HCRI_GEFIN] = ["30000000-0000-4000-8000-000000000005", "30000000-0000-4000-8000-000000000010"];
+  await banco(
+    "insert into tema_destino (entidade_id, unidade_id, especialidade_id, area_id) values ($1, $2, $4, $5), ($1, $3, $4, $6) on conflict do nothing",
+    [HMTJ, HEAL, HCRI, FIN, HEAL_GEFIN, HCRI_GEFIN],
+  );
+  try {
+    await login(page, "marta@hmtj.liame.test");
+    await page.goto("/processos/novo?como=60000000-0000-4000-8000-000000000008"); // Marta na DIREX: todas as unidades
+    // A primeira consulta de rotas (a da HEAL) demora; as outras respondem na hora.
+    let atrasada: Promise<void> | null = null;
+    await page.route("**/processos/novo**", async (route) => {
+      const req = route.request();
+      if (req.method() === "POST" && req.headers()["next-action"] && !atrasada) {
+        atrasada = new Promise((ok) => setTimeout(ok, 2500));
+        await atrasada;
+      }
+      await route.continue();
+    });
+    const unidade = page.locator('select[name="unidade_id"]');
+    await unidade.selectOption(HEAL);
+    await unidade.selectOption(HCRI); // muda antes da HEAL responder
+    await page.getByLabel("Tema (opcional)").selectOption({ label: "Financeiro" }); // e escolhe o tema enquanto carrega
+    const hcri = page.getByRole("checkbox", { name: /Providências: .*HCRI\/GEFIN/ });
+    await expect(hcri).toBeChecked();
+    await expect.poll(() => atrasada !== null).toBe(true);
+    await atrasada;
+    await page.waitForTimeout(500); // a resposta atrasada chegou e foi descartada
+    await expect(hcri).toBeChecked();
+    await expect(page.getByTestId("destino-sugerido")).toContainText("GEFIN");
+
+    const assunto = `Destino sugerido sem corrida (teste ${sufixo})`;
+    await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
+    await page.getByLabel("Assunto").fill(assunto);
+    await page.getByLabel("Texto do documento").fill("Ofício fictício do teste de corrida.");
+    await page.getByLabel("Prazo em dias").fill("10");
+    await page.getByRole("button", { name: "Iniciar processo" }).click();
+    await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}/);
+    const processoId = new URL(page.url()).pathname.split("/").pop()!;
+    const areas = await banco<{ area_id: string }>("select area_id from processo_area where processo_id = $1 and papel = 'providencias' order by area_id", [processoId]);
+    expect(areas.map((a) => a.area_id)).toContain(HCRI_GEFIN);
+    expect(areas.map((a) => a.area_id)).not.toContain(HEAL_GEFIN);
+  } finally {
+    await banco("delete from tema_destino where entidade_id = $1 and especialidade_id = $2 and unidade_id in ($3, $4)", [HMTJ, FIN, HEAL, HCRI]);
+  }
+});
