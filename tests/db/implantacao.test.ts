@@ -78,13 +78,12 @@ const q = async (sql: string, params: unknown[] = []) => (await c.query(sql, par
  * Executa como dono, sem sessão de ninguém (claims vazios), opcionalmente no papel do serviço de
  * autenticação do Supabase; depois devolve a sessão e o papel que estavam em uso.
  */
-async function semSessao(sql: string, params: unknown[] = [], papel?: "supabase_auth_admin") {
+async function semSessao(sql: string, params: unknown[] = []) {
   const antes = (await c.query("select current_user::text as papel, current_setting('request.jwt.claims', true) as claims")).rows[0];
   await c.query("reset role");
   await c.query("savepoint sem_sessao");
   try {
     await c.query("select set_config('request.jwt.claims', '', true)");
-    if (papel) await c.query(`set local role ${papel}`);
     const r = await c.query(sql, params);
     await c.query("reset role");
     await c.query("release savepoint sem_sessao");
@@ -98,8 +97,12 @@ async function semSessao(sql: string, params: unknown[] = [], papel?: "supabase_
     if (antes.papel === "authenticated") await c.query("set local role authenticated");
   }
 }
-/** Troca de fator feita pelo serviço de autenticação (como no Supabase: sem sessão do app). */
-const peloAuth = (sql: string, params: unknown[] = []) => semSessao(sql, params, "supabase_auth_admin");
+/**
+ * Troca de fator sem sessão do app, como o Supabase Auth faz. Aqui a conexão não é a do serviço de
+ * autenticação (o CI não deixa assumir esse papel), então a origem sai "banco_direto"; a origem
+ * "servico_autenticacao" com o Auth de verdade é conferida no E2E (implantacao.spec.ts).
+ */
+const peloAuth = (sql: string, params: unknown[] = []) => semSessao(sql, params);
 const um = async (sql: string, params: unknown[] = []) => (await c.query(sql, params)).rows[0];
 const equipe = (quem: Quem) => quem(EQUIPE, { aal: "aal2" });
 
@@ -418,12 +421,12 @@ describe("Ambiente Liame: lista, indicadores e segundo fator", () => {
           [id, EQUIPE, nome, segredo],
         );
       const verificar = (id: string) => peloAuth("update auth.mfa_factors set status = 'verified', updated_at = now() where id = $1", [id]);
-      // O serviço de autenticação não diz quem pediu: autor nulo, nunca presumido como o titular.
+      // Sem sessão não há como saber quem pediu: autor nulo, nunca presumido como o titular.
       const peloServico = (operacao: string, id: string, nome: string) => ({
         operacao, alvo_id: id,
         antes: operacao === "mfa.fator_removido" ? { fator: nome } : null,
         depois: operacao === "mfa.fator_cadastrado" ? { fator: nome } : null,
-        autor: null, autor_tipo: "sistema", origem: "servico_autenticacao", autoria: "nao_comprovada",
+        autor: null, autor_tipo: "sistema", origem: "banco_direto", autoria: "nao_comprovada",
       });
       // Cadastro (o Supabase cria não verificado e verifica com o código): só a verificação conta.
       await fator(F1, "Celular", "SEGREDO-FICTICIO-1");
@@ -449,35 +452,53 @@ describe("Ambiente Liame: lista, indicadores e segundo fator", () => {
       await quem(EQUIPE, { aal: "aal1" });
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 0 });
 
-      // Confirmação pela aplicação: só o titular, no segundo fator, para o que acabou de acontecer, uma vez.
-      expect((await um("select public.confirmar_autoria_mfa($1) as r", [F2])).r).toEqual({ ok: false, erro: "sem_permissao" });
+      // Confirmação pela aplicação. Eventos do serviço de autenticação (origem que este teste não
+      // consegue produzir pelo gatilho) entram direto no registro: um recente, um antigo.
+      const FS = "f1000000-0000-4000-8000-000000000005";
+      const FA = "f1000000-0000-4000-8000-000000000006";
+      await banco(
+        `insert into registro_administrativo (em, autor, autor_tipo, operacao, alvo_tabela, alvo_id, depois, afetado, origem, autoria)
+         values (now(), null, 'sistema', 'mfa.fator_cadastrado', 'auth.mfa_factors', $1, '{"fator":"Novo"}', $3, 'servico_autenticacao', 'nao_comprovada'),
+                (now() - interval '11 minutes', null, 'sistema', 'mfa.fator_cadastrado', 'auth.mfa_factors', $2, '{"fator":"Velho"}', $3, 'servico_autenticacao', 'nao_comprovada')`,
+        [FS, FA, EQUIPE],
+      );
+      // Só no segundo fator, só o titular, só o recente, uma vez.
+      expect((await um("select public.confirmar_autoria_mfa($1) as r", [FS])).r).toEqual({ ok: false, erro: "sem_permissao" });
       await quem(EQUIPE, { aal: "aal2" });
-      expect((await um("select public.confirmar_autoria_mfa($1) as r", [F2])).r).toEqual({ ok: true, confirmados: 1 });
+      expect((await um("select public.confirmar_autoria_mfa($1) as r", [FS])).r).toEqual({ ok: true, confirmados: 1 });
+      expect((await um("select public.confirmar_autoria_mfa($1) as r", [FS])).r).toEqual({ ok: true, confirmados: 0 });
+      expect((await um("select public.confirmar_autoria_mfa($1) as r", [FA])).r).toEqual({ ok: true, confirmados: 0 });
+      // Nem o que foi gravado fora do serviço de autenticação (ex.: SQL), ainda que recente.
       expect((await um("select public.confirmar_autoria_mfa($1) as r", [F2])).r).toEqual({ ok: true, confirmados: 0 });
       const conf = await um("select autor, autor_tipo, afetado, origem, autoria, depois from registro_administrativo where operacao = 'mfa.autoria_confirmada'");
       expect(conf).toMatchObject({ autor: EQUIPE, autor_tipo: "equipe", afetado: EQUIPE, origem: "aplicacao", autoria: "comprovada" });
       expect(conf.depois.operacao).toBe("mfa.fator_cadastrado");
       // O evento original continua como estava (só inclusão).
-      expect((await mfa()).find((r) => r.alvo_id === F2)).toEqual(peloServico("mfa.fator_cadastrado", F2, "Contingência"));
+      expect(await um("select autor, autoria from registro_administrativo where operacao = 'mfa.fator_cadastrado' and alvo_id = $1", [FS])).toEqual({
+        autor: null, autoria: "nao_comprovada",
+      });
+      // Outro titular não confirma o evento de alguém.
+      const OUTRA = "5f000000-0000-4000-8000-000000000012";
+      await banco("insert into auth.users (id, email) values ($1, 'recupera@equipe.liame.test')", [OUTRA]);
+      await banco("insert into equipe_liame (user_id, nome) values ($1, 'Quem recupera (fictícia)')", [OUTRA]);
+      await banco(
+        `insert into registro_administrativo (autor, autor_tipo, operacao, alvo_tabela, alvo_id, depois, afetado, origem, autoria)
+         values (null, 'sistema', 'mfa.fator_cadastrado', 'auth.mfa_factors', 'f1000000-0000-4000-8000-000000000007', '{"fator":"X"}', $1, 'servico_autenticacao', 'nao_comprovada')`,
+        [EQUIPE],
+      );
+      await quem(OUTRA, { aal: "aal2" });
+      expect((await um("select public.confirmar_autoria_mfa('f1000000-0000-4000-8000-000000000007') as r")).r).toEqual({ ok: true, confirmados: 0 });
+      await quem(EQUIPE, { aal: "aal2" });
 
       // 3ª auditoria: remoção feita fora da aplicação (ex.: SQL no painel), sem sessão de ninguém.
       // Nunca atribuída ao titular.
       await semSessao("delete from auth.mfa_factors where id = $1", [F1]);
       expect((await mfa()).filter((r) => r.alvo_id === F1).map((r) => [r.operacao, r.autor, r.autor_tipo, r.origem, r.autoria])).toEqual([
-        ["mfa.fator_cadastrado", null, "sistema", "servico_autenticacao", "nao_comprovada"],
+        ["mfa.fator_cadastrado", null, "sistema", "banco_direto", "nao_comprovada"],
         ["mfa.fator_removido", null, "sistema", "banco_direto", "nao_comprovada"],
       ]);
-      // A confirmação alcança só o que veio do serviço de autenticação (aqui, o cadastro do F1),
-      // nunca a remoção feita fora da aplicação.
-      expect((await um("select public.confirmar_autoria_mfa($1) as r", [F1])).r).toEqual({ ok: true, confirmados: 1 });
-      expect(
-        (await q("select depois ->> 'operacao' as op from registro_administrativo where operacao = 'mfa.autoria_confirmada' and alvo_id = $1", [F1])).map((r) => r.op),
-      ).toEqual(["mfa.fator_cadastrado"]);
 
       // Recuperação administrativa declarada (README): outra pessoa ativa da equipe + justificativa.
-      const OUTRA = "5f000000-0000-4000-8000-000000000012";
-      await banco("insert into auth.users (id, email) values ($1, 'recupera@equipe.liame.test')", [OUTRA]);
-      await banco("insert into equipe_liame (user_id, nome) values ($1, 'Quem recupera (fictícia)')", [OUTRA]);
       const recuperar = (autor: string, justificativa: string) =>
         semSessao(
           `with cfg as (select set_config('liame.autor_recuperacao', $2, true), set_config('liame.justificativa_recuperacao', $3, true))
@@ -497,6 +518,9 @@ describe("Ambiente Liame: lista, indicadores e segundo fator", () => {
       });
       await quem(EQUIPE, { aal: "aal2" });
       expect((await um("select public.confirmar_autoria_mfa($1) as r", [F2])).r).toEqual({ ok: true, confirmados: 0 });
+      // A conferência não duplica o que o gatilho gravou; só acusa os três eventos inseridos à mão
+      // acima, cujos fatores não existem no Auth (removidos, autor não comprovado).
+      expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 3 });
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 0 });
 
       // Nunca o segredo.

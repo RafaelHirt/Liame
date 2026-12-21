@@ -934,8 +934,8 @@ begin
   else
     v_autor := null; v_autoria := 'nao_comprovada';
     -- session_user: quem abriu a conexão (o serviço de autenticação conecta com o próprio papel);
-    -- dentro desta função current_user seria o dono dela. O papel assumido (set role) também vale.
-    v_origem := case when session_user = 'supabase_auth_admin' or current_setting('role', true) = 'supabase_auth_admin' then 'servico_autenticacao' else 'banco_direto' end;
+    -- dentro desta função current_user seria o dono dela.
+    v_origem := case when session_user = 'supabase_auth_admin' then 'servico_autenticacao' else 'banco_direto' end;
     v_just := null;
   end if;
 
