@@ -1342,7 +1342,7 @@ conferências da etapa 7.
 v5 (21/12/2026), mantidas:
 - **R1 · Cargos.** Catálogo padrão (`cargo_padrao`) mais cargos próprios. Cada cargo vale para a
   entidade toda ou para uma unidade. Pode ser criado no cadastro da pessoa. Sem ninguém, exclui; em
-  uso, desativa. **O cargo não muda o que a pessoa vê nem onde atua** (salvo o que D12 decidir).
+  uso, desativa. **O cargo não muda o que a pessoa vê nem onde atua**.
 - **R2 · Pessoas.** Cadastradas dentro de uma caixa: nome completo, e-mail (login), **CPF
   obrigatório** e cargo. Situação: A convidar → Convite enviado → Ativa.
 - **R3 · Temas.** Uma caixa recebe por unidade; outras acompanham. Sem caixa na unidade: vai para a
@@ -1381,7 +1381,7 @@ autoridade sobre uma caixa atua nela e em todas as subordinadas, direta ou indir
 - **Diretoria da unidade:** toda a unidade.
 - **Gerências e coordenações:** todas as suas subordinadas.
 - **Nunca** para cima, para os lados ou para outra entidade.
-- **Quem tem a autoridade:** depende de D12.
+- **Quem tem a autoridade:** todos os lotados na caixa superior (D12, decidido).
 - **O que pode fazer na subordinada:** criar documentos, elaborar despachos, iniciar, receber,
   atribuir, encaminhar, devolver, concluir e reabrir processos, **com as mesmas regras processuais
   da caixa subordinada** (ex.: retorno programado pendente continua exigindo devolver ou manter
@@ -1423,17 +1423,20 @@ Conceitos:
   diretoria da unidade. A Diretoria Executiva entra na caixa da diretoria da unidade para
   acompanhar e despachar, mas só responde ao órgão se for lotada nela.
 
-**D12 · Quem tem a autoridade hierárquica (pedido do A1; decisão do Rafael).**
+**D12 · Quem tem a autoridade hierárquica — decidido pelo Rafael (21/12/2026): todos da caixa.**
+Qualquer pessoa lotada numa caixa atua nas caixas abaixo dela. Sem campo de chefia e sem regra por
+cargo: zero configuração, como no SEI, onde quem está na unidade age pela unidade.
 
-| Opção | Como funciona | Prós | Contras |
-|---|---|---|---|
-| **A · Todos da caixa superior** | Qualquer lotado na GAD atua nas subordinadas da GAD | Zero configuração; segue a diretriz ("sem camada por cargo") | Um assistente da Diretoria Executiva atua em toda a entidade |
-| **B · Chefia e substituto** | Ao cadastrar a pessoa, uma caixa de seleção "Chefia" (ou "Substituto da chefia"). Só quem está marcado herda; os outros atuam só na própria caixa | Restringe a autoridade ampla a quem responde pela caixa; é um campo, não uma camada de cargos | Um clique a mais no cadastro; a caixa sem chefia marcada não herda |
-| C · Pelo cargo | Cada cargo diz se tem autoridade | — | Cria a camada por cargo que a diretriz proíbe sem aprovação |
+Avaliadas e descartadas: (B) só chefia e substituto, por uma caixa de seleção no cadastro (o Claude
+recomendava; menos alcance para assistentes da Diretoria Executiva, mas um campo a mais e caixas sem
+chefia marcada ficariam sem herança); (C) pelo cargo, que criaria a camada por cargo que a diretriz
+proíbe.
 
-**Recomendação: B.** A herança dá poder de escrita em processos com dados de saúde. Restringir a
-quem chefia custa um clique por pessoa, só na implantação. Se o Rafael escolher A, o plano não muda
-em mais nada.
+Consequência que a implantação deve deixar clara: **quem é lotado na Diretoria Executiva atua na
+entidade toda**, e na diretoria da unidade, na unidade toda. O painel "O que esta caixa vê" da
+etapa 4 e o Testar (etapa 6) mostram isso. Para limitar o alcance de alguém, basta lotá-lo numa
+caixa mais abaixo (por exemplo, uma "Secretaria da Diretoria" ligada à diretoria). O registro
+completo (usuário real e origem) continua valendo para toda ação herdada.
 
 #### Seletor de lotações e troca de caixa (A3)
 
@@ -1459,11 +1462,11 @@ Regras:
   - `perfil_vigente`;
   - mesma entidade;
   - área ativa;
-  - área = área do perfil, ou área em `area_alcance` abaixo dela com H permitida (D12);
+  - área = área do perfil, ou área em `area_alcance` abaixo dela (todos os lotados herdam, D12);
   - nunca ascendente ou lateral.
 - **Por requisição:** o cabeçalho que já leva o perfil em uso passa a levar também a caixa de
   atuação. Toda função de leitura ou escrita valida os dois a cada chamada. Desativar o perfil,
-  mudar o organograma ou desmarcar a chefia vale na requisição seguinte.
+  mudar o organograma ou a lotação vale na requisição seguinte.
 - **Funções revistas para receber a caixa de atuação:** `autuar`, `receber`, `atribuir`,
   `assumir_processo`, `tramitar`, `salvar_rascunho`, `excluir_rascunho`, `finalizar_despacho`,
   `despachar`, `concluir_na_area`, `reabrir`, `prorrogar_retorno`, `cancelar_retorno`,
@@ -1549,7 +1552,7 @@ Regras:
 O fluxo de segurança da v4 (2.5b) continua inteiro. Acrescenta o estado `a_convidar`:
 - **Pré-cadastro sem acesso:** `a_convidar` não tem token, não tem `expira_em` e não cria conta.
   Rascunho com dado faltando é permitido (D10) e nunca é emitido.
-- **Revisão antes da emissão:** a etapa 7 lista pessoa, caixa, cargo, chefia (D12) e o que cada uma
+- **Revisão antes da emissão:** a etapa 7 lista pessoa, caixa, cargo e o que cada uma
   vai ver e onde vai atuar.
 - **Emissão em lote transacional e idempotente:**
   - `lote_convite` com chave de idempotência única;
@@ -1590,7 +1593,7 @@ separada da estrutura e das pessoas:
 |---|---|---|
 | 2.5b1 · Estrutura guiada | Passo a passo das etapas 1, 2, 3, 5 e 6 (sem pessoas), organograma visual, `area_alcance`, temas, olhinho, regra V **só de visualização**, impacto antes de mover | Montar uma entidade fictícia e conferir quem vê cada ofício simulado |
 | 2.5b2 · Autoridade hierárquica | Caixa de atuação, `privado.atuacao`, seletor em três grupos, registro com origem, todas as funções de escrita e leitura revistas, `pode_ler_documento` e `pode_atuar` | Gerente atua na subordinada (despacho, encaminhar, concluir) e é recusado na lateral e na superior; o andamento mostra "por GAD" |
-| 2.5b3 · Pessoas e liberação | Etapa 4 com pessoas, chefia (D12), CPF cifrado, `a_convidar`, lote idempotente, etapa 7, ativação revalidada | **Implantação completa até o primeiro processo** |
+| 2.5b3 · Pessoas e liberação | Etapa 4 com pessoas, CPF cifrado, `a_convidar`, lote idempotente, etapa 7, ativação revalidada | **Implantação completa até o primeiro processo** |
 | 2.5c · Ver como | Sem mudança | Sem mudança |
 
 #### Testes (A11)
@@ -1605,7 +1608,7 @@ Todos os cenários da v4 continuam. Novos:
 | Olhinho e acompanhamento: veem dados de controle, não leem texto, não atuam | Banco | Crítica | 2.5b1 |
 | Herança: atua na subordinada direta e indireta; recusa na lateral, na superior e em outra entidade | Banco, E2E | Crítica | 2.5b2 |
 | Herança não concede: administrar, responder ao órgão sem lotação na diretoria, alterar permissões | Banco | Crítica | 2.5b2 |
-| Sessão aberta: mover a caixa, desmarcar a chefia ou desativar o perfil vale na requisição seguinte (leitura e escrita) | Banco, E2E | Crítica | 2.5b2 |
+| Sessão aberta: mover a caixa, mudar a lotação ou desativar o perfil vale na requisição seguinte (leitura e escrita) | Banco, E2E | Crítica | 2.5b2 |
 | Caixa de atuação forjada no cabeçalho (outra entidade, lateral, inexistente) recusada | Banco | Crítica | 2.5b2 |
 | Registro grava usuário real, perfil de origem, caixa de atuação e origem em cada função de escrita | Banco | Alta | 2.5b2 |
 | Trocar para subordinada não registra recebimento; abrir o processo dentro dela registra | E2E | Crítica | 2.5b2 |
@@ -1615,7 +1618,7 @@ Todos os cenários da v4 continuam. Novos:
 | `a_convidar` sem acesso; lote atômico e idempotente (repetir não duplica); dois lotes simultâneos | Banco, concorrência | Crítica | 2.5b3 |
 | Emissão por quem não pode (D9) e autoconcessão recusadas | Banco | Crítica | 2.5b3 |
 | Ativação revalida os requisitos no banco, inclusive em corrida com desativação | Banco, concorrência | Alta | 2.5b3 |
-| Cargo não altera visibilidade nem atuação (salvo D12) | Banco | Média | 2.5b3 |
+| Cargo não altera visibilidade nem atuação | Banco | Média | 2.5b3 |
 
 #### Decisões que dependem do Rafael
 
@@ -1625,7 +1628,7 @@ Todos os cenários da v4 continuam. Novos:
 | D9 | Quem emite os convites | Equipe Liame em `implantacao`, com justificativa por lote; depois, só a administração da entidade. |
 | D10 | Pessoa com dado faltando | Salva como rascunho; não é convidada até completar. |
 | D11 | Contas de teste no login da homologação | Lista que preenche o e-mail, só na homologação (bloqueio no servidor). |
-| **D12** | Quem herda a autoridade | **B · chefia e substituto** (uma caixa de seleção no cadastro). |
+| D12 | Quem herda a autoridade | **Decidido (21/12/2026): todos os lotados na caixa superior.** |
 | **D13** | CPF: momento e guarda | Manter obrigatório desde já (decisão de 21/12), com a base legal confirmada pelo jurídico e o prazo de guarda definido pela entidade no contrato. |
 
 O comparativo com o SEI (`docs/COMPARATIVO-SEI-LIAME.md`) traz outras seis decisões (C1 a C6) sobre
@@ -1639,7 +1642,7 @@ para o Codex confirmar.
 
 | # | Apontamento | Gravidade (proposta) | Solução | Onde |
 |---|---|---|---|---|
-| A1 | Herança hierárquica operacional, nunca ascendente, lateral ou entre entidades; avaliar vínculo à chefia | Bloqueante | R9; `privado.atuacao` com `area_alcance`; D12 com três opções | "Decisões do Rafael" (R9); "Modelo de autorização" |
+| A1 | Herança hierárquica operacional, nunca ascendente, lateral ou entre entidades; avaliar vínculo à chefia | Bloqueante | R9; `privado.atuacao` com `area_alcance`; D12 decidido: todos da caixa | "Decisões do Rafael" (R9); "Modelo de autorização" |
 | A1 | Operações herdadas, respeitando as regras processuais | Importante | Lista de operações; mesmas regras da caixa subordinada | R9 |
 | A2 | Separar visualizar, ler documentos, atuar e administrar | Bloqueante | Matriz de permissões; três funções no banco | "Modelo de autorização"; "Banco" |
 | A2 | Herança não concede administração, permissões, assinatura por terceiros, sigilosos, competências da diretoria | Bloqueante | Lista "a herança nunca concede"; `responder` fora da herança | "Modelo de autorização" |
@@ -1657,7 +1660,7 @@ para o Codex confirmar.
 | A11 | Testes de banco, unidade, E2E e concorrência; subdivisão | Importante | Tabela de testes; 2.5b1/2.5b2/2.5b3 | "Entregas"; "Testes" |
 | A12 | Tabela de rastreabilidade | — | Esta tabela | — |
 
-**Pendentes:** D8 a D13 (Rafael). Base legal e prazo de guarda do CPF (jurídico, via D13).
+**Pendentes:** D8 a D11 e D13 (Rafael; D12 decidido em 21/12/2026). Base legal e prazo de guarda do CPF (jurídico, via D13).
 Conferência das seções do manual online do SEI, que recusou leitura automatizada (o Rafael cola os
 trechos quando necessário).
 
