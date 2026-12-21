@@ -24,7 +24,7 @@ export function PainelTestar({ ctx, tema, aoTema, quadro }: { ctx: ContextoQuadr
       <div className="flex flex-wrap gap-2.5">
         <label className={`${rotuloCampo} flex-[1_1_140px]`}>
           Unidade citada
-          <select value={quadro} onChange={(e) => router.push(`?etapa=6&quadro=${e.target.value}`, { scroll: false })} className={campo}>
+          <select aria-label="Unidade citada" value={quadro} onChange={(e) => router.push(`?etapa=6&quadro=${e.target.value}`, { scroll: false })} className={campo}>
             <option value={CORPORATIVO}>Corporativo (nenhuma unidade)</option>
             {dados.unidades
               .filter((u) => u.ativa)
@@ -37,7 +37,7 @@ export function PainelTestar({ ctx, tema, aoTema, quadro }: { ctx: ContextoQuadr
         </label>
         <label className={`${rotuloCampo} flex-[1_1_140px]`}>
           Tema
-          <select value={tema} onChange={(e) => aoTema(e.target.value)} className={campo}>
+          <select aria-label="Tema" value={tema} onChange={(e) => aoTema(e.target.value)} className={campo}>
             {dados.temas.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.nome}
