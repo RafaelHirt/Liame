@@ -229,6 +229,7 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
 
   // Corporativo: a administradora fica lotada na Diretoria Executiva (I2: os dois vínculos).
   await page.getByRole("button", { name: "CORP", exact: true }).click();
+  await expect(page.getByRole("button", { name: "CORP", exact: true })).toHaveAttribute("aria-pressed", "true");
   const dex = page.getByTestId("organograma-visual").locator('[data-caixa="DEX"]');
   await dex.hover();
   await dex.getByRole("button", { name: "Adicionar pessoa em DEX" }).click();
@@ -245,6 +246,7 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await page.getByTestId("continuar").click();
   await expect(page.locator('[aria-current="step"]')).toContainText("Temas");
   await page.getByRole("button", { name: "HJ", exact: true }).click();
+  await expect(page.getByRole("button", { name: "HJ", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByTestId("painel-temas").getByLabel("Novo tema").fill(TEMA);
   await page.getByTestId("painel-temas").getByLabel("Código").fill(CODIGO_TEMA);
   await page.getByRole("button", { name: "Criar", exact: true }).click();
