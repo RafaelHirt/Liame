@@ -16,6 +16,7 @@ desempenho → homologação e produção separadas → 2.4 caminho da resposta 
 | Ideia | Situação | Observações |
 |---|---|---|
 | Login com segundo fator (MFA) | 🔨 Fase 2.5a (equipe Liame) | Decisão do Rafael (20/12/2026): autenticador obrigatório só para a equipe Liame. Usuários das entidades entram no dia a dia com e-mail e senha; a autenticação adicional para assinar documentos fica para a fase de assinatura eletrônica. |
+| Nome diferente para cada autenticador no QR code | 💡 | Encontrado pelo Rafael na homologação (21/12/2026): no cadastro do fator de contingência, o aplicativo autenticador achou que era o mesmo do principal (os dois QR codes saem com o mesmo nome: Liame + e-mail) e ofereceu substituir, o que apagaria os códigos do primeiro. Proposta: incluir o nome do fator no QR code (ex.: "Liame · reserva") e mostrar na tela a dica "não substitua; adicione como nova conta ou digite a chave com outro nome". |
 | Login único com o sistema da entidade (SSO) | 💡 | Se as entidades pedirem. |
 | Revisão de segurança por terceiros | 💡 | Antes de clientes reais. |
 | Prontidão para escala | 💡 | Recomendação do Codex (auditoria do PR #9). Antes de vender em larga escala: testes de carga com muitos usuários ao mesmo tempo, monitoramento de desempenho, plano de recuperação de desastres e backup com restauração comprovada. Junta com a 2.3.2 e com o ambiente de produção. |
