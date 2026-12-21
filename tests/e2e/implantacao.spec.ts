@@ -311,7 +311,7 @@ test("pessoas convidadas aceitam o convite e criam a própria senha", async ({ p
   await page.getByLabel(/Crie sua senha/).fill(SENHA_NOVA);
   await page.getByLabel("Repita a senha").fill(SENHA_NOVA);
   await page.getByRole("button", { name: "Aceitar convite" }).click();
-  await expect(page.getByRole("alert")).toContainText("Este não é o e-mail do convite");
+  await expect(page.locator("form").getByRole("alert")).toContainText("Este não é o e-mail do convite");
   await page.getByLabel("Seu e-mail").fill(ANA.email);
   await page.getByRole("button", { name: "Aceitar convite" }).click();
   await expect(page.getByTestId("convite-aceito")).toContainText("Seu acesso está liberado");
