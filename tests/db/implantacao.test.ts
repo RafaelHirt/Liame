@@ -470,8 +470,8 @@ describe("Ambiente Liame: lista, indicadores e segundo fator", () => {
       const fatorVerificado = (id: string) =>
         peloAuth(
           `insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at)
-           values ($1, $2, 'X', 'totp', 'verified', now(), now())`,
-          [id, EQUIPE],
+           values ($1, $2, $3, 'totp', 'verified', now(), now())`,
+          [id, EQUIPE, `Fator ${id.slice(-2)}`], // o Auth exige nome único por conta
         );
       await evento(FS, "mfa.fator_cadastrado");
       await fatorVerificado(FS);
