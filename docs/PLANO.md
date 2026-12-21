@@ -1253,6 +1253,142 @@ alimentada por funções que devolvem só os campos permitidos.
   (`plataforma_config`, só por SQL).
 - Faixa fixa: "Vendo como Fulano · só leitura · encerra em 23 min · Encerrar".
 
+### v5 · Implantação guiada (protótipo do Rafael, 21/12/2026; aguarda revisão do Codex)
+
+O Rafael montou e testou um **protótipo interativo**, com dados fictícios, de como quer implantar
+um cliente. O protótipo **não é código do Liame** e não vai para o repositório: serve só para fixar
+o comportamento. Esta seção descreve o que ele aprovou e o que isso muda no plano.
+
+**É mudança no modelo de dados central e na regra de visibilidade.** Por isso o caminho é: revisão
+do Codex → aprovação do Rafael → implementação. Migrações novas e aditivas. A 2.5a, já incorporada
+(PR #9), não é editada.
+
+**O que muda em relação à v4:**
+
+| v4 | v5 |
+|---|---|
+| "O organograma não dá acesso a processos" (seção Organograma) | **Passa a dar.** A posição da caixa no organograma define o que ela vê (regra V abaixo). |
+| Organograma gráfico na Caixa das Ideias | Entra: montagem visual, arrastando caixas. |
+| Convite emitido um a um | Pessoas pré-cadastradas ("A convidar") e convites emitidos **em lote**, na etapa final. |
+| Sem cargos | Cadastro de cargos (catálogo padrão do Liame mais os da entidade). |
+| Especialidade só descreve a área | A especialidade vira **tema**: define a caixa que recebe o ofício em cada unidade. |
+| 2.5b única | 2.5b1 (estrutura guiada) e 2.5b2 (pessoas e liberação de acesso). A 2.5c ("ver como") não muda. |
+
+Nome na tela × nome no banco: **caixa** = `area`; **tema** = `especialidade`; **olhinho** = visão
+extra de uma caixa sobre outra.
+
+#### Fluxo da implantação (7 etapas)
+
+Começa em `/liame` › Entidades › **Nova entidade**. A página da entidade em implantação passa a ser
+um passo a passo, que substitui o painel de implantação da 2.5a (os itens do painel viram as
+conferências da etapa 7). Dá para ir e voltar entre as etapas; **cada ação é gravada na hora**, então
+sair no meio e voltar depois retoma de onde parou.
+
+| # | Etapa | O que faz |
+|---|---|---|
+| 1 | Entidade | Nome, sigla, CNPJ. Cria junto o **Corporativo** com a caixa **Diretoria Executiva**. Dados do contrato (início, valor) ficam para depois. |
+| 2 | Unidades | Lista e cria unidades. Cada unidade nasce com a caixa **Diretoria**. Excluir só unidade vazia (só a diretoria, sem pessoas nem processos); o resto desativa. |
+| 3 | Cargos | Importa do catálogo padrão do Liame (um a um ou "todos que faltam") e cria cargos próprios. |
+| 4 | Organograma e pessoas | Cria caixas e arrasta para o lugar; caixas sem lugar ficam em "caixas soltas". Cadastra pessoas dentro das caixas. Mostra o que cada caixa vê. |
+| 5 | Temas | Para cada unidade (e para o Corporativo): a caixa que **recebe** cada tema e as que **acompanham**. |
+| 6 | Testar | Simula um ofício (unidade + tema → caixa de destino) e mostra a caixa de uma pessoa ("ver como" do protótipo, só com dados da implantação, sem processos reais). |
+| 7 | Liberar acesso | Conferências (caixa solta, caixa sem ninguém, tema sem caixa, cargo desativado; avisam, não travam, salvo os itens obrigatórios da ativação da 2.5a) e envio dos convites em lote, com confirmação explícita. |
+
+#### Decisões do Rafael (21/12/2026)
+
+- **R1 · Cargos.** Catálogo padrão do Liame (`cargo_padrao`, mantido pela equipe) mais cargos
+  próprios. Cada cargo vale para a entidade toda ou só para uma unidade. Pode ser criado dentro do
+  cadastro da pessoa. Cargo sem ninguém pode ser excluído; em uso, só desativado. **O cargo não muda
+  o que a pessoa vê.**
+- **R2 · Pessoas.** Cadastradas dentro de uma caixa: nome completo, e-mail (é o login), **CPF
+  obrigatório** e cargo. Situação: **A convidar → Convite enviado → Ativa**. Quem entra cria a
+  própria senha no primeiro acesso (fluxo do convite da 2.5b, que não muda).
+- **R3 · Temas.** Em cada unidade, **uma** caixa recebe o tema; outras podem **acompanhar** (veem os
+  processos do tema, mas não são responsáveis). Se a unidade não tem caixa para o tema, vai para a
+  caixa do Corporativo que recebe o tema; se nem essa existir, para a diretoria da unidade. É uma
+  **sugestão de destino** no "Iniciar processo": a pessoa sempre confirma (a IA segue suspensa).
+- **R4 · Visibilidade (regra V).**
+  - **Diretoria Executiva** (caixa diretoria do Corporativo): vê todos os processos de todas as
+    unidades **da própria entidade**. Nenhuma outra caixa do Corporativo vê tudo.
+  - **Diretoria da unidade:** vê todos os processos da unidade.
+  - **Demais caixas, inclusive as do Corporativo:** veem o que está com elas e com as caixas abaixo
+    delas (`ligada_a_id`, em qualquer profundidade), os processos dos temas que acompanham e as
+    caixas do olhinho (R5).
+  - Continua valendo o que já existe: a caixa vê o que passou por ela (andamento), o monitor vê só
+    as unidades atribuídas, e a consulta administrativa não muda.
+- **R5 · Olhinho.** Uma caixa pode receber visão de outras caixas específicas, e das que ficam abaixo
+  delas. É explícito, registrado no registro administrativo, e aparece nos dois lados: "o que esta
+  caixa vê" e "quem mais vê o que está aqui". Só dentro da mesma entidade.
+- **R6 · Clareza na montagem.** A tela sempre diz o que cada caixa vê:
+  - etiqueta nas diretorias ("Vê tudo", "Vê toda a unidade");
+  - painel da caixa com "o que vê" e "quem mais vê";
+  - verde no organograma para o que a caixa selecionada vê;
+  - aviso ao mover uma caixa ("GAD, DG passam a ver o que está em FAT").
+- **R7 · Caixa da pessoa.** Duas abas: **Comigo** (o que está na caixa dela) e a visão ampliada,
+  com o nome da regra que vale para ela ("Minha área e abaixo", "Minha unidade" ou "Todas as
+  unidades"), com a coluna "Por que vejo".
+- **R8 · Convites só no fim.** Ninguém recebe nada durante a montagem. Na etapa 7 a pessoa escolhe
+  quem convidar, vê o total e confirma ("Enviar N convites" → "Confirmar envio").
+
+#### Decisões que ainda são do Rafael (com recomendação)
+
+| # | Decisão | Recomendação |
+|---|---|---|
+| D8 | Como o convite chega à pessoa | **Homologação:** como na v4 (D1), sem e-mail: a etapa 7 gera os links e mostra para copiar e mandar pelo canal da entidade; só domínios fictícios. **Envio por e-mail pelo Liame** (o que o protótipo mostra) **envia dados para fora**: decisão própria antes da produção, com provedor, remetente e texto (era D1a na Caixa das Ideias). |
+| D9 | Quem faz cada etapa | Equipe Liame faz as etapas 1 a 6 em `implantacao` (implantação assistida), com tudo no registro administrativo. Na etapa 7, a equipe emite com justificativa por lote só enquanto a entidade estiver em `implantacao`; depois da ativação, só a administração da entidade convida, como na v4. A regra "Quem concede cada perfil" ganha esse caso. |
+| D10 | Pessoa com dado faltando | Pode ser salva como **rascunho** ("Faltam dados"), para não perder o trabalho; **não pode ser convidada** enquanto faltar e-mail válido, CPF válido ou cargo. |
+| D11 | Testar como integrante na homologação | Hoje: entrar com as contas fictícias do seed numa janela anônima (a conta da equipe nunca vira cliente, regra B1). Proposta pequena: na tela de login **só da homologação** (bloqueio pelo servidor, `LIAME_AMBIENTE`), uma lista "Contas de teste" que preenche o e-mail; a senha continua digitada. Fora da homologação a lista não existe. |
+
+#### Modelo de dados proposto (para a revisão)
+
+| Item | Proposta |
+|---|---|
+| `cargo_padrao` | Catálogo do Liame, sem `entidade_id` (exceção justificada, como `especialidade`). Leitura para todos; escrita só da equipe. |
+| `cargo` | `entidade_id`, `unidade_id` (nulo = entidade toda), `nome`, `cargo_padrao_id` (nulo = próprio), `ativo`. Único por entidade e nome normalizado. |
+| `perfil.cargo_id` | Nulo para os perfis que já existem. Cargo de unidade só em perfil daquela unidade. |
+| `tema_destino` | `entidade_id`, `unidade_id` (nulo = Corporativo), `especialidade_id`, `area_id`. **Um por (entidade, unidade, tema)**; a área precisa ser ativa e da mesma unidade (ou corporativa quando `unidade_id` é nulo). |
+| `tema_acompanhamento` | Mesmas chaves mais `area_id`; várias por tema; a área não pode ser a de destino. |
+| `area_visao_extra` (olhinho) | `entidade_id`, `area_id` (quem vê), `area_alvo_id`, `criado_por`, `criado_em`. Mesma entidade, sem apontar para si, sem duplicar; registro antes → depois. |
+| `area_alcance` | Tabela de fechamento da hierarquia (ancestral, descendente), mantida pelo gatilho do organograma da 2.5a, que já trava a entidade. Evita consulta recursiva dentro do RLS. |
+| `privado.perfil_ve_processo` | Recriada numa migração nova com a regra V, passando por `privado.perfil_vigente`. |
+| `convite` | Nova situação **`a_convidar`**: rascunho sem token e sem `expira_em`. Emitir o lote gera os tokens e muda para `pendente` numa transação. Cada convite leva a caixa (`convite_vinculo`) e o cargo. |
+| `area.especialidade_id` | Mantida como descrição ("especialidade principal"). Quem roteia é `tema_destino`. Pergunta para o Codex: manter, ou migrar para `tema_destino` e deixar de usar. |
+
+**CPF (LGPD).** Finalidade: identificar a pessoa sem ambiguidade dentro da entidade e, no futuro,
+na assinatura eletrônica.
+- Guardado **por entidade** (nunca compartilhado entre entidades), numa tabela própria
+  (`pessoa_cpf`: `entidade_id`, convite ou perfil, CPF, `cpf_hash`).
+- Unicidade por `(entidade_id, cpf_hash)`, com HMAC e chave de servidor.
+- Validação dos dígitos verificadores no banco.
+- Telas mostram **mascarado** (`***.456.789-**`). Número completo só para a administração da
+  entidade, por função própria, e **cada consulta do número completo vai para o registro**.
+- Nunca em log, erro, registro administrativo (só mascarado), seed ou teste (só CPFs fictícios
+  gerados).
+- Pergunta para o Codex: cifrar a coluna (pgcrypto ou Vault) ou basta RLS, função própria e a
+  cifragem do disco do Supabase.
+
+#### Entregas
+
+| Etapa | Resultado | Teste ponta a ponta |
+|---|---|---|
+| 2.5b1 · Estrutura guiada | Etapas 1 a 6 sem pessoas: passo a passo, cargos, organograma visual, temas (destino e acompanhamento), olhinho, regra V, tela "Testar" | Montar uma entidade fictícia, simular ofícios e conferir quem vê cada um |
+| 2.5b2 · Pessoas e liberação | Pessoas nas caixas (A convidar, rascunho), CPF, etapa 7, convites em lote sobre o fluxo da 2.5b da v4, ativação | **Implantação completa até o primeiro processo** |
+| 2.5c · Ver como | Sem mudança | Sem mudança |
+
+#### Testes novos
+
+| Cenário | Prioridade |
+|---|---|
+| Regra V em cada papel: Diretoria Executiva vê toda a entidade e nada de outra; diretoria da unidade vê só a unidade; caixa vê a si, as de baixo, temas acompanhados e olhinho; caixa do Corporativo não vê tudo | Crítica |
+| Mover caixa no organograma muda a visão na requisição seguinte, inclusive com duas edições ao mesmo tempo (`area_alcance` consistente) | Crítica |
+| Olhinho: só na mesma entidade, registrado, removível; ao desativar a caixa alvo, some | Alta |
+| Tema: um destino por unidade (concorrência), destino em área de outra unidade recusado, acompanhamento não pode ser o destino, sugestão unidade → Corporativo → diretoria | Alta |
+| Cargo de unidade recusado em perfil de outra unidade; cargo desativado fora da escolha | Média |
+| CPF: inválido recusado, duplicado na entidade recusado, mesmo CPF em entidades diferentes isolado, número completo só para a administração e com registro, nunca em log | Crítica |
+| `a_convidar` não tem token nem dá acesso; lote emite só os marcados e é atômico; rascunho com dado faltando não é emitido | Alta |
+| Cargo não altera visibilidade | Média |
+| Lista "Contas de teste" não existe fora da homologação (D11, se aprovada) | Alta |
+
 ### Entregas por etapa (I6)
 
 | Etapa | Resultado | Teste ponta a ponta |
@@ -1334,11 +1470,11 @@ Fase 3 IA (segue suspensa até consolidar segurança, organização processual e
 
 - Produção e retenção jurídica do registro.
 - SSO.
-- Organograma gráfico.
+- ~~Organograma gráfico.~~ Entra na v5 (2.5b1).
 - Administração da unidade (D3b).
 - Mudar sigla.
 - Classificação por especialidade (ML).
-- Convite por e-mail (D1a).
+- Convite por e-mail (D1a): volta como decisão D8 da v5, antes da produção.
 
 ### Entrega
 
