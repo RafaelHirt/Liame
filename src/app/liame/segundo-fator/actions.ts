@@ -47,7 +47,7 @@ export async function confirmarCadastro(_: EstadoVerificacao, dados: FormData): 
   const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: r.data.fatorId, code: r.data.codigo });
   if (error) return { mensagem: "Código incorreto ou vencido. Confira a hora do celular e digite o código atual." };
   // O evento é gravado pelo próprio Auth (gatilho); aqui só se confirma que foi o titular.
-  await confirmarAutoriaMfa(supabase, r.data.fatorId);
+  await confirmarAutoriaMfa(supabase, r.data.fatorId, "mfa.fator_cadastrado");
   // Conferência de reserva; se a gravação falhar, a tela avisa e tenta de novo na próxima visita.
   const registrado = await sincronizarRegistroMfa(supabase);
   redirect(registrado ? "/liame/segundo-fator" : "/liame/segundo-fator?registro=pendente");

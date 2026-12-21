@@ -891,7 +891,7 @@ end $$;
 --     caracteres); sem os dois válidos, a operação é recusada. Autoria "declarada".
 --   * Senão: autor nulo, tipo "sistema", autoria "nao_comprovada", com a origem que der para saber
 --     (serviço de autenticação ou banco direto). A aplicação confirma depois, com a sessão do
---     titular, o que ele mesmo fez (public.confirmar_autoria_mfa): um registro a mais, nunca uma
+--     titular, a operação que ele mesmo fez (public.confirmar_autoria_mfa): um registro a mais, nunca uma
 --     alteração do anterior.
 create function privado.registra_fator_mfa() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -961,36 +961,48 @@ create trigger liame_registra_fator after insert or update of status or delete o
 
 -- Confirmação de autoria pela aplicação (3ª auditoria do PR #9). Logo depois de o titular cadastrar
 -- ou remover o próprio fator na tela, o app chama esta função com a sessão dele já no segundo fator
--- (aal2). Ela acrescenta "mfa.autoria_confirmada" (autor = titular, autoria comprovada) para o
--- evento "nao_comprovada" que o serviço de autenticação acabou de gravar. Não vale para recuperação
+-- (aal2), dizendo QUAL operação acabou de fazer. Ela acrescenta "mfa.autoria_confirmada" (autor =
+-- titular, autoria comprovada) para UM único evento: o daquela operação, daquele fator, gravado
+-- pelo serviço de autenticação como "nao_comprovada" (4ª auditoria: confirmar o cadastro nunca
+-- confirma a remoção do mesmo fator, e vice-versa). O estado do Auth precisa bater com a operação
+-- (cadastro: fator verificado do titular; remoção: fator inexistente). Não vale para recuperação
 -- administrativa nem para eventos antigos (janela de 10 minutos), e não confirma duas vezes.
-create function public.confirmar_autoria_mfa(p_fator uuid) returns jsonb
+create function public.confirmar_autoria_mfa(p_fator uuid, p_operacao text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   v_uid uuid := (select auth.uid());
-  r record;
-  v_n integer := 0;
+  v_evento bigint;
 begin
   if v_uid is null or not exists (select 1 from public.equipe_liame e where e.user_id = v_uid and e.ativo)
      or coalesce((select auth.jwt()) ->> 'aal', '') <> 'aal2' then
     return privado.recusar(null, 'mfa.confirmar_autoria', 'sem_permissao');
   end if;
+  if p_fator is null or p_operacao is null or p_operacao not in ('mfa.fator_cadastrado', 'mfa.fator_removido') then
+    return privado.recusar(null, 'mfa.confirmar_autoria', 'pedido_invalido');
+  end if;
+  if p_operacao = 'mfa.fator_cadastrado' and not exists (
+       select 1 from auth.mfa_factors m where m.id = p_fator and m.user_id = v_uid and m.status::text = 'verified') then
+    return jsonb_build_object('ok', true, 'confirmados', 0);
+  end if;
+  if p_operacao = 'mfa.fator_removido' and exists (select 1 from auth.mfa_factors m where m.id = p_fator) then
+    return jsonb_build_object('ok', true, 'confirmados', 0);
+  end if;
   perform pg_advisory_xact_lock(hashtextextended('liame.mfa:' || v_uid::text, 0));
-  for r in
-    select x.id, x.operacao from public.registro_administrativo x
-    where x.alvo_id = p_fator and x.afetado = v_uid and x.operacao in ('mfa.fator_cadastrado', 'mfa.fator_removido')
-      and x.origem = 'servico_autenticacao' and x.autoria = 'nao_comprovada' and x.em > now() - interval '10 minutes'
-      and not exists (select 1 from public.registro_administrativo c
-                      where c.operacao = 'mfa.autoria_confirmada' and c.alvo_id = p_fator and c.depois ->> 'registro' = x.id::text)
-    order by x.id
-  loop
-    insert into public.registro_administrativo
-      (autor, autor_tipo, operacao, alvo_tabela, alvo_id, depois, afetado, origem, autoria)
-    values (v_uid, 'equipe', 'mfa.autoria_confirmada', 'auth.mfa_factors', p_fator,
-            jsonb_build_object('registro', r.id::text, 'operacao', r.operacao), v_uid, 'aplicacao', 'comprovada');
-    v_n := v_n + 1;
-  end loop;
-  return jsonb_build_object('ok', true, 'confirmados', v_n);
+  select x.id into v_evento from public.registro_administrativo x
+  where x.alvo_id = p_fator and x.afetado = v_uid and x.operacao = p_operacao
+    and x.origem = 'servico_autenticacao' and x.autoria = 'nao_comprovada' and x.em > now() - interval '10 minutes'
+    and not exists (select 1 from public.registro_administrativo c
+                    where c.operacao = 'mfa.autoria_confirmada' and c.alvo_id = p_fator and c.depois ->> 'registro' = x.id::text)
+  order by x.id desc
+  limit 1;
+  if v_evento is null then
+    return jsonb_build_object('ok', true, 'confirmados', 0);
+  end if;
+  insert into public.registro_administrativo
+    (autor, autor_tipo, operacao, alvo_tabela, alvo_id, depois, afetado, origem, autoria)
+  values (v_uid, 'equipe', 'mfa.autoria_confirmada', 'auth.mfa_factors', p_fator,
+          jsonb_build_object('registro', v_evento::text, 'operacao', p_operacao), v_uid, 'aplicacao', 'comprovada');
+  return jsonb_build_object('ok', true, 'confirmados', 1);
 end $$;
 
 do $$
@@ -1010,7 +1022,7 @@ begin
     'public.entidades_liame(text, public.situacao_entidade, integer, integer)',
     'public.indicadores_liame()',
     'public.sincronizar_fatores_mfa()',
-    'public.confirmar_autoria_mfa(uuid)'
+    'public.confirmar_autoria_mfa(uuid, text)'
   ] loop
     execute format('revoke all on function %s from public, anon', f);
     execute format('grant execute on function %s to authenticated', f);

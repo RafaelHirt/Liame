@@ -453,41 +453,73 @@ describe("Ambiente Liame: lista, indicadores e segundo fator", () => {
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 0 });
 
       // Confirmação pela aplicação. Eventos do serviço de autenticação (origem que este teste não
-      // consegue produzir pelo gatilho) entram direto no registro: um recente, um antigo.
-      const FS = "f1000000-0000-4000-8000-000000000005";
-      const FA = "f1000000-0000-4000-8000-000000000006";
-      await banco(
-        `insert into registro_administrativo (em, autor, autor_tipo, operacao, alvo_tabela, alvo_id, depois, afetado, origem, autoria)
-         values (now(), null, 'sistema', 'mfa.fator_cadastrado', 'auth.mfa_factors', $1, '{"fator":"Novo"}', $3, 'servico_autenticacao', 'nao_comprovada'),
-                (now() - interval '11 minutes', null, 'sistema', 'mfa.fator_cadastrado', 'auth.mfa_factors', $2, '{"fator":"Velho"}', $3, 'servico_autenticacao', 'nao_comprovada')`,
-        [FS, FA, EQUIPE],
-      );
-      // Só no segundo fator, só o titular, só o recente, uma vez.
-      expect((await um("select public.confirmar_autoria_mfa($1) as r", [FS])).r).toEqual({ ok: false, erro: "sem_permissao" });
+      // consegue produzir pelo gatilho) entram direto no registro antes do fator: o gatilho, ao ver
+      // o evento já gravado, não duplica.
+      const FS = "f1000000-0000-4000-8000-000000000005"; // cadastro recente
+      const FA = "f1000000-0000-4000-8000-000000000006"; // cadastro antigo (fora da janela)
+      const FC = "f1000000-0000-4000-8000-000000000008"; // cadastro e remoção na mesma janela
+      const evento = (id: string, operacao: string, minutos = 0) =>
+        banco(
+          `insert into registro_administrativo (em, autor, autor_tipo, operacao, alvo_tabela, alvo_id, antes, depois, afetado, origem, autoria)
+           values (now() - make_interval(mins => $3), null, 'sistema', $2, 'auth.mfa_factors', $1,
+                   case when $2 = 'mfa.fator_removido' then '{"fator":"X"}'::jsonb end,
+                   case when $2 = 'mfa.fator_cadastrado' then '{"fator":"X"}'::jsonb end,
+                   $4, 'servico_autenticacao', 'nao_comprovada')`,
+          [id, operacao, minutos, EQUIPE],
+        );
+      const fatorVerificado = (id: string) =>
+        peloAuth(
+          `insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at)
+           values ($1, $2, 'X', 'totp', 'verified', now(), now())`,
+          [id, EQUIPE],
+        );
+      await evento(FS, "mfa.fator_cadastrado");
+      await fatorVerificado(FS);
+      await evento(FA, "mfa.fator_cadastrado", 11);
+      await fatorVerificado(FA);
+      await evento(FC, "mfa.fator_cadastrado");
+      await evento(FC, "mfa.fator_removido");
+      const confirmar = async (id: string, operacao: string) =>
+        (await um("select public.confirmar_autoria_mfa($1, $2) as r", [id, operacao])).r;
+      const confirmados = async (id: string) =>
+        (await q("select depois ->> 'operacao' as op from registro_administrativo where operacao = 'mfa.autoria_confirmada' and alvo_id = $1 order by id", [id])).map((r) => r.op);
+      // Só no segundo fator, só operação válida.
+      expect(await confirmar(FS, "mfa.fator_cadastrado")).toEqual({ ok: false, erro: "sem_permissao" });
       await quem(EQUIPE, { aal: "aal2" });
-      expect((await um("select public.confirmar_autoria_mfa($1) as r", [FS])).r).toEqual({ ok: true, confirmados: 1 });
-      expect((await um("select public.confirmar_autoria_mfa($1) as r", [FS])).r).toEqual({ ok: true, confirmados: 0 });
-      expect((await um("select public.confirmar_autoria_mfa($1) as r", [FA])).r).toEqual({ ok: true, confirmados: 0 });
-      // Nem o que foi gravado fora do serviço de autenticação (ex.: SQL), ainda que recente.
-      expect((await um("select public.confirmar_autoria_mfa($1) as r", [F2])).r).toEqual({ ok: true, confirmados: 0 });
-      const conf = await um("select autor, autor_tipo, afetado, origem, autoria, depois from registro_administrativo where operacao = 'mfa.autoria_confirmada'");
+      expect(await confirmar(FS, "outra.coisa")).toEqual({ ok: false, erro: "pedido_invalido" });
+      // Cadastro recente: confirma uma vez; a operação errada (fator ainda existe) não confirma nada.
+      expect(await confirmar(FS, "mfa.fator_removido")).toEqual({ ok: true, confirmados: 0 });
+      expect(await confirmar(FS, "mfa.fator_cadastrado")).toEqual({ ok: true, confirmados: 1 });
+      expect(await confirmar(FS, "mfa.fator_cadastrado")).toEqual({ ok: true, confirmados: 0 });
+      expect(await confirmados(FS)).toEqual(["mfa.fator_cadastrado"]);
+      // Fora da janela de 10 minutos: nada.
+      expect(await confirmar(FA, "mfa.fator_cadastrado")).toEqual({ ok: true, confirmados: 0 });
+      // 4ª auditoria: cadastro e remoção do mesmo fator na mesma janela. Confirmar a remoção
+      // confirma só a remoção; o cadastro continua com autor não comprovado (e, sem o fator no
+      // Auth, não pode mais ser confirmado).
+      expect(await confirmar(FC, "mfa.fator_removido")).toEqual({ ok: true, confirmados: 1 });
+      expect(await confirmar(FC, "mfa.fator_removido")).toEqual({ ok: true, confirmados: 0 });
+      expect(await confirmar(FC, "mfa.fator_cadastrado")).toEqual({ ok: true, confirmados: 0 });
+      expect(await confirmados(FC)).toEqual(["mfa.fator_removido"]);
+      const conf = await um("select autor, autor_tipo, afetado, origem, autoria, depois from registro_administrativo where operacao = 'mfa.autoria_confirmada' and alvo_id = $1", [FC]);
       expect(conf).toMatchObject({ autor: EQUIPE, autor_tipo: "equipe", afetado: EQUIPE, origem: "aplicacao", autoria: "comprovada" });
-      expect(conf.depois.operacao).toBe("mfa.fator_cadastrado");
-      // O evento original continua como estava (só inclusão).
-      expect(await um("select autor, autoria from registro_administrativo where operacao = 'mfa.fator_cadastrado' and alvo_id = $1", [FS])).toEqual({
-        autor: null, autoria: "nao_comprovada",
-      });
-      // Outro titular não confirma o evento de alguém.
+      const remocao = await um("select id from registro_administrativo where operacao = 'mfa.fator_removido' and alvo_id = $1", [FC]);
+      expect(conf.depois).toEqual({ registro: String(remocao.id), operacao: "mfa.fator_removido" });
+      // Os eventos originais continuam como estavam (só inclusão).
+      expect(await q("select operacao, autor, autoria from registro_administrativo where operacao like 'mfa.fator_%' and alvo_id = $1 order by id", [FC])).toEqual([
+        { operacao: "mfa.fator_cadastrado", autor: null, autoria: "nao_comprovada" },
+        { operacao: "mfa.fator_removido", autor: null, autoria: "nao_comprovada" },
+      ]);
+      // Nem o que foi gravado fora do serviço de autenticação (ex.: SQL), ainda que recente.
+      expect(await confirmar(F2, "mfa.fator_cadastrado")).toEqual({ ok: true, confirmados: 0 });
+      // Outro integrante da equipe não confirma evento de outra pessoa.
       const OUTRA = "5f000000-0000-4000-8000-000000000012";
       await banco("insert into auth.users (id, email) values ($1, 'recupera@equipe.liame.test')", [OUTRA]);
       await banco("insert into equipe_liame (user_id, nome) values ($1, 'Quem recupera (fictícia)')", [OUTRA]);
-      await banco(
-        `insert into registro_administrativo (autor, autor_tipo, operacao, alvo_tabela, alvo_id, depois, afetado, origem, autoria)
-         values (null, 'sistema', 'mfa.fator_cadastrado', 'auth.mfa_factors', 'f1000000-0000-4000-8000-000000000007', '{"fator":"X"}', $1, 'servico_autenticacao', 'nao_comprovada')`,
-        [EQUIPE],
-      );
+      const FO = "f1000000-0000-4000-8000-000000000007";
+      await evento(FO, "mfa.fator_removido");
       await quem(OUTRA, { aal: "aal2" });
-      expect((await um("select public.confirmar_autoria_mfa('f1000000-0000-4000-8000-000000000007') as r")).r).toEqual({ ok: true, confirmados: 0 });
+      expect(await confirmar(FO, "mfa.fator_removido")).toEqual({ ok: true, confirmados: 0 });
       await quem(EQUIPE, { aal: "aal2" });
 
       // 3ª auditoria: remoção feita fora da aplicação (ex.: SQL no painel), sem sessão de ninguém.
@@ -517,10 +549,8 @@ describe("Ambiente Liame: lista, indicadores e segundo fator", () => {
         justificativa: "Celular e contingência perdidos; identidade conferida por vídeo.",
       });
       await quem(EQUIPE, { aal: "aal2" });
-      expect((await um("select public.confirmar_autoria_mfa($1) as r", [F2])).r).toEqual({ ok: true, confirmados: 0 });
-      // A conferência não duplica o que o gatilho gravou; só acusa os três eventos inseridos à mão
-      // acima, cujos fatores não existem no Auth (removidos, autor não comprovado).
-      expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 3 });
+      expect((await um("select public.confirmar_autoria_mfa($1, 'mfa.fator_removido') as r", [F2])).r).toEqual({ ok: true, confirmados: 0 });
+      // A conferência não duplica o que o gatilho e os eventos acima já gravaram.
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 0 });
 
       // Nunca o segredo.
@@ -535,7 +565,7 @@ describe("Ambiente Liame: lista, indicadores e segundo fator", () => {
       // Fora da equipe, a conferência e a confirmação são recusadas; integrante desativado também.
       await quem(U.marta, { aal: "aal2" });
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: false, erro: "sem_permissao" });
-      expect((await um("select public.confirmar_autoria_mfa($1) as r", [F2])).r).toEqual({ ok: false, erro: "sem_permissao" });
+      expect((await um("select public.confirmar_autoria_mfa($1, 'mfa.fator_removido') as r", [F2])).r).toEqual({ ok: false, erro: "sem_permissao" });
       await banco("update equipe_liame set ativo = false where user_id = $1", [EQUIPE]);
       await quem(EQUIPE, { aal: "aal2" });
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: false, erro: "sem_permissao" });

@@ -20,8 +20,13 @@ export async function sincronizarRegistroMfa(supabase: Cliente): Promise<boolean
  * O Auth grava o evento sem dizer quem pediu; sem esta confirmação ele fica "autor não comprovado",
  * o que continua verdadeiro. Por isso uma falha aqui não interrompe nada.
  */
-export async function confirmarAutoriaMfa(supabase: Cliente, fatorId: string): Promise<void> {
-  await supabase.rpc("confirmar_autoria_mfa", { p_fator: fatorId });
+export async function confirmarAutoriaMfa(
+  supabase: Cliente,
+  fatorId: string,
+  operacao: "mfa.fator_cadastrado" | "mfa.fator_removido",
+): Promise<void> {
+  // Uma operação, um evento: confirmar o cadastro nunca confirma a remoção do mesmo fator.
+  await supabase.rpc("confirmar_autoria_mfa", { p_fator: fatorId, p_operacao: operacao });
 }
 
 export const AVISO_REGISTRO_MFA_PENDENTE =

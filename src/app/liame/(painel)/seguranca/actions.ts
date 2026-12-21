@@ -22,7 +22,7 @@ export async function removerFator(_: EstadoForm, dados: FormData): Promise<Esta
   const supabase = await criarClienteServidor();
   const { error } = await supabase.auth.mfa.unenroll({ factorId: fator.id });
   if (error) return { mensagem: "Não foi possível remover o fator. Tente de novo." };
-  await confirmarAutoriaMfa(supabase, fator.id);
+  await confirmarAutoriaMfa(supabase, fator.id, "mfa.fator_removido");
   const registrado = await sincronizarRegistroMfa(supabase);
   redirect(registrado ? "/liame/segundo-fator" : "/liame/segundo-fator?registro=pendente");
 }
