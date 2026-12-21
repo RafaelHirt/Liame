@@ -7,6 +7,7 @@ import { perfilEmUso } from "@/lib/atuacao";
 import { carregarEstrutura } from "@/lib/estrutura";
 import { hojeISO } from "@/lib/prazo";
 import { obterSessao } from "@/lib/sessao";
+import { criarClienteServidor } from "@/lib/supabase/server";
 import { autuarProcesso } from "../actions";
 import { FormNovoProcesso } from "./form-nova";
 
@@ -17,7 +18,13 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
   const como = Array.isArray(params.como) ? params.como[0] : params.como;
   const s = await obterSessao();
   const perfil = perfilEmUso(s, como);
-  const { unidades, areas, orgaos } = await carregarEstrutura(s.entidade.id);
+  const supabase = await criarClienteServidor();
+  const [{ unidades, areas, orgaos }, temas, rotas] = await Promise.all([
+    carregarEstrutura(s.entidade.id),
+    supabase.from("especialidade").select("id, nome").eq("ativa", true).order("nome").order("id").limit(1000),
+    // Mesma regra do Testar da implantação (I3): unidade + tema → caixa que recebe.
+    supabase.rpc("destinos_sugeridos", { p_entidade: s.entidade.id }),
+  ]);
 
   if (!perfil) {
     return (
@@ -49,6 +56,8 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
         hoje={hojeISO()}
         unidades={unidadesPermitidas.map((u) => ({ id: u.id, rotulo: `${s.entidade.sigla}/${u.sigla} · ${u.nome}` }))}
         orgaos={orgaos.filter((o) => o.ativo).map((o) => ({ id: o.id, rotulo: `${o.sigla} · ${o.nome}` }))}
+        temas={(temas.data ?? []) as { id: string; nome: string }[]}
+        rotas={((rotas.data ?? []) as { unidade_id: string | null; especialidade_id: string; area_id: string | null; motivo: string }[]).filter((r) => r.area_id)}
         areas={areas
           .filter((a) => a.disponivel)
           .map((a) => ({ id: a.id, caminho: a.caminho, nome: a.nome, unidade_id: a.unidade_id, e_diretoria: a.e_diretoria }))}

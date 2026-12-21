@@ -55,6 +55,18 @@ jobs:
             --override-name api.url=NEXT_PUBLIC_SUPABASE_URL,auth.publishable_key=NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,db.url=DATABASE_URL \
             | grep -E '^(NEXT_PUBLIC_SUPABASE_URL|NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY|DATABASE_URL)=' \
             | sed -E 's/="(.*)"$/=\1/' >> "$GITHUB_ENV"
+      # Fase 2.5b1: chave secreta do Supabase LOCAL (gerada a cada execução, nunca versionada), só
+      # para o aceite de convite criar a conta de teste nos fluxos. Usa a chave nova (sb_secret_);
+      # sem ela, a service_role local.
+      - name: Chave secreta do Supabase local (aceite de convite nos fluxos)
+        run: |
+          supabase status -o env > "$RUNNER_TEMP/supabase.env"
+          chave=$(grep -E '^SECRET_KEY=' "$RUNNER_TEMP/supabase.env" | head -1 | sed -E 's/^[A-Z_]+="?([^"]*)"?$/\1/')
+          [ -n "$chave" ] || chave=$(grep -E '^SERVICE_ROLE_KEY=' "$RUNNER_TEMP/supabase.env" | head -1 | sed -E 's/^[A-Z_]+="?([^"]*)"?$/\1/')
+          rm -f "$RUNNER_TEMP/supabase.env"
+          [ -n "$chave" ] || { echo "Chave secreta local não encontrada"; exit 1; }
+          echo "::add-mask::$chave"
+          echo "SUPABASE_SECRET_KEY=$chave" >> "$GITHUB_ENV"
       - run: npm ci
       - name: Testes de banco (RLS)
         run: npm run test:db

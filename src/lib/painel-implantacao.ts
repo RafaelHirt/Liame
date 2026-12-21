@@ -21,9 +21,3 @@ export function progressoPainel(painel: ItemPainel[]): { feitos: number; total: 
     faltam: obrigatorios.filter((i) => !i.ok).map((i) => i.rotulo),
   };
 }
-
-/** A única pendência obrigatória é o administrador (fim esperado da 2.5a: convites vêm na 2.5b). */
-export function soFaltaAdministrador(painel: ItemPainel[]): boolean {
-  const faltam = painel.filter((i) => i.obrigatoria && !i.ok).map((i) => i.etapa);
-  return faltam.length === 1 && faltam[0] === "administrador";
-}

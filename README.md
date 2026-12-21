@@ -88,6 +88,19 @@ cadastrados** (o principal e o de contingência); no primeiro acesso a tela pede
 - Homologação: a faixa "Ambiente de homologação · dados fictícios" aparece com
   `NEXT_PUBLIC_LIAME_AMBIENTE=homologacao` (só visual; nenhuma proteção depende dela).
 
+### Implantação em 7 etapas (Fase 2.5b1)
+
+Em `/liame/entidades/<id>`: Entidade → Unidades → Cargos → Organograma e pessoas → Temas → Testar →
+Liberar acesso. Na última etapa a equipe gera **links de convite** (D8: em homologação não há e-mail;
+o link é copiado e entregue à mão). O token vai no fragmento (`/convite#…`), aparece uma única vez e
+não é gravado em registro nenhum.
+
+- Aceitar convite cria a conta da pessoa e precisa de `SUPABASE_SECRET_KEY` **só no servidor**
+  (nunca `NEXT_PUBLIC_`). Local: copie a *Secret key* do `supabase status` para `.env.local`.
+  Netlify: variável só no contexto de produção da homologação (passo do Rafael).
+- Em homologação, o banco só aceita e-mails de domínios de teste (`plataforma_config`, padrão
+  `liame.test`).
+
 ## Testes
 
 ```bash

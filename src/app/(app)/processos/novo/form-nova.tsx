@@ -7,10 +7,17 @@ import { TIPOS_DEMANDA } from "@/lib/demanda";
 
 type Opcao = { id: string; rotulo: string };
 type AreaOpcao = { id: string; caminho: string; nome: string; unidade_id: string | null; e_diretoria: boolean };
+type Rota = { unidade_id: string | null; especialidade_id: string; area_id: string | null; motivo: string };
+
+const MOTIVO: Record<string, string> = {
+  destino_unidade: "caixa que recebe o tema na unidade",
+  destino_corporativo: "a unidade não tem caixa para o tema; vai para a do Corporativo",
+  diretoria_unidade: "nenhuma caixa recebe o tema; vai para a diretoria",
+};
 
 const rotuloCampo = "mb-1 block text-xs font-medium uppercase tracking-wide text-apagado";
 
-export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, areas, hoje }: {
+export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, areas, hoje, temas = [], rotas = [] }: {
   acao: (estado: EstadoForm, dados: FormData) => Promise<EstadoForm>;
   perfilId: string;
   minhaArea: string;
@@ -18,12 +25,31 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
   orgaos: Opcao[];
   areas: AreaOpcao[];
   hoje: string;
+  temas?: { id: string; nome: string }[];
+  rotas?: Rota[];
 }) {
   const [estado, enviar, pendente] = useActionState(acao, null);
   const [unidade, setUnidade] = useState(unidades.length === 1 ? unidades[0]!.id : "");
   const [prazoTipo, setPrazoTipo] = useState<"corridos" | "uteis" | "data_fixa">("corridos");
   const [recebidoEm, setRecebidoEm] = useState(hoje);
-  const daUnidade = areas.filter((a) => a.unidade_id === unidade);
+  const [tema, setTema] = useState("");
+  const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
+  const [sugerida, setSugerida] = useState<string | null>(null);
+  // Áreas da unidade e do Corporativo (o tema pode ir para uma caixa corporativa).
+  const daUnidade = areas.filter((a) => a.unidade_id === unidade || a.unidade_id === null);
+  const rota = tema && unidade ? rotas.find((r) => r.unidade_id === unidade && r.especialidade_id === tema) : undefined;
+
+  // O tema sugere a caixa (a pessoa confere e pode desmarcar). Troca só a sugestão anterior.
+  const sugerir = (novoTema: string, novaUnidade: string) => {
+    const r = novoTema && novaUnidade ? rotas.find((x) => x.unidade_id === novaUnidade && x.especialidade_id === novoTema) : undefined;
+    setMarcadas((m) => {
+      const n = new Set(m);
+      if (sugerida) n.delete(sugerida);
+      if (r?.area_id) n.add(r.area_id);
+      return n;
+    });
+    setSugerida(r?.area_id ?? null);
+  };
 
   return (
     <form action={enviar} className="grid gap-6 lg:grid-cols-[1fr_380px]">
@@ -92,7 +118,18 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
         <h2 className="text-[13px] font-semibold uppercase tracking-wide text-tinta-2">Encaminhamento</h2>
         <label className="block">
           <span className={rotuloCampo}>Unidade</span>
-          <select name="unidade_id" required value={unidade} onChange={(e) => setUnidade(e.target.value)} className={estiloCampo}>
+          <select
+            name="unidade_id"
+            required
+            value={unidade}
+            onChange={(e) => {
+              setUnidade(e.target.value);
+              setMarcadas(new Set());
+              setSugerida(null);
+              sugerir(tema, e.target.value);
+            }}
+            className={estiloCampo}
+          >
             <option value="" disabled>Escolha</option>
             {unidades.map((u) => <option key={u.id} value={u.id}>{u.rotulo}</option>)}
           </select>
@@ -131,6 +168,34 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
           </p>
         </fieldset>
 
+        {temas.length > 0 && (
+          <div>
+            <label className="block">
+              <span className={rotuloCampo}>Tema (opcional)</span>
+              <select
+                value={tema}
+                onChange={(e) => {
+                  setTema(e.target.value);
+                  sugerir(e.target.value, unidade);
+                }}
+                aria-describedby="destino-sugerido"
+                className={estiloCampo}
+              >
+                <option value="">Sem tema</option>
+                {temas.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.nome}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p id="destino-sugerido" className="mt-1 text-xs text-info" data-testid="destino-sugerido" aria-live="polite">
+              {rota?.area_id &&
+                `Sugestão: ${areas.find((a) => a.id === rota.area_id)?.caminho ?? "caixa"} (${MOTIVO[rota.motivo] ?? "pela configuração da entidade"}). Confira antes de iniciar.`}
+            </p>
+          </div>
+        )}
+
         <fieldset>
           <legend className={rotuloCampo}>Áreas para providências</legend>
           {!unidade ? (
@@ -139,7 +204,21 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
             <div className="max-h-56 space-y-1.5 overflow-y-auto text-sm">
               {daUnidade.map((a) => (
                 <label key={a.id} className="flex items-center gap-2">
-                  <input type="checkbox" name="areas" value={a.id} aria-label={`Providências: ${a.caminho}`} />
+                  <input
+                    type="checkbox"
+                    name="areas"
+                    value={a.id}
+                    checked={marcadas.has(a.id)}
+                    onChange={(e) =>
+                      setMarcadas((m) => {
+                        const n = new Set(m);
+                        if (e.target.checked) n.add(a.id);
+                        else n.delete(a.id);
+                        return n;
+                      })
+                    }
+                    aria-label={`Providências: ${a.caminho}`}
+                  />
                   <span className="font-mono text-xs">{a.caminho}</span>
                   <span className="truncate text-xs text-apagado">{a.nome}</span>
                 </label>

@@ -1,7 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const ROTAS_PUBLICAS = ["/login"];
+// /convite: quem recebe o link ainda não tem conta (Fase 2.5b1).
+const ROTAS_PUBLICAS = ["/login", "/convite"];
 
 /** Renova a sessão do Supabase a cada navegação e protege as rotas internas. */
 export async function proxy(request: NextRequest) {
