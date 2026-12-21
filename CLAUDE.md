@@ -30,6 +30,88 @@ Saúde) e as **entidades gestoras** (OS, fundações) que administram **unidades
 - **Painel da diretoria:** abertos, vencidos, % respondido no prazo, tempo médio de resposta, onde
   está parado (por unidade e área), por órgão de origem, status de cada processo, exportação PDF.
 
+## Diretriz fundamental: o SEI é a referência processual (Rafael, 21/12/2026)
+
+O SEI é a **principal referência funcional e processual** do Liame. É um sistema consolidado,
+usado há mais de uma década por muitos órgãos públicos. Sua lógica deve ser estudada e entendida
+antes de criarmos regras próprias.
+
+O objetivo do Liame é uma experiência moderna, intuitiva, rápida e adequada às entidades de saúde,
+**preservando a lógica processual consolidada do SEI**:
+- um servidor que já usa o SEI deve pensar: "eu já sei usar isso, só que aqui é muito mais fácil";
+- um diretor deve pensar: "finalmente consigo saber o que está acontecendo na minha instituição".
+
+**Fontes:**
+- [Manual oficial do SEI](https://manuais.processoeletronico.gov.br/pt-br/latest/SEI/index.html).
+  O site recusa leitura automatizada (HTTP 403). Quando um agente precisar de uma seção, pede o
+  trecho ao Rafael.
+- Resumo do Manual do Usuário 2.5.1, enviado pelo Rafael: `docs/sei-referencia.md`.
+- Comparativo do que o Liame faz hoje: `docs/COMPARATIVO-SEI-LIAME.md`.
+
+**Princípios do produto:**
+1. **SEI como referência processual:** preservar a lógica que os servidores já conhecem.
+2. **Usabilidade moderna:** menos cliques, aprendizado fácil.
+3. **Segurança nos bastidores:** o sistema protege os dados sem interromper o usuário.
+4. **Gestão como diferencial:** diretores e monitores acompanham e cobram os processos.
+
+**Regras permanentes de desenvolvimento:**
+1. Antes de planejar qualquer funcionalidade processual, consultar a seção correspondente do
+   manual oficial do SEI e citá-la no plano.
+2. Preservar a lógica de tramitação, criação de documentos, recebimento, atribuição, conclusão,
+   reabertura, ciência, retorno programado e demais operações consolidadas.
+3. Toda divergência funcional relevante em relação ao SEI é identificada, justificada e levada ao
+   Rafael para decisão **antes** da implementação.
+4. Não acrescentar bloqueios, confirmações, justificativas, permissões ou etapas sem necessidade
+   concreta.
+5. Preferir **alertas informativos** quando a situação não compromete a segurança, a integridade
+   dos documentos ou uma obrigação legal.
+6. Implementar os controles de segurança de preferência nos bastidores (banco, RLS, registro),
+   preservando a fluidez.
+7. Preservar o isolamento entre entidades, a LGPD, a autenticidade dos documentos e a
+   rastreabilidade das operações.
+8. Velocidade e simplicidade são requisitos do produto.
+9. Melhorias visuais e de usabilidade são bem-vindas, desde que preservem a lógica processual.
+10. Quando algo não existe no SEI, investigar por quê antes de propor. A ausência também pode ser
+    uma decisão consciente de produto.
+
+**Segurança × burocracia.** Bloquear é para o que compromete:
+- o isolamento entre entidades;
+- a integridade de documento definitivo;
+- obrigação legal;
+- a identidade na assinatura.
+
+O resto vira alerta. Exemplos:
+
+| Situação | Comportamento |
+|---|---|
+| Encaminhar processo | Escolher o destino e enviar |
+| Processo vencido | Alertar e permitir a tramitação |
+| Trocar de caixa | Um clique |
+| Elaborar despacho | Abrir o editor direto |
+| Processo atribuído a um colega | Quem tem competência atua |
+| Prazo interno depois do prazo do órgão | Alertar |
+| Abrir processo | Registrar o recebimento automaticamente |
+| Dados de outra entidade sem autorização | Bloquear |
+| Alterar documento definitivo | Bloquear |
+| Assinar documento | Confirmar a identidade conforme a regra de assinatura |
+
+**Onde o Liame é deliberadamente diferente do SEI:**
+- implantação guiada em sete etapas;
+- organograma visual;
+- **autoridade operacional hierárquica descendente automática**;
+- alertas de prazo e acompanhamento preventivo;
+- painel executivo da diretoria;
+- monitor Liame com huddles;
+- IA que lê, classifica e sugere encaminhamento (a pessoa sempre confirma);
+- recebimento de ofícios integrado (futuro);
+- visão consolidada da entidade.
+
+**Decisão do Rafael sobre hierarquia.** Quem tem autoridade operacional sobre uma caixa atua nas
+caixas subordinadas, inclusive para criar documentos, encaminhar e movimentar processos, sem
+cadastrar permissões em cada subordinada. É uma melhoria deliberada sobre o modelo de permissões do
+SEI. **Não criar camada de autorização por cargo nem exigir configuração adicional sem aprovação
+do Rafael.**
+
 ## Referências no repositório
 
 - `docs/prototipo/index.html` — **protótipo aprovado** (HTML único, dados fictícios). Define telas,
@@ -40,7 +122,7 @@ Saúde) e as **entidades gestoras** (OS, fundações) que administram **unidades
 - **Tramitação segue a lógica do SEI** (processo com número próprio, árvore de documentos,
   despacho, envio para várias unidades, manter aberto na área, concluir na área, ciência,
   recebimento, atribuição, retorno programado, minuta). Resumo das regras do manual em
-  `docs/sei-referencia.md`; na dúvida, consultar o [manual público do SEI](https://manuais.processoeletronico.gov.br/pt-br/latest/SEI/index.html).
+  `docs/sei-referencia.md`; comparativo em `docs/COMPARATIVO-SEI-LIAME.md`; ver "Diretriz fundamental" acima.
 - **Visual é padrão próprio do Liame** (tokens em `src/app/globals.css`, componentes em
   `src/components/ui.tsx`). O protótipo define fluxo e vocabulário, não pixel a pixel.
 
@@ -276,6 +358,10 @@ Senha de todos: `LiameDemo2026`.
 O revisor lê este arquivo, revisa o PR contra `main` e entrega apontamentos marcados como
 BLOQUEANTE, IMPORTANTE ou SUGESTÃO, na ordem: segurança/isolamento, LGPD, regras do produto,
 casos de borda, testes, clareza. Veredito: APROVAR, APROVAR COM AJUSTES ou PEDIR MUDANÇAS.
+
+Em toda funcionalidade processual, o revisor também confere a aderência ao SEI ("Diretriz
+fundamental"): divergência sem justificativa e bloqueio, confirmação, justificativa ou etapa sem
+necessidade concreta são apontamentos.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
