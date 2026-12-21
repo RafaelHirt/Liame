@@ -2,6 +2,15 @@
 
 Estado em 19/12/2026, branch `claude/fase-0-planejamento`.
 
+## Diretriz fundamental: o SEI é a referência processual (Rafael, 21/12/2026)
+
+Toda fase segue o SEI (Manual do Usuário; resumo em `docs/sei-referencia.md`; comparativo em
+`docs/COMPARATIVO-SEI-LIAME.md`): consultar o manual antes de planejar, preservar a lógica do SEI,
+justificar e levar ao Rafael qualquer divergência antes de implementar, e não criar bloqueio,
+confirmação, justificativa, permissão ou etapa que o SEI não tem sem necessidade real (isolamento,
+integridade de documento, obrigação legal ou identidade na assinatura). Preferir alertas a travas;
+segurança nos bastidores. Texto completo no `AGENTS.md`.
+
 ## O que já existe
 
 | Item | Situação |
@@ -1253,141 +1262,404 @@ alimentada por funções que devolvem só os campos permitidos.
   (`plataforma_config`, só por SQL).
 - Faixa fixa: "Vendo como Fulano · só leitura · encerra em 23 min · Encerrar".
 
-### v5 · Implantação guiada (protótipo do Rafael, 21/12/2026; aguarda revisão do Codex)
+### v6 · Implantação guiada e autoridade hierárquica (21/12/2026; aguarda auditoria do Codex)
 
-O Rafael montou e testou um **protótipo interativo**, com dados fictícios, de como quer implantar
-um cliente. O protótipo **não é código do Liame** e não vai para o repositório: serve só para fixar
-o comportamento. Esta seção descreve o que ele aprovou e o que isso muda no plano.
+A v6 junta três coisas:
+1. a **auditoria do Codex sobre a v5**, consolidada pelo Rafael em 12 apontamentos (A1 a A12;
+   tabela de rastreabilidade no fim);
+2. a **diretriz fundamental** do Rafael: o SEI é a referência processual, sem burocracia
+   desnecessária (texto completo no `AGENTS.md`; comparativo em `docs/COMPARATIVO-SEI-LIAME.md`,
+   PR próprio);
+3. a **decisão do Rafael sobre hierarquia**: quem tem autoridade sobre uma caixa atua nas caixas
+   abaixo dela.
 
-**É mudança no modelo de dados central e na regra de visibilidade.** Por isso o caminho é: revisão
-do Codex → aprovação do Rafael → implementação. Migrações novas e aditivas. A 2.5a, já incorporada
-(PR #9), não é editada.
+O que a v4 e a v5 aprovaram continua valendo, salvo o que esta seção substitui expressamente.
 
-**O que muda em relação à v4:**
+**É mudança no modelo de dados central e nas regras de acesso.** O caminho é: auditoria do Codex →
+aprovação do Rafael → implementação. Migrações novas e aditivas. A 2.5a, já incorporada no PR #9,
+não é editada. Até lá: só planejamento e documentação. Nenhum código, nenhuma mudança no Supabase
+hospedado, nenhum merge, Fase 3 suspensa.
 
-| v4 | v5 |
+Nomes na tela × nomes no banco:
+- **caixa** = `area`;
+- **tema** = `especialidade`;
+- **lotação** = `perfil` com área;
+- **caixa de atuação** = a caixa em nome da qual a pessoa age agora;
+- **olhinho** = visão extra de uma caixa sobre outra.
+
+#### O que muda em relação à v4
+
+| v4 | v6 |
 |---|---|
-| "O organograma não dá acesso a processos" (seção Organograma) | **Passa a dar.** A posição da caixa no organograma define o que ela vê (regra V abaixo). |
+| "O organograma não dá acesso a processos" | **Dá.** O organograma define o que cada caixa vê (regra V) e onde cada pessoa pode atuar (herança H). |
 | Organograma gráfico na Caixa das Ideias | Entra: montagem visual, arrastando caixas. |
-| Convite emitido um a um | Pessoas pré-cadastradas ("A convidar") e convites emitidos **em lote**, na etapa final. |
-| Sem cargos | Cadastro de cargos (catálogo padrão do Liame mais os da entidade). |
-| Especialidade só descreve a área | A especialidade vira **tema**: define a caixa que recebe o ofício em cada unidade. |
-| 2.5b única | 2.5b1 (estrutura guiada) e 2.5b2 (pessoas e liberação de acesso). A 2.5c ("ver como") não muda. |
+| Convite emitido um a um | Pré-cadastro ("A convidar") e emissão **em lote** na etapa final. |
+| Sem cargos | Cargos: catálogo padrão do Liame mais os da entidade. Cargo **não** dá permissão. |
+| Especialidade só descreve a área | Especialidade vira **tema**, com a caixa de destino por unidade. |
+| Atuar só na área do próprio perfil | Atuar na própria caixa **e nas subordinadas** (herança H), sem cadastrar perfil em cada uma. |
+| 2.5b única | 2.5b1 estrutura, 2.5b2 autoridade hierárquica, 2.5b3 pessoas e convites. A 2.5c ("ver como") não muda. |
 
-Nome na tela × nome no banco: **caixa** = `area`; **tema** = `especialidade`; **olhinho** = visão
-extra de uma caixa sobre outra.
+#### A diretriz aplicada a este plano
+
+Pela diretriz, bloqueio, confirmação e justificativa só se justificam quando protegem o isolamento
+entre entidades, a integridade de documento definitivo, uma obrigação legal ou a identidade na
+assinatura. Conferência do plano:
+
+| Controle | Decisão | Por quê |
+|---|---|---|
+| Isolamento entre entidades, RLS, revogação imediata, registro | Mantido, nos bastidores | Segurança sem custo para o usuário |
+| Herança automática, sem perfil por subordinada | Adotado | Decisão do Rafael; menos configuração |
+| Trocar para uma caixa subordinada | Um clique no seletor, sem confirmação | Como trocar de unidade no SEI (§2.2) |
+| Superior atuando em processo atribuído a outro | Permitido | Atribuição não impede quem tem competência (SEI §4.2) |
+| Mover caixa no organograma | **Mostrar o impacto antes de soltar e oferecer Desfazer**, sem janela de confirmação | A2/A5 pedem o impacto antes; a diretriz pede sem etapa extra. Atende os dois. |
+| Envio dos convites | Confirmação explícita, uma vez por lote | Envia dados para fora (regra do projeto) |
+| Justificativa da equipe por lote de convites na implantação (D9) | Mantida | Ato raro, de alto impacto, feito pela equipe Liame |
+| CPF obrigatório | Mantido como decisão do Rafael; necessidade documentada (D13) | LGPD exige finalidade e base legal |
+| Conferências da etapa 7 | Avisos, não travas, salvo os requisitos de ativação da v4 | Alertas em vez de bloqueios |
+| Desativar caixa que recebe um tema | Pede o substituto na mesma tela, já sugerindo a caixa de cima | Evita ofício sem destino; ato administrativo raro |
 
 #### Fluxo da implantação (7 etapas)
 
-Começa em `/liame` › Entidades › **Nova entidade**. A página da entidade em implantação passa a ser
-um passo a passo, que substitui o painel de implantação da 2.5a (os itens do painel viram as
-conferências da etapa 7). Dá para ir e voltar entre as etapas; **cada ação é gravada na hora**, então
-sair no meio e voltar depois retoma de onde parou.
+Começa em `/liame` › Entidades › **Nova entidade**. A página da entidade em implantação vira um
+passo a passo, que substitui o painel de implantação da 2.5a: os itens do painel viram as
+conferências da etapa 7.
+- Dá para ir e voltar entre as etapas.
+- **Cada ação é gravada na hora**: sair no meio e voltar depois retoma de onde parou.
+- O cabeçalho de cada etapa mostra as pendências dela.
 
 | # | Etapa | O que faz |
 |---|---|---|
-| 1 | Entidade | Nome, sigla, CNPJ. Cria junto o **Corporativo** com a caixa **Diretoria Executiva**. Dados do contrato (início, valor) ficam para depois. |
-| 2 | Unidades | Lista e cria unidades. Cada unidade nasce com a caixa **Diretoria**. Excluir só unidade vazia (só a diretoria, sem pessoas nem processos); o resto desativa. |
-| 3 | Cargos | Importa do catálogo padrão do Liame (um a um ou "todos que faltam") e cria cargos próprios. |
-| 4 | Organograma e pessoas | Cria caixas e arrasta para o lugar; caixas sem lugar ficam em "caixas soltas". Cadastra pessoas dentro das caixas. Mostra o que cada caixa vê. |
-| 5 | Temas | Para cada unidade (e para o Corporativo): a caixa que **recebe** cada tema e as que **acompanham**. |
-| 6 | Testar | Simula um ofício (unidade + tema → caixa de destino) e mostra a caixa de uma pessoa ("ver como" do protótipo, só com dados da implantação, sem processos reais). |
-| 7 | Liberar acesso | Conferências (caixa solta, caixa sem ninguém, tema sem caixa, cargo desativado; avisam, não travam, salvo os itens obrigatórios da ativação da 2.5a) e envio dos convites em lote, com confirmação explícita. |
+| 1 | Entidade | Nome, sigla, CNPJ. Cria junto o **Corporativo** com a caixa **Diretoria Executiva**. Dados do contrato ficam para depois. |
+| 2 | Unidades | Cria unidades. Cada uma nasce com a caixa **Diretoria**. Excluir só unidade vazia; o resto desativa. |
+| 3 | Cargos | Importa do catálogo padrão e cria cargos próprios. |
+| 4 | Organograma e pessoas | Cria e arrasta caixas ("caixas soltas" até ter lugar). Cadastra pessoas nas caixas. Mostra o que cada caixa vê e onde atua. |
+| 5 | Temas | Por unidade (e no Corporativo): a caixa que **recebe** cada tema e as que **acompanham**. |
+| 6 | Testar | Simula ofícios (unidade + tema → destino) e mostra, para uma pessoa escolhida, **o que ela vê e onde pode atuar**, com o motivo. Só dados da implantação, sem processos reais. |
+| 7 | Liberar acesso | Conferências (avisos) e convites em lote. Ativar a entidade **revalida no banco** todos os requisitos obrigatórios da v4, na mesma transação. |
 
-#### Decisões do Rafael (21/12/2026)
+#### Decisões do Rafael
 
-- **R1 · Cargos.** Catálogo padrão do Liame (`cargo_padrao`, mantido pela equipe) mais cargos
-  próprios. Cada cargo vale para a entidade toda ou só para uma unidade. Pode ser criado dentro do
-  cadastro da pessoa. Cargo sem ninguém pode ser excluído; em uso, só desativado. **O cargo não muda
-  o que a pessoa vê.**
-- **R2 · Pessoas.** Cadastradas dentro de uma caixa: nome completo, e-mail (é o login), **CPF
-  obrigatório** e cargo. Situação: **A convidar → Convite enviado → Ativa**. Quem entra cria a
-  própria senha no primeiro acesso (fluxo do convite da 2.5b, que não muda).
-- **R3 · Temas.** Em cada unidade, **uma** caixa recebe o tema; outras podem **acompanhar** (veem os
-  processos do tema, mas não são responsáveis). Se a unidade não tem caixa para o tema, vai para a
-  caixa do Corporativo que recebe o tema; se nem essa existir, para a diretoria da unidade. É uma
-  **sugestão de destino** no "Iniciar processo": a pessoa sempre confirma (a IA segue suspensa).
-- **R4 · Visibilidade (regra V).**
-  - **Diretoria Executiva** (caixa diretoria do Corporativo): vê todos os processos de todas as
-    unidades **da própria entidade**. Nenhuma outra caixa do Corporativo vê tudo.
-  - **Diretoria da unidade:** vê todos os processos da unidade.
-  - **Demais caixas, inclusive as do Corporativo:** veem o que está com elas e com as caixas abaixo
-    delas (`ligada_a_id`, em qualquer profundidade), os processos dos temas que acompanham e as
-    caixas do olhinho (R5).
-  - Continua valendo o que já existe: a caixa vê o que passou por ela (andamento), o monitor vê só
-    as unidades atribuídas, e a consulta administrativa não muda.
+v5 (21/12/2026), mantidas:
+- **R1 · Cargos.** Catálogo padrão (`cargo_padrao`) mais cargos próprios. Cada cargo vale para a
+  entidade toda ou para uma unidade. Pode ser criado no cadastro da pessoa. Sem ninguém, exclui; em
+  uso, desativa. **O cargo não muda o que a pessoa vê nem onde atua** (salvo o que D12 decidir).
+- **R2 · Pessoas.** Cadastradas dentro de uma caixa: nome completo, e-mail (login), **CPF
+  obrigatório** e cargo. Situação: A convidar → Convite enviado → Ativa.
+- **R3 · Temas.** Uma caixa recebe por unidade; outras acompanham. Sem caixa na unidade: vai para a
+  caixa do Corporativo que recebe o tema; sem essa: para a diretoria da unidade. É **sugestão** de
+  destino no "Iniciar processo": a pessoa confirma.
 - **R5 · Olhinho.** Uma caixa pode receber visão de outras caixas específicas, e das que ficam abaixo
-  delas. É explícito, registrado no registro administrativo, e aparece nos dois lados: "o que esta
-  caixa vê" e "quem mais vê o que está aqui". Só dentro da mesma entidade.
+  delas. Só consulta (ver matriz). É explícito, registrado no registro administrativo, e aparece
+  nos dois lados: "o que esta caixa vê" e "quem mais vê o que está aqui". Só dentro da mesma
+  entidade.
 - **R6 · Clareza na montagem.** A tela sempre diz o que cada caixa vê:
   - etiqueta nas diretorias ("Vê tudo", "Vê toda a unidade");
   - painel da caixa com "o que vê" e "quem mais vê";
   - verde no organograma para o que a caixa selecionada vê;
-  - aviso ao mover uma caixa ("GAD, DG passam a ver o que está em FAT").
+  - impacto ao mover uma caixa, antes de soltar ("GAD, DG passam a ver e a atuar em FAT"), com Desfazer;
+  - no Testar, onde a pessoa vê e onde atua.
 - **R7 · Caixa da pessoa.** Duas abas: **Comigo** (o que está na caixa dela) e a visão ampliada,
   com o nome da regra que vale para ela ("Minha área e abaixo", "Minha unidade" ou "Todas as
   unidades"), com a coluna "Por que vejo".
 - **R8 · Convites só no fim.** Ninguém recebe nada durante a montagem. Na etapa 7 a pessoa escolhe
   quem convidar, vê o total e confirma ("Enviar N convites" → "Confirmar envio").
 
-#### Decisões que ainda são do Rafael (com recomendação)
+**R4 · Visibilidade (regra V), mantida, com a separação do A2.** Quem vê os **dados de controle**
+do processo:
+- **Diretoria Executiva:** toda a entidade (nunca outra entidade).
+- **Diretoria da unidade:** toda a unidade.
+- **Demais caixas, inclusive as do Corporativo:** o que está com elas e com as subordinadas, os
+  temas que acompanham e as caixas do olhinho.
+- **Continua valendo:** o que passou pela caixa, o monitor nas unidades atribuídas e a consulta
+  administrativa.
 
-| # | Decisão | Recomendação |
-|---|---|---|
-| D8 | Como o convite chega à pessoa | **Homologação:** como na v4 (D1), sem e-mail: a etapa 7 gera os links e mostra para copiar e mandar pelo canal da entidade; só domínios fictícios. **Envio por e-mail pelo Liame** (o que o protótipo mostra) **envia dados para fora**: decisão própria antes da produção, com provedor, remetente e texto (era D1a na Caixa das Ideias). |
-| D9 | Quem faz cada etapa | Equipe Liame faz as etapas 1 a 6 em `implantacao` (implantação assistida), com tudo no registro administrativo. Na etapa 7, a equipe emite com justificativa por lote só enquanto a entidade estiver em `implantacao`; depois da ativação, só a administração da entidade convida, como na v4. A regra "Quem concede cada perfil" ganha esse caso. |
-| D10 | Pessoa com dado faltando | Pode ser salva como **rascunho** ("Faltam dados"), para não perder o trabalho; **não pode ser convidada** enquanto faltar e-mail válido, CPF válido ou cargo. |
-| D11 | Testar como integrante na homologação | Hoje: entrar com as contas fictícias do seed numa janela anônima (a conta da equipe nunca vira cliente, regra B1). Proposta pequena: na tela de login **só da homologação** (bloqueio pelo servidor, `LIAME_AMBIENTE`), uma lista "Contas de teste" que preenche o e-mail; a senha continua digitada. Fora da homologação a lista não existe. |
+Dados de controle são número, metadados, situação, com quem está, prazos e andamento.
 
-#### Modelo de dados proposto (para a revisão)
+**R9 · Herança hierárquica operacional (21/12/2026, nova).** "Quem pode mais pode menos": quem tem
+autoridade sobre uma caixa atua nela e em todas as subordinadas, direta ou indiretamente.
+- **Diretoria Executiva:** toda a entidade.
+- **Diretoria da unidade:** toda a unidade.
+- **Gerências e coordenações:** todas as suas subordinadas.
+- **Nunca** para cima, para os lados ou para outra entidade.
+- **Quem tem a autoridade:** depende de D12.
+- **O que pode fazer na subordinada:** criar documentos, elaborar despachos, iniciar, receber,
+  atribuir, encaminhar, devolver, concluir e reabrir processos, **com as mesmas regras processuais
+  da caixa subordinada** (ex.: retorno programado pendente continua exigindo devolver ou manter
+  aberto).
 
-| Item | Proposta |
-|---|---|
-| `cargo_padrao` | Catálogo do Liame, sem `entidade_id` (exceção justificada, como `especialidade`). Leitura para todos; escrita só da equipe. |
-| `cargo` | `entidade_id`, `unidade_id` (nulo = entidade toda), `nome`, `cargo_padrao_id` (nulo = próprio), `ativo`. Único por entidade e nome normalizado. |
-| `perfil.cargo_id` | Nulo para os perfis que já existem. Cargo de unidade só em perfil daquela unidade. |
-| `tema_destino` | `entidade_id`, `unidade_id` (nulo = Corporativo), `especialidade_id`, `area_id`. **Um por (entidade, unidade, tema)**; a área precisa ser ativa e da mesma unidade (ou corporativa quando `unidade_id` é nulo). |
-| `tema_acompanhamento` | Mesmas chaves mais `area_id`; várias por tema; a área não pode ser a de destino. |
-| `area_visao_extra` (olhinho) | `entidade_id`, `area_id` (quem vê), `area_alvo_id`, `criado_por`, `criado_em`. Mesma entidade, sem apontar para si, sem duplicar; registro antes → depois. |
-| `area_alcance` | Tabela de fechamento da hierarquia (ancestral, descendente), mantida pelo gatilho do organograma da 2.5a, que já trava a entidade. Evita consulta recursiva dentro do RLS. |
-| `privado.perfil_ve_processo` | Recriada numa migração nova com a regra V, passando por `privado.perfil_vigente`. |
-| `convite` | Nova situação **`a_convidar`**: rascunho sem token e sem `expira_em`. Emitir o lote gera os tokens e muda para `pendente` numa transação. Cada convite leva a caixa (`convite_vinculo`) e o cargo. |
-| `area.especialidade_id` | Mantida como descrição ("especialidade principal"). Quem roteia é `tema_destino`. Pergunta para o Codex: manter, ou migrar para `tema_destino` e deixar de usar. |
+#### Modelo de autorização (A1, A2, A4)
 
-**CPF (LGPD).** Finalidade: identificar a pessoa sem ambiguidade dentro da entidade e, no futuro,
-na assinatura eletrônica.
-- Guardado **por entidade** (nunca compartilhado entre entidades), numa tabela própria
-  (`pessoa_cpf`: `entidade_id`, convite ou perfil, CPF, `cpf_hash`).
-- Unicidade por `(entidade_id, cpf_hash)`, com HMAC e chave de servidor.
-- Validação dos dígitos verificadores no banco.
-- Telas mostram **mascarado** (`***.456.789-**`). Número completo só para a administração da
-  entidade, por função própria, e **cada consulta do número completo vai para o registro**.
-- Nunca em log, erro, registro administrativo (só mascarado), seed ou teste (só CPFs fictícios
-  gerados).
-- Pergunta para o Codex: cifrar a coluna (pgcrypto ou Vault) ou basta RLS, função própria e a
-  cifragem do disco do Supabase.
+**Como no SEI, tudo acontece dentro de uma caixa** (§2.2, `docs/sei-referencia.md` seção 1). Para
+atuar numa subordinada, a pessoa **entra nela pelo seletor** (um clique) e age em nome dela:
+- o Controle, o recebimento, os marcadores e as anotações são os daquela caixa;
+- o registro guarda quem realmente agiu e por qual autorização.
 
-#### Entregas
+Conceitos:
+- **Perfil de origem:** a lotação real da pessoa (o `perfil`).
+- **Caixa de atuação:** a área em nome da qual age agora. É a área do perfil de origem ou uma
+  subordinada.
+- **Origem da autorização:** `lotacao` (a própria caixa), `hierarquia` (subordinada, H) ou
+  `consulta`.
+  - `consulta` cobre a visão sem atuar: olhinho, acompanhamento de tema, passagem, monitor,
+    administração e "ver como".
+  - Só `lotacao` e `hierarquia` atuam.
+
+**Matriz de permissões** (quatro regras separadas no banco):
+
+| Origem | Ver dados de controle | Ler texto dos documentos | Atuar | Administrar |
+|---|---|---|---|---|
+| Lotação na caixa | ✅ | ✅ se o processo passou pela caixa (regra (a) da 2.1) | ✅ | ❌ (só `admin_entidade`) |
+| Herança H, atuando como a subordinada | ✅ | ✅ se o processo passou pela **caixa de atuação** | ✅ | ❌ |
+| Regra V, sem entrar na caixa (visão ampliada da própria caixa) | ✅ | ❌ (para ler, entra na caixa pelo seletor, se tiver H) | ❌ | ❌ |
+| Olhinho e acompanhamento de tema | ✅ | ❌ | ❌ | ❌ |
+| Monitor Liame | Como hoje (unidades atribuídas, sem texto) | ❌ | ❌ | ❌ |
+| `admin_entidade` | Como hoje (consulta administrativa) | Como hoje | Só com perfil de área | ✅ |
+
+**A herança nunca concede:**
+- administrar usuários ou alterar permissões;
+- assinar por outra pessoa (fase de assinatura);
+- acesso automático a sigilosos (quando existirem; SEI §2.8);
+- **competências exclusivas da diretoria**: responder ao órgão continua só com quem é lotado na
+  diretoria da unidade. A Diretoria Executiva entra na caixa da diretoria da unidade para
+  acompanhar e despachar, mas só responde ao órgão se for lotada nela.
+
+**D12 · Quem tem a autoridade hierárquica (pedido do A1; decisão do Rafael).**
+
+| Opção | Como funciona | Prós | Contras |
+|---|---|---|---|
+| **A · Todos da caixa superior** | Qualquer lotado na GAD atua nas subordinadas da GAD | Zero configuração; segue a diretriz ("sem camada por cargo") | Um assistente da Diretoria Executiva atua em toda a entidade |
+| **B · Chefia e substituto** | Ao cadastrar a pessoa, uma caixa de seleção "Chefia" (ou "Substituto da chefia"). Só quem está marcado herda; os outros atuam só na própria caixa | Restringe a autoridade ampla a quem responde pela caixa; é um campo, não uma camada de cargos | Um clique a mais no cadastro; a caixa sem chefia marcada não herda |
+| C · Pelo cargo | Cada cargo diz se tem autoridade | — | Cria a camada por cargo que a diretriz proíbe sem aprovação |
+
+**Recomendação: B.** A herança dá poder de escrita em processos com dados de saúde. Restringir a
+quem chefia custa um clique por pessoa, só na implantação. Se o Rafael escolher A, o plano não muda
+em mais nada.
+
+#### Seletor de lotações e troca de caixa (A3)
+
+O menu do nome (2.5a) passa a ter três grupos:
+1. **Minhas lotações:** os perfis reais, agrupados por unidade (Corporativo primeiro).
+2. **Áreas subordinadas:** árvore expansível, com busca, das caixas onde atua por herança.
+3. **Outros acessos:** consulta (administração, monitor, olhinho).
+
+Regras:
+- **Várias lotações**, inclusive Corporativo e unidades da mesma entidade (já previsto na 2.5b da
+  v4).
+- A caixa em uso fica **sempre visível no cabeçalho**. Atuando por herança, o cabeçalho mostra
+  "GLO · por GAD".
+- Continuam: o aviso de texto não salvo e a proteção contra troca de contexto em duas abas (2.5a).
+- **Trocar de caixa nunca registra recebimento nem ciência.** Abrir um processo já dentro da caixa
+  registra, como hoje (regra de recebimento I5).
+
+#### Banco (A4, A5)
+
+- **Regra central:** `privado.perfil_vigente(perfil, operacao)` continua sendo a única porta.
+- **Nova `privado.atuacao(p_perfil, p_area)`:** devolve perfil de origem, caixa de atuação e
+  origem, depois de conferir:
+  - `perfil_vigente`;
+  - mesma entidade;
+  - área ativa;
+  - área = área do perfil, ou área em `area_alcance` abaixo dela com H permitida (D12);
+  - nunca ascendente ou lateral.
+- **Por requisição:** o cabeçalho que já leva o perfil em uso passa a levar também a caixa de
+  atuação. Toda função de leitura ou escrita valida os dois a cada chamada. Desativar o perfil,
+  mudar o organograma ou desmarcar a chefia vale na requisição seguinte.
+- **Funções revistas para receber a caixa de atuação:** `autuar`, `receber`, `atribuir`,
+  `assumir_processo`, `tramitar`, `salvar_rascunho`, `excluir_rascunho`, `finalizar_despacho`,
+  `despachar`, `concluir_na_area`, `reabrir`, `prorrogar_retorno`, `cancelar_retorno`,
+  `relacionar`, `desfazer_relacionamento`, anotações, marcadores, acompanhamento,
+  `ler_documento`, `pendencias`, `pendencias_da_area` e as views do Controle.
+- **Fora da herança:** `responder` continua exigindo lotação na diretoria.
+- **Visibilidade:** `privado.perfil_ve_processo` é recriada com a regra V, separada de
+  `privado.pode_ler_documento` e de `privado.pode_atuar` (A2).
+- **Registro:** o andamento e o registro administrativo passam a gravar:
+  - o usuário real;
+  - o perfil de origem;
+  - a caixa de atuação;
+  - a origem da autorização.
+  O `ator_rotulo` mostra "GLO (por GAD · Fulano)".
+- **`area_alcance`** (ancestral, descendente, profundidade):
+  - mantida pelo gatilho do organograma da 2.5a, na mesma transação e com a mesma trava da
+    entidade (`pg_advisory_xact_lock`);
+  - ao mudar `ligada_a_id`, recalcula só a subárvore movida;
+  - área desativada sai do alcance na consulta (junção com `area.ativa`), sem apagar linhas;
+  - índices em (ancestral, descendente) e (descendente);
+  - **nenhum perfil é criado por subordinada.**
+- **Impacto antes de mover (A5):**
+  - ao arrastar uma caixa, antes de soltar, a tela mostra quem passa a ver e a atuar nela, e quem
+    perde;
+  - no formulário "Fica abaixo de", o mesmo resumo aparece antes de salvar;
+  - depois, "Desfazer".
+  - O impacto é calculado no banco (`public.impacto_organograma`, só leitura).
+- **Desempenho:** a 2.3.2 ganha o cenário hierárquico com tempos-alvo medidos com o RLS ligado
+  (`EXPLAIN ANALYZE` no CI):
+  - 5.000 usuários;
+  - 200.000 processos;
+  - 2.000 caixas;
+  - 10 níveis de profundidade.
+
+#### Temas e especialidades (A6)
+
+- **Uma fonte de verdade para o destino:** `tema_destino`, um por (entidade, unidade, tema).
+  - Área ativa, da mesma entidade e da mesma unidade (ou corporativa quando a unidade é nula).
+  - Conferido por gatilho e com a trava da entidade.
+- **`tema_acompanhamento`:** só consulta. Nunca concede atuação.
+- **`area.especialidade_id`:**
+  - deixa de ter efeito no roteamento e na visibilidade;
+  - continua só como descrição ("especialidade principal") até ser retirada numa fase futura;
+  - **a tela de temas não a edita**, então não há duas configurações para o mesmo fim.
+- **Dados que já existem:** a migração não cria destinos sozinha, para não inventar configuração.
+  Na etapa 5, a especialidade de cada área aparece como sugestão, e a pessoa confirma.
+- **Desativar a caixa de destino:** a mesma tela pede o substituto, já sugerindo a caixa de cima. O
+  banco recusa desativar destino sem substituto (como já recusa desativar área com subordinadas).
+
+#### CPF e LGPD (A7)
+
+**Necessidade e base legal (a documentar com o jurídico; D13):**
+- *Finalidade:* identificar a pessoa sem ambiguidade dentro da entidade (o e-mail muda; homônimos
+  existem) e preparar a assinatura eletrônica, que exige o CPF do signatário.
+- *Papéis:* a entidade é a controladora; o Liame é o operador (contrato com cláusula de tratamento
+  de dados).
+- *Base legal proposta:* execução de contrato e procedimentos preliminares (LGPD, art. 7º, V) e,
+  quando houver assinatura, cumprimento de obrigação legal ou regulatória (art. 7º, II). Confirmar
+  com o jurídico.
+
+**Proteções:**
+- **Cifrado** em coluna própria (`pessoa_cpf`, por entidade), com chave guardada separadamente no
+  Supabase Vault. Só funções `security definer` cifram e decifram.
+- **Unicidade** por `(entidade_id, cpf_hmac)`, com HMAC de chave própria, separada da chave de
+  cifragem.
+- **Rotação:** coluna `chave_versao`; a recifragem é um procedimento por SQL, executado pelo
+  Rafael.
+- **Exibição:** mascarado por padrão (`***.456.789-**`). Número completo só para a administração
+  da entidade, por função própria, e **cada consulta vai para o registro** (quem, quando, de quem).
+- **Nunca** em log, mensagem de erro, URL, registro administrativo (só mascarado), seed ou teste
+  (só CPFs fictícios gerados).
+- **Retenção e descarte:** enquanto houver vínculo ativo na entidade, mais o prazo de guarda que a
+  entidade definir (D13). No fim, a coluna cifrada e o HMAC são apagados por procedimento
+  registrado. É exceção justificada à regra "nada é apagado", que vale para histórico e
+  documentos; o cadastro segue a LGPD (art. 16).
+- **Isolamento:**
+  - o CPF de uma entidade nunca é comparado com o de outra;
+  - mensagens de duplicidade falam só da própria entidade;
+  - o aceite com conta existente não revela outros vínculos.
+
+#### Pessoas e convites em lote (A8)
+
+O fluxo de segurança da v4 (2.5b) continua inteiro. Acrescenta o estado `a_convidar`:
+- **Pré-cadastro sem acesso:** `a_convidar` não tem token, não tem `expira_em` e não cria conta.
+  Rascunho com dado faltando é permitido (D10) e nunca é emitido.
+- **Revisão antes da emissão:** a etapa 7 lista pessoa, caixa, cargo, chefia (D12) e o que cada uma
+  vai ver e onde vai atuar.
+- **Emissão em lote transacional e idempotente:**
+  - `lote_convite` com chave de idempotência única;
+  - repetir o mesmo envio devolve o mesmo resultado, sem duplicar;
+  - um item inválido não emite nenhum e mostra a lista do que corrigir.
+- Convites **individuais**, de uso único, válidos por **72 horas**.
+- Revogação, substituição e **revalidação completa no aceite** (v4). Tratamento seguro de conta
+  existente (senha preservada, nada revelado).
+- **Quem emite (D9):**
+  - em `implantacao`, a equipe Liame, com justificativa por lote;
+  - depois da ativação, só a administração da entidade.
+  A tabela "Quem concede cada perfil" ganha essa linha.
+- Sem autoconcessão e sem elevação: ninguém se convida, nem convida para papel acima do que pode
+  conceder.
+- **Mantidos:**
+  - a confirmação adicional do administrador pela equipe;
+  - a **comprovação de titularidade do e-mail** como condição obrigatória antes de clientes reais;
+  - D8: na homologação, os links são copiados; o envio por e-mail pelo Liame depende de decisão
+    própria do Rafael.
+
+#### Decisões de segurança anteriores (A10, sem mudança)
+
+- Suspensão da entidade com efeito imediato.
+- Proteção do último administrador e da última conta da equipe.
+- Separação entre equipe Liame e clientes (B1).
+- Registro administrativo; recuperação do segundo fator.
+- **MFA obrigatório só para a equipe Liame.** Usuários das entidades entram com e-mail e senha
+  (D7). A autenticação para assinar fica para a fase de assinatura.
+- **"Ver como"** só na homologação: passivo, auditado, temporário e sem conteúdo de documentos
+  (2.5c).
+
+#### Entregas (A11)
+
+A autoridade hierárquica mexe em todas as funções de escrita. Por isso ganha uma entrega própria,
+separada da estrutura e das pessoas:
 
 | Etapa | Resultado | Teste ponta a ponta |
 |---|---|---|
-| 2.5b1 · Estrutura guiada | Etapas 1 a 6 sem pessoas: passo a passo, cargos, organograma visual, temas (destino e acompanhamento), olhinho, regra V, tela "Testar" | Montar uma entidade fictícia, simular ofícios e conferir quem vê cada um |
-| 2.5b2 · Pessoas e liberação | Pessoas nas caixas (A convidar, rascunho), CPF, etapa 7, convites em lote sobre o fluxo da 2.5b da v4, ativação | **Implantação completa até o primeiro processo** |
+| 2.5b1 · Estrutura guiada | Passo a passo das etapas 1, 2, 3, 5 e 6 (sem pessoas), organograma visual, `area_alcance`, temas, olhinho, regra V **só de visualização**, impacto antes de mover | Montar uma entidade fictícia e conferir quem vê cada ofício simulado |
+| 2.5b2 · Autoridade hierárquica | Caixa de atuação, `privado.atuacao`, seletor em três grupos, registro com origem, todas as funções de escrita e leitura revistas, `pode_ler_documento` e `pode_atuar` | Gerente atua na subordinada (despacho, encaminhar, concluir) e é recusado na lateral e na superior; o andamento mostra "por GAD" |
+| 2.5b3 · Pessoas e liberação | Etapa 4 com pessoas, chefia (D12), CPF cifrado, `a_convidar`, lote idempotente, etapa 7, ativação revalidada | **Implantação completa até o primeiro processo** |
 | 2.5c · Ver como | Sem mudança | Sem mudança |
 
-#### Testes novos
+#### Testes (A11)
 
-| Cenário | Prioridade |
-|---|---|
-| Regra V em cada papel: Diretoria Executiva vê toda a entidade e nada de outra; diretoria da unidade vê só a unidade; caixa vê a si, as de baixo, temas acompanhados e olhinho; caixa do Corporativo não vê tudo | Crítica |
-| Mover caixa no organograma muda a visão na requisição seguinte, inclusive com duas edições ao mesmo tempo (`area_alcance` consistente) | Crítica |
-| Olhinho: só na mesma entidade, registrado, removível; ao desativar a caixa alvo, some | Alta |
-| Tema: um destino por unidade (concorrência), destino em área de outra unidade recusado, acompanhamento não pode ser o destino, sugestão unidade → Corporativo → diretoria | Alta |
-| Cargo de unidade recusado em perfil de outra unidade; cargo desativado fora da escolha | Média |
-| CPF: inválido recusado, duplicado na entidade recusado, mesmo CPF em entidades diferentes isolado, número completo só para a administração e com registro, nunca em log | Crítica |
-| `a_convidar` não tem token nem dá acesso; lote emite só os marcados e é atômico; rascunho com dado faltando não é emitido | Alta |
-| Cargo não altera visibilidade | Média |
-| Lista "Contas de teste" não existe fora da homologação (D11, se aprovada) | Alta |
+Todos os cenários da v4 continuam. Novos:
+
+| Cenário | Tipo | Prioridade | Etapa |
+|---|---|---|---|
+| Regra V em cada papel; Diretoria Executiva nunca vê outra entidade; caixa do Corporativo não vê tudo | Banco | Crítica | 2.5b1 |
+| `area_alcance` consistente com duas edições simultâneas, mover subárvore, desativar e reativar | Banco, concorrência | Crítica | 2.5b1 |
+| Tema: um destino por unidade (concorrência); destino de outra unidade recusado; desativar destino sem substituto recusado | Banco | Alta | 2.5b1 |
+| Olhinho e acompanhamento: veem dados de controle, não leem texto, não atuam | Banco | Crítica | 2.5b1 |
+| Herança: atua na subordinada direta e indireta; recusa na lateral, na superior e em outra entidade | Banco, E2E | Crítica | 2.5b2 |
+| Herança não concede: administrar, responder ao órgão sem lotação na diretoria, alterar permissões | Banco | Crítica | 2.5b2 |
+| Sessão aberta: mover a caixa, desmarcar a chefia ou desativar o perfil vale na requisição seguinte (leitura e escrita) | Banco, E2E | Crítica | 2.5b2 |
+| Caixa de atuação forjada no cabeçalho (outra entidade, lateral, inexistente) recusada | Banco | Crítica | 2.5b2 |
+| Registro grava usuário real, perfil de origem, caixa de atuação e origem em cada função de escrita | Banco | Alta | 2.5b2 |
+| Trocar para subordinada não registra recebimento; abrir o processo dentro dela registra | E2E | Crítica | 2.5b2 |
+| Várias lotações (Corporativo e unidade); duas abas com caixas diferentes | E2E | Alta | 2.5b2 |
+| Desempenho hierárquico com RLS (cenário da 2.3.2) | Carga | Alta | 2.5b2 |
+| CPF: inválido e duplicado na entidade recusados; mesmo CPF em entidades diferentes isolado; número completo só para a administração e registrado; nunca em log, erro ou URL; rotação de chave | Banco, unidade | Crítica | 2.5b3 |
+| `a_convidar` sem acesso; lote atômico e idempotente (repetir não duplica); dois lotes simultâneos | Banco, concorrência | Crítica | 2.5b3 |
+| Emissão por quem não pode (D9) e autoconcessão recusadas | Banco | Crítica | 2.5b3 |
+| Ativação revalida os requisitos no banco, inclusive em corrida com desativação | Banco, concorrência | Alta | 2.5b3 |
+| Cargo não altera visibilidade nem atuação (salvo D12) | Banco | Média | 2.5b3 |
+
+#### Decisões que dependem do Rafael
+
+| # | Decisão | Recomendação |
+|---|---|---|
+| D8 | Como o convite chega | Homologação: link copiado. E-mail pelo Liame: decisão própria antes da produção (envia dados para fora). |
+| D9 | Quem emite os convites | Equipe Liame em `implantacao`, com justificativa por lote; depois, só a administração da entidade. |
+| D10 | Pessoa com dado faltando | Salva como rascunho; não é convidada até completar. |
+| D11 | Contas de teste no login da homologação | Lista que preenche o e-mail, só na homologação (bloqueio no servidor). |
+| **D12** | Quem herda a autoridade | **B · chefia e substituto** (uma caixa de seleção no cadastro). |
+| **D13** | CPF: momento e guarda | Manter obrigatório desde já (decisão de 21/12), com a base legal confirmada pelo jurídico e o prazo de guarda definido pela entidade no contrato. |
+
+O comparativo com o SEI (`docs/COMPARATIVO-SEI-LIAME.md`) traz outras seis decisões (C1 a C6) sobre
+o que já existe: conhecimento, concluir sem resposta, reabrir depois da resposta, ciência,
+pesquisa e justificativa na resposta. Elas não bloqueiam a 2.5 e viram fase própria.
+
+#### Rastreabilidade da auditoria (A12)
+
+O texto consolidado da auditoria não traz gravidade. A coluna "Gravidade" é **proposta do Claude**,
+para o Codex confirmar.
+
+| # | Apontamento | Gravidade (proposta) | Solução | Onde |
+|---|---|---|---|---|
+| A1 | Herança hierárquica operacional, nunca ascendente, lateral ou entre entidades; avaliar vínculo à chefia | Bloqueante | R9; `privado.atuacao` com `area_alcance`; D12 com três opções | "Decisões do Rafael" (R9); "Modelo de autorização" |
+| A1 | Operações herdadas, respeitando as regras processuais | Importante | Lista de operações; mesmas regras da caixa subordinada | R9 |
+| A2 | Separar visualizar, ler documentos, atuar e administrar | Bloqueante | Matriz de permissões; três funções no banco | "Modelo de autorização"; "Banco" |
+| A2 | Herança não concede administração, permissões, assinatura por terceiros, sigilosos, competências da diretoria | Bloqueante | Lista "a herança nunca concede"; `responder` fora da herança | "Modelo de autorização" |
+| A2 | Olhinho e acompanhamento só consulta; monitor só monitora | Importante | Matriz | "Modelo de autorização" |
+| A3 | Seletor em três grupos, várias lotações, caixa sempre visível, aviso de não salvo, duas abas, troca sem recebimento | Importante | Seção própria | "Seletor de lotações" |
+| A4 | Autorização centralizada, revisão de todas as funções, perfil de origem × caixa de atuação, validação por requisição, RLS, registro completo | Bloqueante | `perfil_vigente` + `atuacao`; lista de funções; cabeçalho; registro com origem | "Banco" |
+| A5 | `area_alcance` sem perfis por subordinada; transações, ciclos, concorrência, índices, transferências e desativações | Bloqueante | Gatilho com trava, recálculo da subárvore, junção com `ativa`, índices | "Banco" |
+| A5 | Impacto antes da confirmação | Importante | Antes de soltar e antes de salvar, mais Desfazer (sem janela extra, pela diretriz) | "Banco"; "A diretriz aplicada" |
+| A5 | Desempenho com milhares de usuários e hierarquias extensas | Importante | Cenário na 2.3.2 com RLS e `EXPLAIN` no CI | "Banco" |
+| A6 | Fonte única, migração sem contradição, destino válido, substituto ao desativar, acompanhamento sem atuação | Importante | `tema_destino` única; `especialidade_id` sem efeito; sugestão na etapa 5; substituto obrigatório | "Temas e especialidades" |
+| A7 | CPF: necessidade, base legal, cifra, HMAC, máscara, consulta auditada, sem logs, rotação, retenção, isolamento | Bloqueante | Seção própria; D13 | "CPF e LGPD" |
+| A8 | `a_convidar`, revisão, lote transacional e idempotente, 72 h, revogação, conta existente, D9, quem concede, sem autoconcessão, confirmação do administrador, titularidade do e-mail | Bloqueante | Seção própria | "Pessoas e convites em lote" |
+| A9 | Sete etapas, salvar e continuar, voltar, pendências, testar permissões, ativação revalidada no banco | Importante | Fluxo com gravação por ação e pendências; etapa 6 com "onde atua"; ativação transacional | "Fluxo da implantação" |
+| A10 | Preservar suspensão, último administrador, separação equipe × cliente, registro, recuperação, MFA da equipe, D7, "ver como" | Importante | Sem mudança | "Decisões de segurança anteriores" |
+| A11 | Testes de banco, unidade, E2E e concorrência; subdivisão | Importante | Tabela de testes; 2.5b1/2.5b2/2.5b3 | "Entregas"; "Testes" |
+| A12 | Tabela de rastreabilidade | — | Esta tabela | — |
+
+**Pendentes:** D8 a D13 (Rafael). Base legal e prazo de guarda do CPF (jurídico, via D13).
+Conferência das seções do manual online do SEI, que recusou leitura automatizada (o Rafael cola os
+trechos quando necessário).
 
 ### Entregas por etapa (I6)
 
@@ -1470,11 +1742,11 @@ Fase 3 IA (segue suspensa até consolidar segurança, organização processual e
 
 - Produção e retenção jurídica do registro.
 - SSO.
-- ~~Organograma gráfico.~~ Entra na v5 (2.5b1).
+- ~~Organograma gráfico.~~ Entra na v6 (2.5b1).
 - Administração da unidade (D3b).
 - Mudar sigla.
 - Classificação por especialidade (ML).
-- Convite por e-mail (D1a): volta como decisão D8 da v5, antes da produção.
+- Convite por e-mail (D1a): volta como decisão D8 da v6, antes da produção.
 
 ### Entrega
 
