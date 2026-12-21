@@ -178,6 +178,7 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
 
   // 3 · Cargos: importa o catálogo padrão.
   await page.getByTestId("continuar").click();
+  await expect(page.locator('[aria-current="step"]')).toContainText("Cargos");
   await page.getByRole("button", { name: /Importar todos que faltam/ }).click();
   await expect(page.locator('[data-cargo="Analista"]')).toBeVisible();
   await expect(page.getByRole("button", { name: /Importar todos que faltam/ })).toBeDisabled();
@@ -185,6 +186,7 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
 
   // 4 · Organograma e pessoas: caixa nova entra solta; arrastar para a Diretoria.
   await page.getByTestId("continuar").click();
+  await expect(page.locator('[aria-current="step"]')).toContainText("Organograma");
   await expect(page.getByRole("button", { name: "HJ", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "+ Nova caixa" }).click();
   const caixa = page.getByRole("dialog", { name: "Nova caixa" });
@@ -241,6 +243,7 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
 
   // 5 · Temas: tema novo no catálogo e a caixa que recebe na unidade.
   await page.getByTestId("continuar").click();
+  await expect(page.locator('[aria-current="step"]')).toContainText("Temas");
   await page.getByRole("button", { name: "HJ", exact: true }).click();
   await page.getByTestId("painel-temas").getByLabel("Novo tema").fill(TEMA);
   await page.getByTestId("painel-temas").getByLabel("Código").fill(CODIGO_TEMA);
@@ -251,6 +254,7 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
 
   // 6 · Testar: unidade + tema → caixa e motivo; quem está lotado nela.
   await page.getByTestId("continuar").click();
+  await expect(page.locator('[aria-current="step"]')).toContainText("Testar");
   await page.getByTestId("painel-testar").getByLabel("Tema", { exact: true }).selectOption({ label: TEMA });
   await expect(page.getByTestId("resultado-teste")).toContainText("HJ · Gerência Financeira");
   await expect(page.getByTestId("resultado-teste")).toContainText("É a caixa que recebe este tema na unidade.");
@@ -261,6 +265,7 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
 
   // 7 · Liberar acesso: avisos não travam; incompleto fica fora; links aparecem uma vez.
   await page.getByTestId("continuar").click();
+  await expect(page.locator('[aria-current="step"]')).toContainText("Liberar acesso");
   await expect(page.getByTestId("resumo-implantacao")).toBeVisible();
   await expect(page.locator('[data-etapa="administrador"]')).toHaveAttribute("data-ok", "nao");
   for (const etapa of ["entidade", "dex", "diretorias"]) {
