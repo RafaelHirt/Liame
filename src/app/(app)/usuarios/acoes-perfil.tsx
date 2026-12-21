@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { CampoEntidade } from "@/components/entidade-do-formulario";
 import { estiloBotaoSecundario, estiloCampo } from "@/components/ui";
 import { alternarPerfil, transferirLotacao } from "./actions";
 
@@ -28,6 +29,7 @@ export function AcoesPerfil({ perfilId, nome, areaAtual, ativo, areas, permiteSe
       <div className="flex flex-wrap items-center justify-end gap-2">
         {mostraLotacao && (
           <form action={transferir} className="flex items-center gap-2">
+            <CampoEntidade />
             <input type="hidden" name="perfil_id" value={perfilId} />
             <select
               name="area_id"
@@ -48,6 +50,7 @@ export function AcoesPerfil({ perfilId, nome, areaAtual, ativo, areas, permiteSe
           </form>
         )}
         <form action={alternar}>
+          <CampoEntidade />
           <input type="hidden" name="perfil_id" value={perfilId} />
           <input type="hidden" name="ativo" value={String(!ativo)} />
           <button

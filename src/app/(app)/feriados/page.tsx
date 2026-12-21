@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { Formulario } from "@/components/formulario";
 import { Cabecalho, Carregando, Cartao, estiloCampo, Selo } from "@/components/ui";
 import { formatarDia } from "@/lib/prazo";
+import { EntidadeDoFormulario } from "@/components/entidade-do-formulario";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import { criarFeriado } from "./actions";
@@ -13,7 +14,7 @@ export const metadata: Metadata = { title: "Feriados" };
 type Feriado = { id: string; entidade_id: string | null; data: string; descricao: string; ativo: boolean };
 
 async function Conteudo() {
-  const s = await obterSessao();
+  const s = await obterSessao({ uso: "estrutura" });
   const supabase = await criarClienteServidor();
   const { data, error } = await supabase
     .from("feriado")
@@ -24,7 +25,8 @@ async function Conteudo() {
   const feriados = (data ?? []) as Feriado[];
 
   return (
-    <>
+    // Formulários desta tela levam a entidade em que ela foi aberta (troca em outra aba é recusada).
+    <EntidadeDoFormulario id={s.entidade.id}>
       <Cabecalho
         contexto={s.entidade.sigla}
         titulo="Feriados"
@@ -60,7 +62,7 @@ async function Conteudo() {
           ))}
         </ul>
       </Cartao>
-    </>
+    </EntidadeDoFormulario>
   );
 }
 

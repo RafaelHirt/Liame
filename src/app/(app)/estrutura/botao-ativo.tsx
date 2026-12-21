@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { CampoEntidade } from "@/components/entidade-do-formulario";
 import { estiloBotaoSecundario } from "@/components/ui";
 import { alternarAtivo } from "./actions";
 
@@ -9,6 +10,7 @@ export function BotaoAtivo({ tabela, id, ativo, rotulo }: { tabela: string; id: 
   const [estado, enviar, pendente] = useActionState(alternarAtivo, null);
   return (
     <form action={enviar} className="flex flex-wrap items-center justify-end gap-2">
+      <CampoEntidade />
       <input type="hidden" name="tabela" value={tabela} />
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="ativo" value={String(!ativo)} />

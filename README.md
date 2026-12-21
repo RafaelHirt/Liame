@@ -10,8 +10,9 @@ prazo e responsável, na lógica do SEI: `ENTIDADE/UNIDADE/ÁREA`.
 
 | Fase | Conteúdo | Situação |
 |---|---|---|
-| 1 · Base | Next.js, Supabase, login, 5 perfis, cadastro de estrutura, RLS, seed | nesta branch |
-| 2 · Tramitação | autuar, tramitar, concluir, responder, prazos | a fazer |
+| 1 · Base | Next.js, Supabase, login, 5 perfis, cadastro de estrutura, RLS, seed | feita |
+| 2 · Tramitação (2.1 a 2.3) | autuar, tramitar, concluir, responder, prazos, ferramentas da área, usabilidade | feita |
+| 2.5a · Implantação | Ambiente Liame (equipe com segundo fator), estados da entidade, especialidades, organograma, registro administrativo | nesta branch |
 | 3 · IA | leitura de PDF, sugestão de área e resposta | a fazer |
 | 4 · Monitor e diretoria | huddle, cobranças, painel, PDF | a fazer |
 | 5 · ML | aprendizado por entidade | a fazer |
@@ -31,6 +32,61 @@ npm run dev                 # http://127.0.0.1:3000
 
 Entre com `marta@hmtj.liame.test` / `LiameDemo2026` (administração, fictício).
 Demais usuários de teste no `AGENTS.md`.
+
+### Ambiente Liame (`/liame`)
+
+Área da equipe Liame: cria entidades, monta unidades, áreas e organograma, mantém o catálogo de
+especialidades e consulta o registro administrativo. Conta de teste: `implantacao@liame.test`
+(mesma senha fictícia). Exige **segundo fator** (aplicativo autenticador, TOTP) e **dois fatores
+cadastrados** (o principal e o de contingência); no primeiro acesso a tela pede os dois.
+
+- Entrar e sair da equipe é **só por SQL**, pelo Rafael (não há tela que conceda o papel):
+  `insert into public.equipe_liame (user_id, nome) values ('<id da conta>', '<nome>');`
+  Uma conta da equipe nunca tem perfil de cliente, e vice-versa (o banco recusa).
+- **Registro dos fatores (transacional):** cadastro e remoção de fator de quem é da equipe são
+  gravados no registro administrativo por um gatilho no próprio `auth.mfa_factors`, na mesma
+  transação da mudança no Auth: se o registro falhar, a troca de fator também falha. Só o nome do
+  fator, nunca o segredo. `sincronizar_fatores_mfa` ficou só como conferência de reserva (ex.: fator
+  cadastrado antes de a pessoa entrar na equipe) e não duplica nada.
+- **Quem fez (autoria):** cada evento separa a conta **afetada** (titular do fator) do **autor**.
+  O serviço de autenticação do Supabase não diz quem pediu a troca, então o evento nasce com autor
+  vazio, "autor não comprovado" e a origem (serviço de autenticação, fora da aplicação ou
+  conferência). Quando o próprio titular faz a troca pela tela, o app acrescenta logo em seguida a
+  confirmação "autoria confirmada pelo titular" (`confirmar_autoria_mfa`, com a sessão no segundo
+  fator, até 10 minutos depois). Nada é presumido como feito pelo titular.
+- **Perdeu um fator:** entre com o outro, vá em "Meu segundo fator", remova o perdido e cadastre
+  um novo.
+- **Perdeu os dois (recuperação de identidade):** não há recuperação pela tela.
+  1. Outra pessoa da equipe, com acesso ao painel do Supabase (e o próprio segundo fator), confirma
+     a identidade por um canal combinado previamente, nunca só pelo chat ou pelo e-mail que pediu.
+  2. No SQL Editor do painel, numa transação só, declarando quem executa e o motivo (sem isso o
+     banco recusa; a justificativa não pode ter dados de saúde):
+     ```sql
+     begin;
+     select set_config('liame.autor_recuperacao', '<id da conta de quem executa, da equipe>', true);
+     select set_config('liame.justificativa_recuperacao', '<motivo, 10 a 500 caracteres>', true);
+     delete from auth.mfa_factors where user_id = '<id da conta afetada>';
+     delete from auth.sessions where user_id = '<id da conta afetada>';
+     commit;
+     ```
+     O registro mostra "Recuperação administrativa (autor declarado)", com a justificativa.
+     Remover pelo botão do painel (Authentication › Users) também fica registrado, mas como
+     "autor não comprovado": prefira o SQL acima.
+  3. No próximo acesso a pessoa cadastra os dois fatores de novo.
+- **Antes de aplicar a migração no Supabase hospedado** (só com autorização do Rafael): conferir,
+  só com leitura, se o projeto permite o gatilho em `auth.mfa_factors`:
+  ```sql
+  select tableowner from pg_tables where schemaname = 'auth' and tablename = 'mfa_factors';
+  select has_table_privilege('postgres', 'auth.mfa_factors', 'TRIGGER') as pode_criar_gatilho,
+         has_table_privilege('postgres', 'auth.mfa_factors', 'DELETE') as pode_apagar_fator;
+  select tgname from pg_trigger where tgrelid = 'auth.mfa_factors'::regclass and not tgisinternal;
+  ```
+  Se não permitir, a migração falha inteira (transação) e nada muda; aí a integração precisa ser
+  adaptada antes de liberar o Ambiente Liame.
+- Quem tem perfil em mais de uma entidade escolhe a entidade no menu do nome. Sem escolha, entra na
+  primeira **ativa** (uma entidade em implantação não tranca o trabalho na ativa).
+- Homologação: a faixa "Ambiente de homologação · dados fictícios" aparece com
+  `NEXT_PUBLIC_LIAME_AMBIENTE=homologacao` (só visual; nenhuma proteção depende dela).
 
 ## Testes
 

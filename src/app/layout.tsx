@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { FaixaAmbiente } from "@/components/faixa-ambiente";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -9,7 +10,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="pt-BR">
-      <body className="min-h-dvh">{children}</body>
+      <body className="min-h-dvh">
+        <FaixaAmbiente />
+        {children}
+      </body>
     </html>
   );
 }

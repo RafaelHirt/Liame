@@ -115,6 +115,9 @@ describe("perfil em uso no banco (isolamento)", () => {
       expect(await visiveis()).toEqual([]);
       await quem(U.marta, PF.helena); // perfil de outra pessoa e de outra entidade
       expect(await visiveis()).toEqual([]);
+      // Marta é a única administradora do HMTJ (Fase 2.5a protege o último administrador):
+      // aqui o perfil é desativado pelo caminho emergencial, só para testar o cabeçalho.
+      await banco("select set_config('liame.emergencia', $1, true)", [PF.marta]);
       await banco("update perfil set ativo = false where id = $1", [PF.marta]);
       await quem(U.marta, PF.marta);
       expect(await visiveis()).toEqual([]);
@@ -642,7 +645,8 @@ describe("perfil passado às funções = perfil em uso", () => {
 
 // ------------------------------------------------------------------------------------------------
 // Revisão do PR #5: listas acima do limite de 1.000 linhas do PostgREST se paginam no banco.
-describe("listas grandes (mais de 1.000 registros)", () => {
+// Insere mais de 1.000 registros: no runner do CI leva de 3 a 5 s; margem própria para não falhar por lentidão.
+describe("listas grandes (mais de 1.000 registros)", { timeout: 20_000 }, () => {
   const N = 1105;
   /** N processos da HEAL abertos na GEMOD (recebidos), com NUP LIA-2099.000001… */
   async function muitos(banco: Banco) {

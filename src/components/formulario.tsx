@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, type ReactNode } from "react";
+import { CampoEntidade } from "@/components/entidade-do-formulario";
 import { estiloBotao } from "@/components/ui";
 
 export type EstadoForm = { ok?: boolean; mensagem?: string } | null;
@@ -16,6 +17,7 @@ export function Formulario({ acao, rotulo, children, className = "", aoEnviar = 
   const [estado, enviar, pendente] = useActionState(acao, null);
   return (
     <form action={enviar} className={className}>
+      <CampoEntidade />
       {children}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button type="submit" className={estiloBotao} disabled={pendente}>

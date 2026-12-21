@@ -21,6 +21,7 @@ import {
 } from "@/lib/processos";
 import { diasEntre, formatarDia, hojeISO, indicadoresDePrazo } from "@/lib/prazo";
 import { obterSessao, type Perfil } from "@/lib/sessao";
+import { criarClienteServidor } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Controle de Processos" };
 
@@ -249,6 +250,9 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
   const ordem: OrdemControle = ORDENS_CONTROLE.find((o) => o === primeiro(b.ordem)) ?? "recebimento";
   const pr = numeroPagina(primeiro(b.pr));
   const pg = numeroPagina(primeiro(b.pg));
+  // Fase 2.5a: troca de área pelo menu estando num processo. O Controle mostra o aviso; abrir o
+  // processo aqui é decisão da pessoa (clique), e só então registra o recebimento.
+  const trocou = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(primeiro(b.trocou) ?? "") ? primeiro(b.trocou)! : null;
   const s = await obterSessao();
   const perfil = perfilEmUso(s, como);
   const atuantes = perfisAtuantes(s);
@@ -276,7 +280,12 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
   const marcadores = await listarMarcadores(perfil.id);
   const filtroValido = marcadores.find((m) => m.id === marcadorFiltro) ? marcadorFiltro : null;
   const base = { perfilId: perfil.id, areaId: perfil.area_id, atribuidosA, marcadorId: filtroValido, prazo, ordem, hoje };
-  const [recebidos, gerados, alertas, prioritarias, { areas }] = await Promise.all([
+  const [aqui, recebidos, gerados, alertas, prioritarias, { areas }] = await Promise.all([
+    trocou
+      ? criarClienteServidor(perfil.id).then((c) =>
+          c.from("vw_controle").select("id, nup").eq("id", trocou).eq("area_id", perfil.area_id!).limit(1).maybeSingle(),
+        )
+      : Promise.resolve({ data: null }),
     listarControle(s.entidade.id, { ...base, origem: "recebido", pagina: pr }),
     listarControle(s.entidade.id, { ...base, origem: "gerado", pagina: pg }),
     contarAlertasArea(s.entidade.id, perfil.id, perfil.area_id, hoje),
@@ -346,6 +355,22 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
         </Link>
       </div>
       <RegistrarPerfil id={perfil.id} />
+      {trocou && (
+        <p role="status" className="mb-5 rounded-lg bg-info-suave px-4 py-3 text-sm text-info" data-testid="aviso-troca">
+          {aqui.data ? (
+            <>
+              Você trocou para <span className="font-mono">{caminhoDe(perfil)}</span>.{" "}
+              <Link href={contexto.href(aqui.data.id)} prefetch={false} className="font-medium underline">
+                Abrir {aqui.data.nup} nesta área?
+              </Link>
+            </>
+          ) : (
+            <>
+              Você trocou para <span className="font-mono">{caminhoDe(perfil)}</span>. Este processo não está disponível na área escolhida.
+            </>
+          )}
+        </p>
+      )}
       <SeletorAtuacao perfis={atuantes} atual={perfil} caminhoDe={caminhoDe} href={(id) => link({ como: id, marcador: null })} />
 
       {(alerta || alertas.retornosVencidos > 0 || prioritarias > 0) && (

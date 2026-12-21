@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { Cabecalho, Caminho, Carregando, Cartao, Selo } from "@/components/ui";
 import { carregarEstrutura } from "@/lib/estrutura";
 import { formatarData, ROTULO_PAPEL, type Papel } from "@/lib/formato";
+import { EntidadeDoFormulario } from "@/components/entidade-do-formulario";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import { AcoesPerfil } from "./acoes-perfil";
@@ -21,7 +22,7 @@ type Linha = {
 };
 
 async function Conteudo() {
-  const s = await obterSessao();
+  const s = await obterSessao({ uso: "estrutura" });
   if (!s.eAdmin) {
     return (
       <>
@@ -51,7 +52,8 @@ async function Conteudo() {
     s.entidade.sigla;
 
   return (
-    <>
+    // Formulários desta tela levam a entidade em que ela foi aberta (troca em outra aba é recusada).
+    <EntidadeDoFormulario id={s.entidade.id}>
       <Cabecalho
         contexto={s.entidade.sigla}
         titulo="Usuários e perfis"
@@ -103,7 +105,7 @@ async function Conteudo() {
         Para trocar uma diretoria: crie a nova área, transfira o perfil do diretor para ela, desative a área antiga e
         marque a nova como diretoria. Convite de novos usuários por e-mail fica para depois (envolve envio de e-mail).
       </p>
-    </>
+    </EntidadeDoFormulario>
   );
 }
 

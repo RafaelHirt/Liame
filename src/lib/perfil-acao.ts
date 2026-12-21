@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type { EstadoForm } from "@/components/formulario";
 import { eAtuante } from "@/lib/atuacao";
+import { AVISO_ENTIDADE_TROCADA, perfilDeOutraEntidade } from "@/lib/entidade-do-formulario";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -14,6 +15,7 @@ export async function clienteDoPerfil(perfilId: unknown, o: { administracao?: bo
   const r = z.uuid().safeParse(perfilId);
   if (!r.success) return { erro: { mensagem: "Pedido inválido." } as EstadoForm };
   const s = await obterSessao();
+  if (perfilDeOutraEntidade(s, r.data)) return { erro: { mensagem: AVISO_ENTIDADE_TROCADA } as EstadoForm };
   const p = s.perfisNaEntidade.find((x) => x.id === r.data) ?? null;
   if (!p || !(eAtuante(p) || (o.administracao && p.papel === "admin_entidade"))) {
     return { erro: { mensagem: "Escolha a área em que está." } as EstadoForm };

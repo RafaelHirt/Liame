@@ -398,7 +398,8 @@ describe("perfis e visibilidade", () => {
 });
 
 // ------------------------------------------------------------------------------------------------
-describe("listas grandes e Controle combinado", () => {
+// Insere mais de 1.000 registros: no runner do CI leva de 3 a 5 s; margem própria para não falhar por lentidão.
+describe("listas grandes e Controle combinado", { timeout: 20_000 }, () => {
   const N = 1105;
   async function muitos(banco: Banco) {
     await banco(
