@@ -642,7 +642,14 @@ test.describe("menu no nome e regra de recebimento", () => {
 test("I3 (2ª auditoria do PR #11): resposta atrasada de outra unidade não troca a caixa sugerida", async ({ page }) => {
   const FIN = "80000000-0000-4000-8000-000000000001";
   const [HMTJ, HEAL, HCRI] = ["10000000-0000-4000-8000-000000000001", "20000000-0000-4000-8000-000000000001", "20000000-0000-4000-8000-000000000002"];
-  const [HEAL_GEFIN, HCRI_GEFIN] = ["30000000-0000-4000-8000-000000000005", "30000000-0000-4000-8000-000000000010"];
+  // Uma caixa ativa (não diretoria) em cada unidade: outros testes desativam caixas do seed.
+  const caixa = async (unidade: string) =>
+    (await banco<{ id: string; sigla: string }>(
+      "select id, sigla from area where unidade_id = $1 and ativa and not e_diretoria order by sigla <> 'GEFIN', sigla limit 1",
+      [unidade],
+    ))[0]!;
+  const [cxHeal, cxHcri] = [await caixa(HEAL), await caixa(HCRI)];
+  const [HEAL_GEFIN, HCRI_GEFIN] = [cxHeal.id, cxHcri.id];
   await banco(
     "insert into tema_destino (entidade_id, unidade_id, especialidade_id, area_id) values ($1, $2, $4, $5), ($1, $3, $4, $6) on conflict do nothing",
     [HMTJ, HEAL, HCRI, FIN, HEAL_GEFIN, HCRI_GEFIN],
@@ -664,13 +671,13 @@ test("I3 (2ª auditoria do PR #11): resposta atrasada de outra unidade não troc
     await unidade.selectOption(HEAL);
     await unidade.selectOption(HCRI); // muda antes da HEAL responder
     await page.getByLabel("Tema (opcional)").selectOption({ label: "Financeiro" }); // e escolhe o tema enquanto carrega
-    const hcri = page.getByRole("checkbox", { name: /Providências: .*HCRI\/GEFIN/ });
+    const hcri = page.getByRole("checkbox", { name: new RegExp(`Providências: .*HCRI/${cxHcri.sigla}$`) });
     await expect(hcri).toBeChecked();
     await expect.poll(() => atrasada !== null).toBe(true);
     await atrasada;
     await page.waitForTimeout(500); // a resposta atrasada chegou e foi descartada
     await expect(hcri).toBeChecked();
-    await expect(page.getByTestId("destino-sugerido")).toContainText("GEFIN");
+    await expect(page.getByTestId("destino-sugerido")).toContainText(cxHcri.sigla);
 
     const assunto = `Destino sugerido sem corrida (teste ${sufixo})`;
     await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
