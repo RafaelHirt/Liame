@@ -299,6 +299,9 @@ insert into public.modelo_documento_versao (entidade_id, modelo_id, versao, nome
 
 -- ---------------------------------------------------------------- implantação (Fase 2.5a)
 -- Conta da equipe Liame (fictícia). O segundo fator é cadastrado no primeiro acesso.
+-- Fase 2.5b1: a DIREX da HMTJ é a Diretoria Executiva (topo do Corporativo).
+update public.area set e_diretoria_executiva = true where id = '30000000-0000-4000-8000-000000000001';
+
 insert into public.equipe_liame (user_id, nome) values
   ('50000000-0000-4000-8000-000000000009', 'Equipe de Implantação (fictícia)');
 
