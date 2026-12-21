@@ -950,7 +950,9 @@ Continuam valendo:
 - **Painel de implantação** (S1) na tela da entidade, no `/liame`, calculado dos dados: cadastro,
   unidades, áreas, diretorias, especialidades, organograma, administrador ativado e monitores.
   Mostra o percentual e o que falta. **Ativar exige os itens obrigatórios** (unidade com
-  diretoria, áreas com especialidade, administrador ativado).
+  diretoria, áreas com especialidade, administrador ativado). *Na 2.5b1 (v6, B2 da auditoria) os
+  requisitos passam a ser os da tabela "Ativação" da v6; "áreas com especialidade" deixa de
+  bloquear.*
 
 ### Ambiente Liame (`/liame`, layout e menu próprios)
 
@@ -1182,6 +1184,11 @@ Testes E2E cobrem cada linha. As que já existem (Controle, passar o mouse) cont
 - **Revalidação no aceite:**
   - a entidade está em estado que permite aceite (matriz);
   - quem emitiu ainda pode conceder aquele papel (continua ativo e com a mesma autorização);
+    *v6 (B1 da auditoria): a autorização de quem emitiu é a do momento da emissão. Um convite
+    emitido regularmente pela equipe em `implantacao` continua válido depois da ativação. No aceite
+    confere-se que quem emitiu não foi desligado (da equipe ou da administração). A mudança de
+    estado da entidade, sozinha, não invalida convites; 72 horas, revogação e as demais
+    conferências continuam;*
   - cada área e unidade do convite continua ativa e na mesma entidade.
   Se algo falhou, o convite é recusado com motivo registrado, e a pessoa vê a mensagem genérica.
 - **O link nunca vai para log, análise ou relatório de erro:**
@@ -1324,7 +1331,9 @@ Começa em `/liame` › Entidades › **Nova entidade**. A página da entidade e
 passo a passo, que substitui o painel de implantação da 2.5a: os itens do painel viram as
 conferências da etapa 7.
 - Dá para ir e voltar entre as etapas.
-- **Cada ação é gravada na hora**: sair no meio e voltar depois retoma de onde parou.
+- **Cada ação é gravada na hora**: sair no meio e voltar depois retoma de onde parou. Ao abrir a
+  entidade, o passo a passo **volta à última etapa usada** (guardada na entidade) e mostra as
+  pendências de todas (S1). Uma implantação grande pode levar dias.
 - O cabeçalho de cada etapa mostra as pendências dela.
 
 | # | Etapa | O que faz |
@@ -1332,10 +1341,10 @@ conferências da etapa 7.
 | 1 | Entidade | Nome, sigla, CNPJ. Cria junto o **Corporativo** com a caixa **Diretoria Executiva**. Dados do contrato ficam para depois. |
 | 2 | Unidades | Cria unidades. Cada uma nasce com a caixa **Diretoria**. Excluir só unidade vazia; o resto desativa. |
 | 3 | Cargos | Importa do catálogo padrão e cria cargos próprios. |
-| 4 | Organograma e pessoas | Cria e arrasta caixas ("caixas soltas" até ter lugar). Cadastra pessoas nas caixas. Mostra o que cada caixa vê e onde atua. |
+| 4 | Organograma e pessoas | Cria e arrasta caixas ("caixas soltas" até ter lugar). Cadastra pessoas nas caixas, com a opção **Administrador da entidade** (I2). Mostra a estrutura e as lotações; o que cada caixa vê e onde atua entra na 2.5b2. |
 | 5 | Temas | Por unidade (e no Corporativo): a caixa que **recebe** cada tema e as que **acompanham**. |
-| 6 | Testar | Simula ofícios (unidade + tema → destino) e mostra quem está lotado na caixa de destino (2.5b1) e, a partir da 2.5b2, para uma pessoa escolhida, **o que ela vê e onde pode atuar**, com o motivo. Só dados da implantação, sem processos reais. |
-| 7 | Liberar acesso | Conferências (avisos) e convites em lote. Ativar a entidade **revalida no banco** todos os requisitos obrigatórios da v4, na mesma transação. |
+| 6 | Testar | Simula ofícios (unidade + tema → destino) com **a mesma função que o "Iniciar processo" usa** (I3) e mostra quem está lotado na caixa de destino. Nada é gravado. ("O que a pessoa vê e onde atua" entra na 2.5b2.) |
+| 7 | Liberar acesso | Resumo da implantação com indicadores clicáveis que levam à correção (S2: unidades, caixas, cargos, pessoas cadastradas, prontas para convite, incompletas, caixas sem ninguém, temas configurados), conferências, convites em lote, andamento do administrador (I2) e ativação. Ativar **revalida no banco** os requisitos obrigatórios da tabela "Ativação", na mesma transação. |
 
 #### Decisões do Rafael
 
@@ -1348,17 +1357,17 @@ v5 (21/12/2026), mantidas:
 - **R3 · Temas.** Uma caixa recebe por unidade; outras acompanham. Sem caixa na unidade: vai para a
   caixa do Corporativo que recebe o tema; sem essa: para a diretoria da unidade. É **sugestão** de
   destino no "Iniciar processo": a pessoa confirma.
-- **R5 · Olhinho.** Uma caixa pode receber visão de outras caixas específicas, e das que ficam abaixo
+- **R5 · Olhinho** (2.5b2). Uma caixa pode receber visão de outras caixas específicas, e das que ficam abaixo
   delas. Só consulta (ver matriz). É explícito, registrado no registro administrativo, e aparece
   nos dois lados: "o que esta caixa vê" e "quem mais vê o que está aqui". Só dentro da mesma
   entidade.
-- **R6 · Clareza na montagem.** A tela sempre diz o que cada caixa vê:
+- **R6 · Clareza na montagem** (2.5b2; na 2.5b1 só a estrutura e as lotações). A tela sempre diz o que cada caixa vê:
   - etiqueta nas diretorias ("Vê tudo", "Vê toda a unidade");
   - painel da caixa com "o que vê" e "quem mais vê";
   - verde no organograma para o que a caixa selecionada vê;
   - impacto ao mover uma caixa, antes de soltar ("GAD, DG passam a ver e a atuar em FAT"), com Desfazer;
   - no Testar, onde a pessoa vê e onde atua.
-- **R7 · Caixa da pessoa.** Duas abas: **Comigo** (o que está na caixa dela) e a visão ampliada,
+- **R7 · Caixa da pessoa** (2.5b2). Duas abas: **Comigo** (o que está na caixa dela) e a visão ampliada,
   com o nome da regra que vale para ela ("Minha área e abaixo", "Minha unidade" ou "Todas as
   unidades"), com a coluna "Por que vejo".
 - **R8 · Convites só no fim.** Ninguém recebe nada durante a montagem. Na etapa 7 a pessoa escolhe
@@ -1506,7 +1515,20 @@ Regras:
 - **Uma fonte de verdade para o destino:** `tema_destino`, um por (entidade, unidade, tema).
   - Área ativa, da mesma entidade e da mesma unidade (ou corporativa quando a unidade é nula).
   - Conferido por gatilho e com a trava da entidade.
-- **`tema_acompanhamento`:** só consulta. Nunca concede atuação.
+- **Unicidade com unidade nula (I3):** o destino corporativo (unidade nula) também é único por
+  (entidade, tema): índice único com `nulls not distinct`, testado com duas gravações simultâneas.
+- **Uma regra só para o destino (I3):** `privado.destino_sugerido(entidade, unidade, tema)` devolve
+  a caixa e o motivo (destino da unidade → destino do Corporativo → diretoria da unidade). O
+  "Iniciar processo" e o Testar chamam **a mesma função**; um teste compara os dois para cada
+  linha. Exemplo fictício:
+
+  | Unidade | Tema | Destino esperado | Motivo |
+  |---|---|---|---|
+  | HUX | Financeiro | HUX/GEFIN | destino da unidade |
+  | HUX | Jurídico | Corporativo/JUR | sem destino na unidade; destino do Corporativo |
+  | HUX | Tema sem configuração | HUX/Diretoria | nenhum destino; diretoria da unidade |
+- **`tema_acompanhamento`:** só consulta. Nunca concede atuação. Na 2.5b1 é só configurado; o
+  efeito (ver o processo) entra com a regra V na 2.5b2.
 - **`area.especialidade_id`:**
   - deixa de ter efeito no roteamento e na visibilidade;
   - continua só como descrição ("especialidade principal") até ser retirada numa fase futura;
@@ -1539,7 +1561,15 @@ Regras:
 - **Nunca** em log, mensagem de erro, URL, registro administrativo (só mascarado), seed ou teste
   (só CPFs fictícios gerados).
 - **Retenção e descarte:** enquanto houver vínculo ativo na entidade, mais o prazo de guarda que a
-  entidade definir (D13). No fim, a coluna cifrada e o HMAC são apagados por procedimento
+  entidade definir (D13). **Quem nunca teve vínculo ativo (I4)** também tem regra de descarte:
+  - implantação abandonada (entidade que nunca foi ativada);
+  - cadastro incompleto (rascunho) parado;
+  - convite nunca aceito (expirado ou revogado);
+  - pessoa cadastrada por engano: pode ser **excluída** enquanto estiver "A convidar" (nunca teve
+    acesso nem histórico de processo); o registro administrativo guarda só o fato, com CPF
+    mascarado.
+  Os prazos de cada caso são definidos com orientação jurídica **antes de usar dados reais**; até
+  lá, só dados fictícios na homologação. O descarte é procedimento registrado. No fim, a coluna cifrada e o HMAC são apagados por procedimento
   registrado. É exceção justificada à regra "nada é apagado", que vale para histórico e
   documentos; o cadastro segue a LGPD (art. 16).
 - **Isolamento:**
@@ -1552,19 +1582,37 @@ Regras:
 O fluxo de segurança da v4 (2.5b) continua inteiro. Acrescenta o estado `a_convidar`:
 - **Pré-cadastro sem acesso:** `a_convidar` não tem token, não tem `expira_em` e não cria conta.
   Rascunho com dado faltando é permitido (D10) e nunca é emitido.
-- **Revisão antes da emissão:** a etapa 7 lista pessoa, caixa, cargo e o que cada uma
-  vai ver e onde vai atuar.
+- **Revisão antes da emissão:** a etapa 7 lista pessoa, caixa, cargo e se é administradora.
+  Cadastros incompletos aparecem como aviso e ficam **fora da seleção** (não travam o lote).
 - **Emissão em lote transacional e idempotente:**
   - `lote_convite` com chave de idempotência única;
   - repetir o mesmo envio devolve o mesmo resultado, sem duplicar;
-  - um item inválido não emite nenhum e mostra a lista do que corrigir.
+  - se um item selecionado ficar inválido entre a seleção e o envio (ex.: caixa desativada por
+    outra pessoa), nenhum é emitido e a tela mostra a lista do que corrigir.
+- **Recuperar links (I1).** O link continua aparecendo uma vez e o banco guarda só o resumo
+  criptográfico. Por isso emissão e recuperação são separadas:
+  - repetir o envio com a mesma chave devolve **o resultado do lote** (quem foi convidado, situação,
+    validade), sem links e sem duplicar pessoas, convites ou vínculos;
+  - "Gerar links de novo", para os convites pendentes escolhidos, reemite (o anterior fica
+    substituído, regra da v4) e mostra os links novos;
+  - exemplo: a internet cai depois de emitir 200 convites. Ao voltar, a etapa 7 mostra "200
+    convites emitidos, links não exibidos" e o botão "Gerar links de novo".
 - Convites **individuais**, de uso único, válidos por **72 horas**.
 - Revogação, substituição e **revalidação completa no aceite** (v4). Tratamento seguro de conta
   existente (senha preservada, nada revelado).
-- **Quem emite (D9):**
+- **Quem emite (D9, aprovado com o ajuste B1):**
   - em `implantacao`, a equipe Liame, com justificativa por lote;
-  - depois da ativação, só a administração da entidade.
+  - depois da ativação, só a administração da entidade emite novos convites;
+  - **convites já emitidos na implantação continuam válidos** após a ativação (B1).
   A tabela "Quem concede cada perfil" ganha essa linha.
+- **Primeiro administrador (I2):**
+  - no cadastro da pessoa (etapa 4), a opção **☑ Administrador da entidade**. A mesma pessoa pode
+    ser administradora e ter lotação numa caixa (o convite leva os dois vínculos);
+  - o convite segue a v4: aceite → aguardando confirmação da equipe → confirmado. Sem privilégio
+    até a confirmação;
+  - a etapa 7 mostra o andamento: convite emitido → aguardando aceite → aguardando confirmação da
+    equipe Liame → administrador confirmado, com o botão "Confirmar" para a equipe;
+  - recomendação na tela: dois administradores (aviso, não trava, como no painel da 2.5a).
 - Sem autoconcessão e sem elevação: ninguém se convida, nem convida para papel acima do que pode
   conceder.
 - **Mantidos:**
@@ -1572,6 +1620,27 @@ O fluxo de segurança da v4 (2.5b) continua inteiro. Acrescenta o estado `a_conv
   - a **comprovação de titularidade do e-mail** como condição obrigatória antes de clientes reais;
   - D8: na homologação, os links são copiados; o envio por e-mail pelo Liame depende de decisão
     própria do Rafael.
+
+#### Ativação da entidade (B2 da auditoria; substitui os requisitos da 2.5a)
+
+Uma pendência secundária não impede a implantação inteira. A ativação revalida no banco, na mesma
+transação e com a trava da estrutura, só os itens obrigatórios. A 2.5b1 recria
+`painel_implantacao` e a conferência de `mudar_situacao_entidade` numa migração nova (a da 2.5a não é
+editada).
+
+| Requisito | Comportamento |
+|---|---|
+| Entidade com cadastro válido | Obrigatório |
+| Diretoria Executiva criada (Corporativo) | Obrigatório |
+| Pelo menos uma unidade ativa com diretoria; toda unidade ativa com diretoria | Obrigatório |
+| Administrador ativo e confirmado | Obrigatório |
+| Área sem especialidade antiga | Não bloqueia, não avisa |
+| Tema sem destino na unidade, com alternativa válida (Corporativo ou diretoria) | Aviso |
+| Caixa sem ninguém lotado | Aviso |
+| Caixa solta (sem lugar no organograma) | Aviso |
+| Pessoa com cadastro incompleto | Aviso; fica fora do envio |
+| Pessoa que ainda não aceitou o convite | Não bloqueia |
+| Só um administrador | Aviso (recomendado: dois) |
 
 #### Decisões de segurança anteriores (A10, sem mudança)
 
@@ -1595,6 +1664,14 @@ atua). Assim cada entrega fecha um pedaço que se usa de ponta a ponta, sem mist
 | **2.5b1 · Funil de implantação (7 etapas)** | Passo a passo completo com gravação por ação e pendências: entidade (com Corporativo e Diretoria Executiva), unidades (com Diretoria), cargos (catálogo e próprios), organograma visual (arrastar, caixas soltas) e pessoas (CPF cifrado, `a_convidar`, rascunho D10), temas (`tema_destino` e `tema_acompanhamento`), Testar **o roteamento** (unidade + tema → caixa, e quem está lotado nela), Liberar acesso (conferências, lote idempotente, link copiado na homologação, D8) e ativação revalidada no banco. As regras de acesso dos integrantes continuam **as de hoje** | **Equipe Liame implanta uma entidade fictícia do zero até os convites; a pessoa convidada entra e abre o primeiro processo** |
 | 2.5b2 · Lado do cliente: visibilidade e autoridade | Regra V, olhinho (configuração e efeito juntos), `area_alcance`, impacto antes de mover, caixa de atuação, `privado.atuacao`, seletor em três grupos, registro com origem, funções de escrita e leitura revistas, `pode_ler_documento` e `pode_atuar`; o Testar ganha "o que vê e onde atua" | Gerente vê e atua na subordinada (despacho, encaminhar, concluir) e é recusado na lateral e na superior; o andamento mostra "por GAD" |
 | 2.5c · Ver como | Sem mudança | Sem mudança |
+
+**Critério de conclusão da 2.5b1 (Rafael e Codex, 21/12/2026):** o Rafael, sozinho e sem
+desenvolvedor acompanhando, faz na homologação: entrar no Ambiente Liame → cadastrar uma entidade →
+unidades → cargos → montar o organograma visual → cadastrar e lotar pessoas → configurar temas →
+simular ofícios → revisar pendências → gerar convites → confirmar o administrador → ativar → uma
+pessoa convidada entra e inicia um processo. A suíte automatizada (E2E) demonstra a mesma jornada
+**numa entidade criada do zero**, sem depender dos cadastros fictícios do seed. Nenhuma outra frente
+abre antes dessa validação.
 
 Por que nessa ordem: o funil não depende das regras novas de acesso. Se a 2.5b1 ligasse o olhinho
 ou a regra V só na tela, a implantação mostraria permissões que o banco ainda não aplica; por isso
@@ -1623,21 +1700,43 @@ Todos os cenários da v4 continuam. Novos:
 | Emissão por quem não pode (D9) e autoconcessão recusadas | Banco | Crítica | 2.5b1 |
 | Ativação revalida os requisitos no banco, inclusive em corrida com desativação | Banco, concorrência | Alta | 2.5b1 |
 | Cargo não altera visibilidade nem atuação | Banco | Média | 2.5b1 |
+| Convite emitido pela equipe em `implantacao`, entidade ativada, aceite no dia seguinte: válido; revogado ou vencido: recusado (B1) | Banco, E2E | Crítica | 2.5b1 |
+| Ativação com cada obrigatório faltando é recusada; com só avisos (área sem especialidade, caixa vazia, tema sem destino na unidade, convite não aceito) passa (B2) | Banco | Crítica | 2.5b1 |
+| Repetir o lote com a mesma chave devolve o resultado sem links e sem duplicar; "Gerar links de novo" substitui os anteriores e o link antigo é recusado (I1) | Banco | Crítica | 2.5b1 |
+| Administrador marcado no cadastro: aceite → aguardando confirmação → confirmado; sem privilégio antes; admin com lotação recebe os dois vínculos (I2) | Banco, E2E | Crítica | 2.5b1 |
+| Testar e "Iniciar processo" dão o mesmo destino e motivo para cada (unidade, tema), inclusive Corporativo com unidade nula; destino corporativo duplicado recusado em concorrência (I3) | Banco | Alta | 2.5b1 |
+| Excluir pessoa "A convidar" cadastrada por engano; não é possível excluir quem já teve acesso (I4) | Banco | Média | 2.5b1 |
+| Retomar o passo a passo na última etapa usada (S1) | E2E | Média | 2.5b1 |
+| **Jornada completa numa entidade criada do zero, sem o seed** (critério de conclusão) | E2E | Crítica | 2.5b1 |
 
 #### Decisões que dependem do Rafael
 
 | # | Decisão | Recomendação |
 |---|---|---|
-| D8 | Como o convite chega | Homologação: link copiado. E-mail pelo Liame: decisão própria antes da produção (envia dados para fora). |
-| D9 | Quem emite os convites | Equipe Liame em `implantacao`, com justificativa por lote; depois, só a administração da entidade. |
-| D10 | Pessoa com dado faltando | Salva como rascunho; não é convidada até completar. |
-| D11 | Contas de teste no login da homologação | Lista que preenche o e-mail, só na homologação (bloqueio no servidor). |
+| D8 | Como o convite chega | **Aprovado (21/12/2026):** homologação com link copiado. E-mail pelo Liame: decisão própria antes da produção (envia dados para fora). |
+| D9 | Quem emite os convites | **Aprovado com o ajuste B1 (21/12/2026):** equipe Liame em `implantacao`, com justificativa por lote; depois, só a administração emite novos; os já emitidos continuam válidos. |
+| D10 | Pessoa com dado faltando | **Aprovado (21/12/2026):** salva como rascunho; não é convidada até completar. |
+| D11 | Contas de teste no login da homologação | Fora da 2.5b1 (o Codex não recomenda decisões novas agora). Fica para depois. |
 | D12 | Quem herda a autoridade | **Decidido (21/12/2026): todos os lotados na caixa superior.** |
-| **D13** | CPF: momento e guarda | Manter obrigatório desde já (decisão de 21/12), com a base legal confirmada pelo jurídico e o prazo de guarda definido pela entidade no contrato. |
+| D13 | CPF: momento e guarda | **Aprovado com ajuste (21/12/2026):** obrigatório na homologação, só com dados fictícios. Necessidade, base legal e prazos de retenção e descarte (inclusive I4) validados com o jurídico **antes de dados reais**. |
 
 O comparativo com o SEI (`docs/COMPARATIVO-SEI-LIAME.md`) traz outras seis decisões (C1 a C6) sobre
 o que já existe: conhecimento, concluir sem resposta, reabrir depois da resposta, ciência,
 pesquisa e justificativa na resposta. Elas não bloqueiam a 2.5 e viram fase própria.
+
+#### Auditoria do Codex sobre a 2.5b1 (commit c006e23): aprovar com ajustes
+
+| # | Gravidade | Apontamento | Solução | Onde |
+|---|---|---|---|---|
+| B1 | Bloqueante | Convites da implantação perderiam a validade na ativação | Autorização avaliada na emissão; ativação não invalida; teste da sequência | Revalidação no aceite (v4, nota v6); "Pessoas e convites em lote"; Testes |
+| B2 | Bloqueante | Ativação exigia especialidade que o funil não configura | Tabela "Ativação" substitui os requisitos da 2.5a | "Ativação da entidade"; nota no painel da 2.5a |
+| I1 | Importante | Links perdidos sem como recuperar | Resultado do lote sem links + "Gerar links de novo" | "Pessoas e convites em lote" |
+| I2 | Importante | Como nasce o primeiro administrador | Opção no cadastro + andamento na etapa 7 | Etapas 4 e 7; "Pessoas e convites em lote" |
+| I3 | Importante | Simulação diferente do processo real | `privado.destino_sugerido` única; unicidade com unidade nula | "Temas e especialidades" |
+| I4 | Importante | CPF de quem nunca teve vínculo | Regras de descarte por caso; prazos com o jurídico antes de dados reais | "CPF e LGPD" |
+| S1 | Sugestão | Retomar de onde parou | Última etapa guardada | "Fluxo da implantação" |
+| S2 | Sugestão | Resumo com indicadores | Resumo clicável na etapa 7 | Etapa 7 |
+| S3 | Sugestão | Tirar antecipações da 2.5b2 | Etapas 4, 6 e 7, R5–R7 e revisão do lote marcados ou ajustados | "Fluxo"; "Decisões do Rafael"; "Pessoas e convites" |
 
 #### Rastreabilidade da auditoria (A12)
 
@@ -1664,7 +1763,7 @@ para o Codex confirmar.
 | A11 | Testes de banco, unidade, E2E e concorrência; subdivisão | Importante | Tabela de testes; 2.5b1 funil / 2.5b2 cliente | "Entregas"; "Testes" |
 | A12 | Tabela de rastreabilidade | — | Esta tabela | — |
 
-**Pendentes:** D8 a D11 e D13 (Rafael; D12 decidido em 21/12/2026). Base legal e prazo de guarda do CPF (jurídico, via D13).
+**Pendentes:** D11, fora da 2.5b1 (D8, D9, D10, D12 e D13 decididos em 21/12/2026). Base legal e prazo de guarda do CPF (jurídico, via D13).
 Conferência das seções do manual online do SEI, que recusou leitura automatizada (o Rafael cola os
 trechos quando necessário).
 
