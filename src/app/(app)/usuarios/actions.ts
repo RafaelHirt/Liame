@@ -4,11 +4,15 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import type { EstadoForm } from "@/components/formulario";
 import { mensagemDeErro } from "@/lib/erros";
+import { conferirEntidade } from "@/lib/entidade-do-formulario";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
-async function exigirAdmin() {
+async function exigirAdmin(dados: FormData) {
   const s = await obterSessao({ uso: "estrutura" });
+  // Formulário aberto em outra entidade (troca em outra aba): nada é gravado.
+  const trocou = conferirEntidade(dados, s);
+  if (trocou) return { erro: trocou };
   if (!s.eAdmin) return { erro: { mensagem: "Só a administração da entidade altera perfis." } as EstadoForm };
   return { sessao: s };
 }
@@ -23,7 +27,7 @@ const transferencia = z.object({
  * É assim que se troca uma diretoria: transfere-se o perfil e só então a área antiga é desativada.
  */
 export async function transferirLotacao(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
-  const { sessao, erro } = await exigirAdmin();
+  const { sessao, erro } = await exigirAdmin(dados);
   if (!sessao) return erro;
   const r = transferencia.safeParse({ perfil_id: dados.get("perfil_id"), area_id: dados.get("area_id") ?? "" });
   if (!r.success) return { mensagem: "Escolha a nova lotação." };
@@ -68,7 +72,7 @@ const alternar = z.object({
 
 /** Ativa ou desativa um perfil. Nunca apaga: o histórico continua apontando para ele. */
 export async function alternarPerfil(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
-  const { sessao, erro } = await exigirAdmin();
+  const { sessao, erro } = await exigirAdmin(dados);
   if (!sessao) return erro;
   const r = alternar.safeParse({ perfil_id: dados.get("perfil_id"), ativo: dados.get("ativo") });
   if (!r.success) return { mensagem: "Pedido inválido." };

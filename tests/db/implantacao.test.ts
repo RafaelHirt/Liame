@@ -373,46 +373,78 @@ describe("Ambiente Liame: lista, indicadores e segundo fator", () => {
     });
   });
 
-  it("troca de fator: o registro sai do próprio Auth, sem duplicar, sem segredo, e recupera falhas anteriores", async () => {
+  it("troca de fator: registrada pelo próprio Auth, na mesma transação, inclusive cadastro e remoção sem sincronização entre eles", async () => {
     await cenario(async (quem, banco) => {
       const F1 = "f1000000-0000-4000-8000-000000000001";
       const F2 = "f1000000-0000-4000-8000-000000000002";
-      const NAO = "f1000000-0000-4000-8000-000000000003";
-      await banco(
-        `insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, secret, created_at, updated_at) values
-           ($1, $4, 'Celular', 'totp', 'verified', 'SEGREDO-FICTICIO-1', now() - interval '2 minutes', now()),
-           ($2, $4, 'Contingência', 'totp', 'verified', 'SEGREDO-FICTICIO-2', now() - interval '1 minute', now()),
-           ($3, $4, 'Pendente', 'totp', 'unverified', 'SEGREDO-FICTICIO-3', now(), now())`,
-        [F1, F2, NAO, EQUIPE],
-      );
+      const RAPIDO = "f1000000-0000-4000-8000-000000000004";
       const mfa = () =>
         q("select operacao, alvo_id, antes, depois, autor_tipo from registro_administrativo where operacao like 'mfa.%' and autor = $1 order by id", [EQUIPE]);
-      // Logo depois do cadastro a sessão pode ainda estar em aal1: a equipe registra mesmo assim.
-      await quem(EQUIPE, { aal: "aal1" });
-      expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 2, removidos: 0 });
+      const fator = (id: string, nome: string, segredo: string) =>
+        banco(
+          `insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, secret, created_at, updated_at)
+           values ($1, $2, $3, 'totp', 'unverified', $4, now(), now())`,
+          [id, EQUIPE, nome, segredo],
+        );
+      const verificar = (id: string) => banco("update auth.mfa_factors set status = 'verified', updated_at = now() where id = $1", [id]);
+      // Cadastro (o Supabase cria não verificado e verifica com o código): só a verificação conta.
+      await fator(F1, "Celular", "SEGREDO-FICTICIO-1");
       await equipe(quem);
-      // Nova tentativa (ou visita à tela) não duplica.
-      expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 0 });
+      expect(await mfa()).toEqual([]);
+      await verificar(F1);
+      await fator(F2, "Contingência", "SEGREDO-FICTICIO-2");
+      await verificar(F2);
+      // Cenário da auditoria: cadastrado e removido sem nenhuma sincronização no meio (ex.: o app caiu).
+      await fator(RAPIDO, "Aparelho emprestado", "SEGREDO-FICTICIO-4");
+      await verificar(RAPIDO);
+      await banco("delete from auth.mfa_factors where id = $1", [RAPIDO]);
+      // Fator nunca verificado e apagado (cadastro abandonado): nada.
+      await fator("f1000000-0000-4000-8000-000000000003", "Abandonado", "SEGREDO-FICTICIO-3");
+      await banco("delete from auth.mfa_factors where id = 'f1000000-0000-4000-8000-000000000003'");
       expect(await mfa()).toEqual([
         { operacao: "mfa.fator_cadastrado", alvo_id: F1, antes: null, depois: { fator: "Celular" }, autor_tipo: "equipe" },
         { operacao: "mfa.fator_cadastrado", alvo_id: F2, antes: null, depois: { fator: "Contingência" }, autor_tipo: "equipe" },
+        { operacao: "mfa.fator_cadastrado", alvo_id: RAPIDO, antes: null, depois: { fator: "Aparelho emprestado" }, autor_tipo: "equipe" },
+        { operacao: "mfa.fator_removido", alvo_id: RAPIDO, antes: { fator: "Aparelho emprestado" }, depois: null, autor_tipo: "equipe" },
       ]);
-      // Remoção feita no Auth (ex.: a gravação do registro falhou na hora): a próxima chamada registra, uma vez só.
-      await banco("delete from auth.mfa_factors where id = $1", [F1]);
-      expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 1 });
+      // A conferência pelo estado atual não duplica nada do que o gatilho já gravou.
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 0 });
-      expect((await mfa()).at(-1)).toEqual({ operacao: "mfa.fator_removido", alvo_id: F1, antes: { fator: "Celular" }, depois: null, autor_tipo: "equipe" });
-      // O segredo nunca vai para o registro.
-      const texto = JSON.stringify(await q("select * from registro_administrativo where operacao like 'mfa.%'"));
-      expect(texto).not.toContain("SEGREDO");
-      // Fora da equipe: recusa registrada, nada sobre fatores alheios.
+      // Remoção de outro fator: gravada uma vez só.
+      await banco("delete from auth.mfa_factors where id = $1", [F1]);
+      expect((await mfa()).filter((r) => r.alvo_id === F1).map((r) => r.operacao)).toEqual(["mfa.fator_cadastrado", "mfa.fator_removido"]);
+      expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 0 });
+      // Nunca o segredo.
+      expect(JSON.stringify(await q("select * from registro_administrativo where operacao like 'mfa.%'"))).not.toContain("SEGREDO");
+      // Quem não é da equipe: o gatilho não registra nada (o Liame não exige fator dos clientes).
+      await banco(
+        `insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at)
+         values ('f2000000-0000-4000-8000-000000000001', $1, 'Celular da Marta', 'totp', 'verified', now(), now())`,
+        [U.marta],
+      );
+      expect(await q("select 1 from registro_administrativo where alvo_id = 'f2000000-0000-4000-8000-000000000001'")).toEqual([]);
+      // Fora da equipe, a conferência é recusada; integrante desativado também.
       await quem(U.marta, { aal: "aal2" });
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: false, erro: "sem_permissao" });
-      // Integrante desativado também não.
       await banco("insert into equipe_liame (user_id, nome) values ($1, 'Segunda equipe (fictícia)')", [SEM_PERFIL]);
       await banco("update equipe_liame set ativo = false where user_id = $1", [EQUIPE]);
       await quem(EQUIPE, { aal: "aal2" });
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: false, erro: "sem_permissao" });
+    });
+  });
+
+  it("fator anterior ao gatilho (ou gravado sem ele): a conferência pelo estado atual registra uma vez", async () => {
+    await cenario(async (quem, banco) => {
+      const F = "f3000000-0000-4000-8000-000000000001";
+      await banco("alter table auth.mfa_factors disable trigger liame_registra_fator");
+      await banco(
+        `insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at)
+         values ($1, $2, 'Antigo', 'totp', 'verified', now(), now())`,
+        [F, EQUIPE],
+      );
+      await banco("alter table auth.mfa_factors enable trigger liame_registra_fator");
+      await quem(EQUIPE, { aal: "aal1" });
+      expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 1, removidos: 0 });
+      expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 0 });
     });
   });
 });

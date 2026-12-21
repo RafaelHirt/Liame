@@ -6,6 +6,7 @@ import type { EstadoForm } from "@/components/formulario";
 import { perfisAtuantes } from "@/lib/atuacao";
 import { TIPOS_DEMANDA } from "@/lib/demanda";
 import { mensagemDeErro } from "@/lib/erros";
+import { AVISO_ENTIDADE_TROCADA, perfilDeOutraEntidade } from "@/lib/entidade-do-formulario";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -59,6 +60,7 @@ export async function autuarProcesso(_: EstadoForm, dados: FormData): Promise<Es
     risco: dados.get("risco") ?? "",
   });
   if (!r.success) return { mensagem: r.error.issues[0]?.message ?? "Confira os campos." };
+  if (perfilDeOutraEntidade(s, r.data.perfil_id)) return { mensagem: AVISO_ENTIDADE_TROCADA };
   if (!perfisAtuantes(s).some((p) => p.id === r.data.perfil_id)) return { mensagem: "Escolha a área em que está para iniciar o processo." };
 
   const v = r.data;

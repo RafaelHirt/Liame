@@ -260,6 +260,8 @@ comment on table public.registro_administrativo is
   'Registro administrativo da plataforma e de cada entidade. Só inclusão. Nunca senhas, tokens, links ou chaves.';
 create index registro_administrativo_entidade on public.registro_administrativo (entidade_id, em desc, id desc);
 create index registro_administrativo_em on public.registro_administrativo (em desc, id desc);
+create index registro_administrativo_mfa on public.registro_administrativo (autor, operacao, alvo_id)
+  where operacao like 'mfa.%';
 create trigger registro_administrativo_imutavel before update or delete on public.registro_administrativo
   for each row execute function privado.impede_alteracao();
 create trigger registro_administrativo_sem_truncate before truncate on public.registro_administrativo
@@ -863,6 +865,45 @@ begin
   end loop;
   return jsonb_build_object('ok', true, 'cadastrados', v_cadastrados, 'removidos', v_removidos);
 end $$;
+
+-- Fonte persistente dos eventos (2ª auditoria do PR #9): gatilho no próprio Auth. Cadastro
+-- (fator passa a verificado) e remoção (fator verificado apagado) de integrantes da equipe vão para
+-- o registro na MESMA transação da mudança no Auth: se a gravação falhar, a troca de fator também
+-- falha; nenhum evento intermediário (cadastrar e remover antes de uma sincronização) se perde.
+-- Só id e nome do fator: nunca o segredo. A sincronização acima fica como conferência.
+create function privado.registra_fator_mfa() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_user uuid := coalesce(new.user_id, old.user_id);
+  v_operacao text;
+  v_fator uuid;
+  v_nome text;
+begin
+  if not exists (select 1 from public.equipe_liame e where e.user_id = v_user) then
+    return coalesce(new, old);
+  end if;
+  if tg_op in ('INSERT', 'UPDATE') and new.factor_type::text = 'totp' and new.status::text = 'verified'
+     and (tg_op = 'INSERT' or old.status::text is distinct from 'verified') then
+    v_operacao := 'mfa.fator_cadastrado'; v_fator := new.id; v_nome := new.friendly_name;
+  elsif tg_op = 'DELETE' and old.factor_type::text = 'totp' and old.status::text = 'verified' then
+    v_operacao := 'mfa.fator_removido'; v_fator := old.id; v_nome := old.friendly_name;
+  else
+    return coalesce(new, old);
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('liame.mfa:' || v_user::text, 0));
+  if not exists (select 1 from public.registro_administrativo r
+                 where r.autor = v_user and r.operacao = v_operacao and r.alvo_id = v_fator) then
+    insert into public.registro_administrativo (autor, autor_tipo, entidade_id, operacao, alvo_tabela, alvo_id, antes, depois, resultado)
+    values (v_user, 'equipe', null, v_operacao, 'auth.mfa_factors', v_fator,
+            case when v_operacao = 'mfa.fator_removido' then jsonb_build_object('fator', left(btrim(coalesce(v_nome, '')), 60)) end,
+            case when v_operacao = 'mfa.fator_cadastrado' then jsonb_build_object('fator', left(btrim(coalesce(v_nome, '')), 60)) end,
+            'sucesso');
+  end if;
+  return coalesce(new, old);
+end $$;
+revoke all on function privado.registra_fator_mfa() from public;
+create trigger liame_registra_fator after insert or update of status or delete on auth.mfa_factors
+  for each row execute function privado.registra_fator_mfa();
 
 do $$
 declare

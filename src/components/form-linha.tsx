@@ -2,6 +2,7 @@
 
 import { Fragment, useActionState, type ReactNode } from "react";
 import type { EstadoForm } from "@/components/formulario";
+import { CampoEntidade } from "@/components/entidade-do-formulario";
 import { estiloBotaoSecundario } from "@/components/ui";
 
 /**
@@ -29,6 +30,7 @@ export function FormLinha({
   const [estado, enviar, pendente] = useActionState(acao, null);
   return (
     <form action={enviar} className={`flex flex-wrap items-center gap-2 ${className}`}>
+      <CampoEntidade />
       {Object.entries(ocultos).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}

@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { EstadoForm } from "@/components/formulario";
 import { perfisAtuantes } from "@/lib/atuacao";
 import { mensagemDeErro, mensagemJaAtribuido } from "@/lib/erros";
+import { AVISO_ENTIDADE_TROCADA, perfilDeOutraEntidade } from "@/lib/entidade-do-formulario";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -32,6 +33,7 @@ async function preparar(dados: FormData) {
   const r = base.safeParse({ perfil_id: dados.get("perfil_id"), processo_id: dados.get("processo_id") });
   if (!r.success) return { erro: { mensagem: "Pedido inválido." } as EstadoForm };
   const s = await obterSessao();
+  if (perfilDeOutraEntidade(s, r.data.perfil_id)) return { erro: { mensagem: AVISO_ENTIDADE_TROCADA } as EstadoForm };
   if (!perfisAtuantes(s).some((p) => p.id === r.data.perfil_id)) {
     return { erro: { mensagem: "Seu perfil não tramita processos." } as EstadoForm };
   }

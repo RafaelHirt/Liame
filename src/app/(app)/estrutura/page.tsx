@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { Formulario } from "@/components/formulario";
 import { Cabecalho, Caminho, Carregando, Cartao, estiloCampo, Selo } from "@/components/ui";
 import { type Area, carregarEstrutura } from "@/lib/estrutura";
+import { EntidadeDoFormulario } from "@/components/entidade-do-formulario";
 import { obterSessao } from "@/lib/sessao";
 import { FormLinha } from "@/components/form-linha";
 import { Organograma } from "@/components/organograma";
@@ -187,7 +188,8 @@ async function Conteudo() {
   const contagem = new Map(pessoas.map((p) => [p.area_id, p.pessoas]));
 
   return (
-    <>
+    // Formulários desta tela levam a entidade em que ela foi aberta (troca em outra aba é recusada).
+    <EntidadeDoFormulario id={s.entidade.id}>
       <Cabecalho
         contexto={s.entidade.sigla}
         titulo="Unidades e áreas"
@@ -301,7 +303,7 @@ async function Conteudo() {
           )}
         </Cartao>
       </div>
-    </>
+    </EntidadeDoFormulario>
   );
 }
 

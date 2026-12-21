@@ -397,4 +397,27 @@ test.describe("menu no nome e regra de recebimento", () => {
     await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
     await expect(page.getByTestId("aviso-implantacao")).toHaveCount(0);
   });
+
+  test("duas abas: trocar de entidade numa não grava o formulário da outra no cliente errado", async ({ page, context }) => {
+    await login(page, "helena@faur.liame.test");
+    // Aba 1: a estrutura da FAUR, com uma unidade e um feriado em edição.
+    await page.goto("/estrutura");
+    await expect(page.getByTestId("aviso-implantacao")).toHaveCount(0);
+    await page.getByLabel("Sigla da nova unidade").fill(`T${sufixo}`);
+    await page.getByLabel("Nome da nova unidade").fill("Unidade da aba antiga (fictícia)");
+    // Aba 2 (mesma sessão, mesmo navegador): troca para a AAIM.
+    const aba2 = await context.newPage();
+    await aba2.goto("/");
+    await aba2.getByTestId("menu-usuario").click();
+    await aba2.locator('[data-entidade-menu="AAIM"]').click();
+    await expect(aba2).toHaveURL(/\/estrutura$/, { timeout: 15_000 });
+    // Aba 1 salva: recusado, nada gravado em nenhuma das duas entidades.
+    await page.getByRole("button", { name: "Criar unidade" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "A entidade em uso foi alterada em outra aba" })).toBeVisible();
+    expect(await banco("select entidade_id from unidade where sigla = $1", [`T${sufixo}`])).toEqual([]);
+    // Recarregada, a aba 1 mostra a entidade em uso (AAIM), e o que se gravar dali vai para ela.
+    await page.goto("/feriados");
+    await expect(page.getByTestId("aviso-implantacao")).toBeVisible();
+    await aba2.close();
+  });
 });

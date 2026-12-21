@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { EstadoForm } from "@/components/formulario";
 import { mensagemDeErro } from "@/lib/erros";
 import { normalizarSigla, SIGLA_REGEX } from "@/lib/formato";
+import { conferirEntidade } from "@/lib/entidade-do-formulario";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -24,14 +25,17 @@ function primeiraMensagem(erro: z.ZodError): string {
 }
 
 /** Garante que quem chama é admin da entidade em uso (o RLS também bloqueia; aqui damos uma mensagem clara). */
-async function exigirAdmin() {
+async function exigirAdmin(dados: FormData) {
   const s = await obterSessao({ uso: "estrutura" });
+  // Formulário aberto em outra entidade (troca em outra aba): nada é gravado.
+  const trocou = conferirEntidade(dados, s);
+  if (trocou) return { erro: trocou };
   if (!s.eAdmin) return { erro: { mensagem: "Só a administração da entidade altera a estrutura." } as EstadoForm };
   return { sessao: s };
 }
 
 export async function criarUnidade(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
-  const { sessao, erro } = await exigirAdmin();
+  const { sessao, erro } = await exigirAdmin(dados);
   if (!sessao) return erro;
   const r = z.object({ sigla, nome }).safeParse({ sigla: dados.get("sigla"), nome: dados.get("nome") });
   if (!r.success) return { mensagem: primeiraMensagem(r.error) };
@@ -44,7 +48,7 @@ export async function criarUnidade(_: EstadoForm, dados: FormData): Promise<Esta
 }
 
 export async function criarArea(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
-  const { sessao, erro } = await exigirAdmin();
+  const { sessao, erro } = await exigirAdmin(dados);
   if (!sessao) return erro;
   const r = z
     .object({
@@ -81,7 +85,7 @@ export async function criarArea(_: EstadoForm, dados: FormData): Promise<EstadoF
 }
 
 export async function criarOrgao(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
-  const { sessao, erro } = await exigirAdmin();
+  const { sessao, erro } = await exigirAdmin(dados);
   if (!sessao) return erro;
   const r = z.object({ sigla: siglaOrgao, nome }).safeParse({ sigla: dados.get("sigla"), nome: dados.get("nome") });
   if (!r.success) return { mensagem: primeiraMensagem(r.error) };
@@ -101,7 +105,7 @@ const alternar = z.object({
 
 /** Ativa ou desativa um item da estrutura. Nada é apagado: o histórico continua apontando para ele. */
 export async function alternarAtivo(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
-  const { sessao, erro } = await exigirAdmin();
+  const { sessao, erro } = await exigirAdmin(dados);
   if (!sessao) return erro;
   const r = alternar.safeParse({ tabela: dados.get("tabela"), id: dados.get("id"), ativo: dados.get("ativo") });
   if (!r.success) return { mensagem: "Pedido inválido." };
@@ -128,7 +132,7 @@ export async function alternarAtivo(_: EstadoForm, dados: FormData): Promise<Est
 
 /** Marca uma área ativa como diretoria da unidade (usada na troca de diretoria). */
 export async function marcarDiretoria(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
-  const { sessao, erro } = await exigirAdmin();
+  const { sessao, erro } = await exigirAdmin(dados);
   if (!sessao) return erro;
   const id = z.uuid().safeParse(dados.get("id"));
   if (!id.success) return { mensagem: "Pedido inválido." };
@@ -152,7 +156,7 @@ export async function marcarDiretoria(_: EstadoForm, dados: FormData): Promise<E
 
 /** Move os processos abertos de uma área para outra da entidade, com andamento em cada processo. */
 export async function redistribuirProcessos(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
-  const { sessao, erro } = await exigirAdmin();
+  const { sessao, erro } = await exigirAdmin(dados);
   if (!sessao) return erro;
   const r = z.object({ origem_id: z.uuid(), destino_id: z.uuid({ message: "Escolha a área de destino." }) }).safeParse({
     origem_id: dados.get("origem_id"),
@@ -185,7 +189,7 @@ const idOpcional = z.union([z.uuid(), z.literal("")]).transform((v) => v || null
  * muda). O banco confere as regras do organograma e registra antes → depois.
  */
 export async function salvarArea(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
-  const { sessao, erro } = await exigirAdmin();
+  const { sessao, erro } = await exigirAdmin(dados);
   if (!sessao) return erro;
   const r = z
     .object({ id: z.uuid(), nome, especialidade_id: idOpcional, ligada_a_id: idOpcional })
@@ -207,7 +211,7 @@ export async function salvarArea(_: EstadoForm, dados: FormData): Promise<Estado
 
 /** Pede ao Liame uma especialidade que não está no catálogo (a equipe aprova ou recusa). */
 export async function pedirEspecialidade(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
-  const { sessao, erro } = await exigirAdmin();
+  const { sessao, erro } = await exigirAdmin(dados);
   if (!sessao) return erro;
   const r = z
     .object({
