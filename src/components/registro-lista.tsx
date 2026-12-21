@@ -1,5 +1,5 @@
 import { Selo } from "@/components/ui";
-import { camposAlterados, ROTULO_AUTOR, rotuloOperacao } from "@/lib/registro";
+import { camposAlterados, ROTULO_AUTOR, rotuloAutoria, rotuloOperacao } from "@/lib/registro";
 
 export type LinhaRegistro = {
   id: number;
@@ -11,6 +11,8 @@ export type LinhaRegistro = {
   depois: Record<string, unknown> | null;
   justificativa: string | null;
   resultado: "sucesso" | "recusa";
+  origem?: string | null;
+  autoria?: string | null;
   entidade: { sigla: string } | null;
 };
 
@@ -22,6 +24,7 @@ export function RegistroLista({ linhas }: { linhas: LinhaRegistro[] }) {
     <ul className="divide-y divide-linha-2" data-testid="registro-lista">
       {linhas.map((l) => {
         const mudou = camposAlterados(l.antes, l.depois);
+        const autoria = rotuloAutoria(l.origem, l.autoria);
         return (
           <li key={l.id} className="grid gap-1 px-5 py-3 text-sm sm:grid-cols-[150px_1fr]" data-operacao={l.operacao}>
             <span className="font-mono text-xs text-apagado">
@@ -33,6 +36,7 @@ export function RegistroLista({ linhas }: { linhas: LinhaRegistro[] }) {
                 {l.entidade && <span className="font-mono text-xs">{l.entidade.sigla}</span>}
                 <Selo tom={l.autor_tipo === "equipe" ? "info" : "neutro"}>{ROTULO_AUTOR[l.autor_tipo] ?? l.autor_tipo}</Selo>
                 {l.resultado === "recusa" && <Selo tom="perigo">Recusada</Selo>}
+                {autoria && <Selo tom="alerta">{autoria}</Selo>}
               </p>
               {mudou.length > 0 && (
                 <p className="text-xs text-tinta-2">

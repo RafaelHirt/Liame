@@ -19,6 +19,7 @@ const ESPECIFICAS: Record<string, string> = {
   "perfil.desativar_emergencia": "Administrador · desativação emergencial",
   "mfa.fator_cadastrado": "Segundo fator · cadastro",
   "mfa.fator_removido": "Segundo fator · remoção",
+  "mfa.autoria_confirmada": "Segundo fator · autoria confirmada pelo titular",
 };
 
 export function rotuloOperacao(operacao: string): string {
@@ -28,6 +29,17 @@ export function rotuloOperacao(operacao: string): string {
   if (acao === "incluir") return `${t} · inclusão`;
   if (acao === "alterar") return `${t} · alteração`;
   return operacao;
+}
+
+/** Origem e autoria dos eventos vindos do Auth (3ª auditoria do PR #9). Nulo nos demais eventos. */
+export function rotuloAutoria(origem: string | null | undefined, autoria: string | null | undefined): string | null {
+  if (autoria === "declarada" && origem === "recuperacao_administrativa") return "Recuperação administrativa (autor declarado)";
+  if (autoria === "nao_comprovada") {
+    if (origem === "servico_autenticacao") return "Pelo serviço de autenticação · autor não comprovado";
+    if (origem === "conferencia") return "Encontrado na conferência · autor não comprovado";
+    return "Fora da aplicação · autor não comprovado";
+  }
+  return null;
 }
 
 export const ROTULO_AUTOR: Record<string, string> = { equipe: "Equipe Liame", administracao: "Administração", sistema: "Sistema" };

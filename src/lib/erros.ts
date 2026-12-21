@@ -69,6 +69,8 @@ const POR_MOTIVO: Record<string, string> = {
   identidade_misturada:
     "Esta conta não pode ser da equipe Liame e de uma entidade ao mesmo tempo. Use contas separadas.",
   ultima_equipe: "Esta é a última conta ativa da equipe Liame e não pode ser desativada.",
+  recuperacao_mfa_invalida:
+    "Recuperação do segundo fator recusada: informe quem executa (outra pessoa ativa da equipe Liame) e uma justificativa de 10 a 500 caracteres.",
   ultimo_administrador:
     "Este é o último administrador ativo da entidade. Cadastre outro administrador antes ou peça o procedimento emergencial à equipe Liame.",
   organograma_ciclo: "Essa ligação formaria um ciclo no organograma: a área ficaria abaixo dela mesma.",

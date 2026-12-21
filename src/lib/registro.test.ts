@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { camposAlterados, rotuloOperacao } from "./registro";
+import { camposAlterados, rotuloAutoria, rotuloOperacao } from "./registro";
 
 describe("rotuloOperacao", () => {
   it("traduz operações específicas e as genéricas de inclusão e alteração", () => {
@@ -8,6 +8,17 @@ describe("rotuloOperacao", () => {
     expect(rotuloOperacao("unidade.incluir")).toBe("Unidade · inclusão");
     expect(rotuloOperacao("mfa.fator_removido")).toBe("Segundo fator · remoção");
     expect(rotuloOperacao("outra.coisa")).toBe("outra.coisa");
+  });
+});
+
+describe("rotuloAutoria", () => {
+  it("nunca apresenta como do titular o que não foi comprovado", () => {
+    expect(rotuloAutoria("servico_autenticacao", "nao_comprovada")).toBe("Pelo serviço de autenticação · autor não comprovado");
+    expect(rotuloAutoria("banco_direto", "nao_comprovada")).toBe("Fora da aplicação · autor não comprovado");
+    expect(rotuloAutoria("conferencia", "nao_comprovada")).toBe("Encontrado na conferência · autor não comprovado");
+    expect(rotuloAutoria("recuperacao_administrativa", "declarada")).toBe("Recuperação administrativa (autor declarado)");
+    expect(rotuloAutoria("aplicacao", "comprovada")).toBeNull();
+    expect(rotuloAutoria(null, null)).toBeNull();
   });
 });
 

@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { sincronizarRegistroMfa } from "@/lib/registro-mfa";
+import { confirmarAutoriaMfa, sincronizarRegistroMfa } from "@/lib/registro-mfa";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
 export type EstadoCadastro =
@@ -46,7 +46,9 @@ export async function confirmarCadastro(_: EstadoVerificacao, dados: FormData): 
   const supabase = await exigirEquipe();
   const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: r.data.fatorId, code: r.data.codigo });
   if (error) return { mensagem: "Código incorreto ou vencido. Confira a hora do celular e digite o código atual." };
-  // O registro sai do próprio Auth; se a gravação falhar, a tela avisa e tenta de novo na próxima visita.
+  // O evento é gravado pelo próprio Auth (gatilho); aqui só se confirma que foi o titular.
+  await confirmarAutoriaMfa(supabase, r.data.fatorId);
+  // Conferência de reserva; se a gravação falhar, a tela avisa e tenta de novo na próxima visita.
   const registrado = await sincronizarRegistroMfa(supabase);
   redirect(registrado ? "/liame/segundo-fator" : "/liame/segundo-fator?registro=pendente");
 }

@@ -20,7 +20,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
   const supabase = await criarClienteServidor();
   let q = supabase
     .from("registro_administrativo")
-    .select("id, em, autor_tipo, operacao, alvo_tabela, antes, depois, justificativa, resultado, entidade:entidade_id (sigla)")
+    .select("id, em, autor_tipo, operacao, alvo_tabela, antes, depois, justificativa, resultado, origem, autoria, entidade:entidade_id (sigla)")
     .order("em", { ascending: false })
     .order("id", { ascending: false });
   if (entidade) q = q.eq("entidade_id", entidade);

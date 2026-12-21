@@ -254,13 +254,20 @@ create table public.registro_administrativo (
   antes         jsonb,                   -- só campos permitidos (nunca senha, token, link ou e-mail completo)
   depois        jsonb,
   justificativa text check (justificativa is null or char_length(justificativa) between 10 and 500),
-  resultado     text not null default 'sucesso' check (resultado in ('sucesso', 'recusa'))
+  resultado     text not null default 'sucesso' check (resultado in ('sucesso', 'recusa')),
+  -- Eventos vindos do Auth (segundo fator, 3ª auditoria do PR #9): a conta afetada nem sempre é
+  -- quem fez a operação. Nesses eventos o autor só é preenchido quando comprovado (sessão da própria
+  -- aplicação) ou declarado na recuperação administrativa; senão fica nulo e "nao_comprovada".
+  afetado       uuid,
+  origem        text check (origem is null or origem in
+                  ('aplicacao', 'servico_autenticacao', 'banco_direto', 'recuperacao_administrativa', 'conferencia')),
+  autoria       text check (autoria is null or autoria in ('comprovada', 'declarada', 'nao_comprovada'))
 );
 comment on table public.registro_administrativo is
   'Registro administrativo da plataforma e de cada entidade. Só inclusão. Nunca senhas, tokens, links ou chaves.';
 create index registro_administrativo_entidade on public.registro_administrativo (entidade_id, em desc, id desc);
 create index registro_administrativo_em on public.registro_administrativo (em desc, id desc);
-create index registro_administrativo_mfa on public.registro_administrativo (autor, operacao, alvo_id)
+create index registro_administrativo_mfa on public.registro_administrativo (operacao, alvo_id)
   where operacao like 'mfa.%';
 create trigger registro_administrativo_imutavel before update or delete on public.registro_administrativo
   for each row execute function privado.impede_alteracao();
@@ -820,13 +827,12 @@ language sql stable security definer set search_path = '' as $$
   from public.entidade e
 $$;
 
--- Troca de fator do segundo fator (D5): cadastro e remoção ficam no registro administrativo.
--- O registro sai do próprio Auth (auth.mfa_factors), não do que o app diz: compara os fatores
--- verificados da conta com o que já foi registrado e grava só a diferença (alvo_id = id do fator).
--- Idempotente (nova tentativa não duplica; trava por conta contra chamadas simultâneas), recupera
--- falhas anteriores (o app chama de novo a cada visita à tela do segundo fator) e nunca lê nem
--- grava o segredo: só id e nome do fator. Só integrantes ativos da equipe (aal1 ou aal2: logo depois
--- do cadastro a sessão ainda pode estar subindo de nível).
+-- Troca de fator do segundo fator (D5): conferência pelo estado atual do Auth. A fonte principal
+-- é o gatilho logo abaixo (transacional); esta função só cobre o que ficou de fora dele (ex.: fator
+-- cadastrado antes de a pessoa entrar na equipe). Compara os fatores verificados da conta com o que
+-- já foi registrado e grava só a diferença (alvo_id = id do fator), sem duplicar. Quem chama é o
+-- titular, mas a conferência não sabe quem fez a troca: autor nulo, origem "conferencia", autoria
+-- "nao_comprovada". Nunca lê nem grava o segredo. Só integrantes ativos da equipe (aal1 ou aal2).
 create function public.sincronizar_fatores_mfa() returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -843,24 +849,28 @@ begin
     select m.id, m.friendly_name from auth.mfa_factors m
     where m.user_id = v_uid and m.factor_type::text = 'totp' and m.status::text = 'verified'
       and not exists (select 1 from public.registro_administrativo r
-                      where r.autor = v_uid and r.operacao = 'mfa.fator_cadastrado' and r.alvo_id = m.id)
+                      where r.operacao = 'mfa.fator_cadastrado' and r.alvo_id = m.id)
     order by m.created_at, m.id
   loop
-    perform privado.registrar_admin(null, 'mfa.fator_cadastrado', 'auth.mfa_factors', f.id, null,
-      jsonb_build_object('fator', left(btrim(coalesce(f.friendly_name, '')), 60)));
+    insert into public.registro_administrativo
+      (autor, autor_tipo, operacao, alvo_tabela, alvo_id, depois, afetado, origem, autoria)
+    values (null, 'sistema', 'mfa.fator_cadastrado', 'auth.mfa_factors', f.id,
+            jsonb_build_object('fator', left(btrim(coalesce(f.friendly_name, '')), 60)), v_uid, 'conferencia', 'nao_comprovada');
     v_cadastrados := v_cadastrados + 1;
   end loop;
   for f in
     select r.alvo_id as id, r.depois ->> 'fator' as nome from public.registro_administrativo r
-    where r.autor = v_uid and r.operacao = 'mfa.fator_cadastrado' and r.alvo_id is not null
+    where r.afetado = v_uid and r.operacao = 'mfa.fator_cadastrado' and r.alvo_id is not null
       and not exists (select 1 from auth.mfa_factors m
                       where m.id = r.alvo_id and m.user_id = v_uid and m.status::text = 'verified')
       and not exists (select 1 from public.registro_administrativo x
-                      where x.autor = v_uid and x.operacao = 'mfa.fator_removido' and x.alvo_id = r.alvo_id)
+                      where x.operacao = 'mfa.fator_removido' and x.alvo_id = r.alvo_id)
     order by r.id
   loop
-    perform privado.registrar_admin(null, 'mfa.fator_removido', 'auth.mfa_factors', f.id,
-      jsonb_build_object('fator', f.nome), null);
+    insert into public.registro_administrativo
+      (autor, autor_tipo, operacao, alvo_tabela, alvo_id, antes, afetado, origem, autoria)
+    values (null, 'sistema', 'mfa.fator_removido', 'auth.mfa_factors', f.id,
+            jsonb_build_object('fator', f.nome), v_uid, 'conferencia', 'nao_comprovada');
     v_removidos := v_removidos + 1;
   end loop;
   return jsonb_build_object('ok', true, 'cadastrados', v_cadastrados, 'removidos', v_removidos);
@@ -870,14 +880,32 @@ end $$;
 -- (fator passa a verificado) e remoção (fator verificado apagado) de integrantes da equipe vão para
 -- o registro na MESMA transação da mudança no Auth: se a gravação falhar, a troca de fator também
 -- falha; nenhum evento intermediário (cadastrar e remover antes de uma sincronização) se perde.
--- Só id e nome do fator: nunca o segredo. A sincronização acima fica como conferência.
+-- Só id e nome do fator: nunca o segredo.
+--
+-- Autoria (3ª auditoria do PR #9): a conta afetada (titular do fator) vai em "afetado", nunca
+-- presumida como autora. O serviço de autenticação do Supabase grava sem dizer quem pediu: tanto o
+-- titular pela aplicação quanto alguém pelo painel do Supabase (recuperação) chegam iguais aqui.
+--   * auth.uid() presente (chamada com a sessão de alguém): autor comprovado.
+--   * Recuperação por SQL guiado (README): a transação declara "liame.autor_recuperacao" (conta
+--     ativa da equipe, diferente do titular) e "liame.justificativa_recuperacao" (10 a 500
+--     caracteres); sem os dois válidos, a operação é recusada. Autoria "declarada".
+--   * Senão: autor nulo, tipo "sistema", autoria "nao_comprovada", com a origem que der para saber
+--     (serviço de autenticação ou banco direto). A aplicação confirma depois, com a sessão do
+--     titular, o que ele mesmo fez (public.confirmar_autoria_mfa): um registro a mais, nunca uma
+--     alteração do anterior.
 create function privado.registra_fator_mfa() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare
   v_user uuid := coalesce(new.user_id, old.user_id);
+  v_ator uuid := (select auth.uid());
+  v_autor_decl text := nullif(btrim(coalesce(current_setting('liame.autor_recuperacao', true), '')), '');
+  v_just text := nullif(btrim(coalesce(current_setting('liame.justificativa_recuperacao', true), '')), '');
   v_operacao text;
   v_fator uuid;
   v_nome text;
+  v_autor uuid;
+  v_origem text;
+  v_autoria text;
 begin
   if not exists (select 1 from public.equipe_liame e where e.user_id = v_user) then
     return coalesce(new, old);
@@ -890,20 +918,80 @@ begin
   else
     return coalesce(new, old);
   end if;
+
+  if v_autor_decl is not null or v_just is not null then
+    -- Recuperação administrativa declarada: tudo ou nada.
+    if v_autor_decl is null or v_autor_decl !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+       or not exists (select 1 from public.equipe_liame e where e.user_id = v_autor_decl::uuid and e.ativo)
+       or v_autor_decl::uuid = v_user
+       or char_length(coalesce(v_just, '')) not between 10 and 500 then
+      raise exception 'Recuperação do segundo fator sem autor da equipe (outra pessoa, ativa) ou sem justificativa de 10 a 500 caracteres'
+        using errcode = 'check_violation', hint = 'recuperacao_mfa_invalida';
+    end if;
+    v_autor := v_autor_decl::uuid; v_origem := 'recuperacao_administrativa'; v_autoria := 'declarada';
+  elsif v_ator is not null then
+    v_autor := v_ator; v_origem := 'aplicacao'; v_autoria := 'comprovada';
+  else
+    v_autor := null; v_autoria := 'nao_comprovada';
+    -- session_user: quem abriu a conexão (o serviço de autenticação conecta com o próprio papel);
+    -- dentro desta função current_user seria o dono dela. O papel assumido (set role) também vale.
+    v_origem := case when session_user = 'supabase_auth_admin' or current_setting('role', true) = 'supabase_auth_admin' then 'servico_autenticacao' else 'banco_direto' end;
+    v_just := null;
+  end if;
+
   perform pg_advisory_xact_lock(hashtextextended('liame.mfa:' || v_user::text, 0));
   if not exists (select 1 from public.registro_administrativo r
-                 where r.autor = v_user and r.operacao = v_operacao and r.alvo_id = v_fator) then
-    insert into public.registro_administrativo (autor, autor_tipo, entidade_id, operacao, alvo_tabela, alvo_id, antes, depois, resultado)
-    values (v_user, 'equipe', null, v_operacao, 'auth.mfa_factors', v_fator,
+                 where r.operacao = v_operacao and r.alvo_id = v_fator) then
+    insert into public.registro_administrativo
+      (autor, autor_tipo, entidade_id, operacao, alvo_tabela, alvo_id, antes, depois, justificativa, resultado, afetado, origem, autoria)
+    values (v_autor,
+            case when v_autor is null then 'sistema'
+                 when exists (select 1 from public.equipe_liame e where e.user_id = v_autor) then 'equipe'
+                 else 'administracao' end,
+            null, v_operacao, 'auth.mfa_factors', v_fator,
             case when v_operacao = 'mfa.fator_removido' then jsonb_build_object('fator', left(btrim(coalesce(v_nome, '')), 60)) end,
             case when v_operacao = 'mfa.fator_cadastrado' then jsonb_build_object('fator', left(btrim(coalesce(v_nome, '')), 60)) end,
-            'sucesso');
+            v_just, 'sucesso', v_user, v_origem, v_autoria);
   end if;
   return coalesce(new, old);
 end $$;
 revoke all on function privado.registra_fator_mfa() from public;
 create trigger liame_registra_fator after insert or update of status or delete on auth.mfa_factors
   for each row execute function privado.registra_fator_mfa();
+
+-- Confirmação de autoria pela aplicação (3ª auditoria do PR #9). Logo depois de o titular cadastrar
+-- ou remover o próprio fator na tela, o app chama esta função com a sessão dele já no segundo fator
+-- (aal2). Ela acrescenta "mfa.autoria_confirmada" (autor = titular, autoria comprovada) para o
+-- evento "nao_comprovada" que o serviço de autenticação acabou de gravar. Não vale para recuperação
+-- administrativa nem para eventos antigos (janela de 10 minutos), e não confirma duas vezes.
+create function public.confirmar_autoria_mfa(p_fator uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_uid uuid := (select auth.uid());
+  r record;
+  v_n integer := 0;
+begin
+  if v_uid is null or not exists (select 1 from public.equipe_liame e where e.user_id = v_uid and e.ativo)
+     or coalesce((select auth.jwt()) ->> 'aal', '') <> 'aal2' then
+    return privado.recusar(null, 'mfa.confirmar_autoria', 'sem_permissao');
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('liame.mfa:' || v_uid::text, 0));
+  for r in
+    select x.id, x.operacao from public.registro_administrativo x
+    where x.alvo_id = p_fator and x.afetado = v_uid and x.operacao in ('mfa.fator_cadastrado', 'mfa.fator_removido')
+      and x.origem = 'servico_autenticacao' and x.autoria = 'nao_comprovada' and x.em > now() - interval '10 minutes'
+      and not exists (select 1 from public.registro_administrativo c
+                      where c.operacao = 'mfa.autoria_confirmada' and c.alvo_id = p_fator and c.depois ->> 'registro' = x.id::text)
+    order by x.id
+  loop
+    insert into public.registro_administrativo
+      (autor, autor_tipo, operacao, alvo_tabela, alvo_id, depois, afetado, origem, autoria)
+    values (v_uid, 'equipe', 'mfa.autoria_confirmada', 'auth.mfa_factors', p_fator,
+            jsonb_build_object('registro', r.id::text, 'operacao', r.operacao), v_uid, 'aplicacao', 'comprovada');
+    v_n := v_n + 1;
+  end loop;
+  return jsonb_build_object('ok', true, 'confirmados', v_n);
+end $$;
 
 do $$
 declare
@@ -921,7 +1009,8 @@ begin
     'public.pessoas_por_area(uuid)',
     'public.entidades_liame(text, public.situacao_entidade, integer, integer)',
     'public.indicadores_liame()',
-    'public.sincronizar_fatores_mfa()'
+    'public.sincronizar_fatores_mfa()',
+    'public.confirmar_autoria_mfa(uuid)'
   ] loop
     execute format('revoke all on function %s from public, anon', f);
     execute format('grant execute on function %s to authenticated', f);

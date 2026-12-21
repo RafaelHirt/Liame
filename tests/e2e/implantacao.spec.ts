@@ -218,7 +218,10 @@ test("equipe aprova o pedido de especialidade e confere o registro administrativ
   await page.getByRole("link", { name: "Registro administrativo" }).click();
   const lista = page.getByTestId("registro-lista");
   await expect(lista.locator('[data-operacao="entidade.incluir"]').first()).toContainText(SIGLA);
-  await expect(lista.locator('[data-operacao="mfa.fator_cadastrado"]').first()).toContainText("Equipe Liame");
+  // O Auth grava o cadastro sem dizer quem pediu (autor não comprovado, nunca presumido); o app
+  // acrescenta a confirmação feita com a sessão do próprio titular (3ª auditoria do PR #9).
+  await expect(lista.locator('[data-operacao="mfa.fator_cadastrado"]').first()).toContainText("Pelo serviço de autenticação · autor não comprovado");
+  await expect(lista.locator('[data-operacao="mfa.autoria_confirmada"]').first()).toContainText("Equipe Liame");
   await tela(page, "54-liame-registro");
 });
 

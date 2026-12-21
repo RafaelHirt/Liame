@@ -85,3 +85,11 @@ create table if not exists auth.mfa_factors (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Papel do serviço de autenticação (no Supabase é quem grava em auth.*). Os testes o assumem para
+-- simular uma troca de fator feita pelo Auth, sem sessão de ninguém.
+do $$ begin
+  if not exists (select 1 from pg_roles where rolname = 'supabase_auth_admin') then create role supabase_auth_admin nologin noinherit; end if;
+end $$;
+grant usage on schema auth to supabase_auth_admin;
+grant all on auth.mfa_factors to supabase_auth_admin;

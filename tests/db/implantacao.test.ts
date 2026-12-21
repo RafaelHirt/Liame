@@ -73,6 +73,33 @@ async function tenta(sql: string, params: unknown[] = []) {
 }
 const recusa = (sql: string, params: unknown[], hint: string) => expect(tenta(sql, params)).rejects.toMatchObject({ hint });
 const q = async (sql: string, params: unknown[] = []) => (await c.query(sql, params)).rows;
+
+/**
+ * Executa como dono, sem sessão de ninguém (claims vazios), opcionalmente no papel do serviço de
+ * autenticação do Supabase; depois devolve a sessão e o papel que estavam em uso.
+ */
+async function semSessao(sql: string, params: unknown[] = [], papel?: "supabase_auth_admin") {
+  const antes = (await c.query("select current_user::text as papel, current_setting('request.jwt.claims', true) as claims")).rows[0];
+  await c.query("reset role");
+  await c.query("savepoint sem_sessao");
+  try {
+    await c.query("select set_config('request.jwt.claims', '', true)");
+    if (papel) await c.query(`set local role ${papel}`);
+    const r = await c.query(sql, params);
+    await c.query("reset role");
+    await c.query("release savepoint sem_sessao");
+    return r;
+  } catch (erro) {
+    await c.query("rollback to savepoint sem_sessao");
+    throw erro;
+  } finally {
+    await c.query("reset role");
+    await c.query("select set_config('request.jwt.claims', $1, true)", [antes.claims ?? ""]);
+    if (antes.papel === "authenticated") await c.query("set local role authenticated");
+  }
+}
+/** Troca de fator feita pelo serviço de autenticação (como no Supabase: sem sessão do app). */
+const peloAuth = (sql: string, params: unknown[] = []) => semSessao(sql, params, "supabase_auth_admin");
 const um = async (sql: string, params: unknown[] = []) => (await c.query(sql, params)).rows[0];
 const equipe = (quem: Quem) => quem(EQUIPE, { aal: "aal2" });
 
@@ -379,14 +406,25 @@ describe("Ambiente Liame: lista, indicadores e segundo fator", () => {
       const F2 = "f1000000-0000-4000-8000-000000000002";
       const RAPIDO = "f1000000-0000-4000-8000-000000000004";
       const mfa = () =>
-        q("select operacao, alvo_id, antes, depois, autor_tipo from registro_administrativo where operacao like 'mfa.%' and autor = $1 order by id", [EQUIPE]);
+        q(
+          `select operacao, alvo_id, antes, depois, autor, autor_tipo, origem, autoria from registro_administrativo
+           where operacao in ('mfa.fator_cadastrado', 'mfa.fator_removido') and afetado = $1 order by id`,
+          [EQUIPE],
+        );
       const fator = (id: string, nome: string, segredo: string) =>
-        banco(
+        peloAuth(
           `insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, secret, created_at, updated_at)
            values ($1, $2, $3, 'totp', 'unverified', $4, now(), now())`,
           [id, EQUIPE, nome, segredo],
         );
-      const verificar = (id: string) => banco("update auth.mfa_factors set status = 'verified', updated_at = now() where id = $1", [id]);
+      const verificar = (id: string) => peloAuth("update auth.mfa_factors set status = 'verified', updated_at = now() where id = $1", [id]);
+      // O serviço de autenticação não diz quem pediu: autor nulo, nunca presumido como o titular.
+      const peloServico = (operacao: string, id: string, nome: string) => ({
+        operacao, alvo_id: id,
+        antes: operacao === "mfa.fator_removido" ? { fator: nome } : null,
+        depois: operacao === "mfa.fator_cadastrado" ? { fator: nome } : null,
+        autor: null, autor_tipo: "sistema", origem: "servico_autenticacao", autoria: "nao_comprovada",
+      });
       // Cadastro (o Supabase cria não verificado e verifica com o código): só a verificação conta.
       await fator(F1, "Celular", "SEGREDO-FICTICIO-1");
       await equipe(quem);
@@ -394,38 +432,86 @@ describe("Ambiente Liame: lista, indicadores e segundo fator", () => {
       await verificar(F1);
       await fator(F2, "Contingência", "SEGREDO-FICTICIO-2");
       await verificar(F2);
-      // Cenário da auditoria: cadastrado e removido sem nenhuma sincronização no meio (ex.: o app caiu).
+      // Cenário da 2ª auditoria: cadastrado e removido sem nenhuma sincronização no meio (ex.: o app caiu).
       await fator(RAPIDO, "Aparelho emprestado", "SEGREDO-FICTICIO-4");
       await verificar(RAPIDO);
-      await banco("delete from auth.mfa_factors where id = $1", [RAPIDO]);
+      await peloAuth("delete from auth.mfa_factors where id = $1", [RAPIDO]);
       // Fator nunca verificado e apagado (cadastro abandonado): nada.
       await fator("f1000000-0000-4000-8000-000000000003", "Abandonado", "SEGREDO-FICTICIO-3");
-      await banco("delete from auth.mfa_factors where id = 'f1000000-0000-4000-8000-000000000003'");
+      await peloAuth("delete from auth.mfa_factors where id = 'f1000000-0000-4000-8000-000000000003'");
       expect(await mfa()).toEqual([
-        { operacao: "mfa.fator_cadastrado", alvo_id: F1, antes: null, depois: { fator: "Celular" }, autor_tipo: "equipe" },
-        { operacao: "mfa.fator_cadastrado", alvo_id: F2, antes: null, depois: { fator: "Contingência" }, autor_tipo: "equipe" },
-        { operacao: "mfa.fator_cadastrado", alvo_id: RAPIDO, antes: null, depois: { fator: "Aparelho emprestado" }, autor_tipo: "equipe" },
-        { operacao: "mfa.fator_removido", alvo_id: RAPIDO, antes: { fator: "Aparelho emprestado" }, depois: null, autor_tipo: "equipe" },
+        peloServico("mfa.fator_cadastrado", F1, "Celular"),
+        peloServico("mfa.fator_cadastrado", F2, "Contingência"),
+        peloServico("mfa.fator_cadastrado", RAPIDO, "Aparelho emprestado"),
+        peloServico("mfa.fator_removido", RAPIDO, "Aparelho emprestado"),
       ]);
       // A conferência pelo estado atual não duplica nada do que o gatilho já gravou.
+      await quem(EQUIPE, { aal: "aal1" });
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 0 });
-      // Remoção de outro fator: gravada uma vez só.
-      await banco("delete from auth.mfa_factors where id = $1", [F1]);
-      expect((await mfa()).filter((r) => r.alvo_id === F1).map((r) => r.operacao)).toEqual(["mfa.fator_cadastrado", "mfa.fator_removido"]);
+
+      // Confirmação pela aplicação: só o titular, no segundo fator, para o que acabou de acontecer, uma vez.
+      expect((await um("select public.confirmar_autoria_mfa($1) as r", [F2])).r).toEqual({ ok: false, erro: "sem_permissao" });
+      await quem(EQUIPE, { aal: "aal2" });
+      expect((await um("select public.confirmar_autoria_mfa($1) as r", [F2])).r).toEqual({ ok: true, confirmados: 1 });
+      expect((await um("select public.confirmar_autoria_mfa($1) as r", [F2])).r).toEqual({ ok: true, confirmados: 0 });
+      const conf = await um("select autor, autor_tipo, afetado, origem, autoria, depois from registro_administrativo where operacao = 'mfa.autoria_confirmada'");
+      expect(conf).toMatchObject({ autor: EQUIPE, autor_tipo: "equipe", afetado: EQUIPE, origem: "aplicacao", autoria: "comprovada" });
+      expect(conf.depois.operacao).toBe("mfa.fator_cadastrado");
+      // O evento original continua como estava (só inclusão).
+      expect((await mfa()).find((r) => r.alvo_id === F2)).toEqual(peloServico("mfa.fator_cadastrado", F2, "Contingência"));
+
+      // 3ª auditoria: remoção feita fora da aplicação (ex.: SQL no painel), sem sessão de ninguém.
+      // Nunca atribuída ao titular.
+      await semSessao("delete from auth.mfa_factors where id = $1", [F1]);
+      expect((await mfa()).filter((r) => r.alvo_id === F1).map((r) => [r.operacao, r.autor, r.autor_tipo, r.origem, r.autoria])).toEqual([
+        ["mfa.fator_cadastrado", null, "sistema", "servico_autenticacao", "nao_comprovada"],
+        ["mfa.fator_removido", null, "sistema", "banco_direto", "nao_comprovada"],
+      ]);
+      // A confirmação alcança só o que veio do serviço de autenticação (aqui, o cadastro do F1),
+      // nunca a remoção feita fora da aplicação.
+      expect((await um("select public.confirmar_autoria_mfa($1) as r", [F1])).r).toEqual({ ok: true, confirmados: 1 });
+      expect(
+        (await q("select depois ->> 'operacao' as op from registro_administrativo where operacao = 'mfa.autoria_confirmada' and alvo_id = $1", [F1])).map((r) => r.op),
+      ).toEqual(["mfa.fator_cadastrado"]);
+
+      // Recuperação administrativa declarada (README): outra pessoa ativa da equipe + justificativa.
+      const OUTRA = "5f000000-0000-4000-8000-000000000012";
+      await banco("insert into auth.users (id, email) values ($1, 'recupera@equipe.liame.test')", [OUTRA]);
+      await banco("insert into equipe_liame (user_id, nome) values ($1, 'Quem recupera (fictícia)')", [OUTRA]);
+      const recuperar = (autor: string, justificativa: string) =>
+        semSessao(
+          `with cfg as (select set_config('liame.autor_recuperacao', $2, true), set_config('liame.justificativa_recuperacao', $3, true))
+           delete from auth.mfa_factors where id = $1 and (select count(*) from cfg) = 1`,
+          [F2, autor, justificativa],
+        );
+      await expect(recuperar(EQUIPE, "Celular e contingência perdidos; identidade conferida por vídeo.")).rejects.toMatchObject({ hint: "recuperacao_mfa_invalida" });
+      await expect(recuperar(OUTRA, "curta")).rejects.toMatchObject({ hint: "recuperacao_mfa_invalida" });
+      expect((await banco("select 1 from auth.mfa_factors where id = $1", [F2])).rows).toHaveLength(1); // recusa desfaz a remoção
+      await recuperar(OUTRA, "Celular e contingência perdidos; identidade conferida por vídeo.");
+      await semSessao("select set_config('liame.autor_recuperacao', '', true), set_config('liame.justificativa_recuperacao', '', true)");
+      expect(
+        await um("select autor, autor_tipo, afetado, origem, autoria, justificativa from registro_administrativo where operacao = 'mfa.fator_removido' and alvo_id = $1", [F2]),
+      ).toEqual({
+        autor: OUTRA, autor_tipo: "equipe", afetado: EQUIPE, origem: "recuperacao_administrativa", autoria: "declarada",
+        justificativa: "Celular e contingência perdidos; identidade conferida por vídeo.",
+      });
+      await quem(EQUIPE, { aal: "aal2" });
+      expect((await um("select public.confirmar_autoria_mfa($1) as r", [F2])).r).toEqual({ ok: true, confirmados: 0 });
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 0 });
+
       // Nunca o segredo.
       expect(JSON.stringify(await q("select * from registro_administrativo where operacao like 'mfa.%'"))).not.toContain("SEGREDO");
       // Quem não é da equipe: o gatilho não registra nada (o Liame não exige fator dos clientes).
-      await banco(
+      await peloAuth(
         `insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at)
          values ('f2000000-0000-4000-8000-000000000001', $1, 'Celular da Marta', 'totp', 'verified', now(), now())`,
         [U.marta],
       );
       expect(await q("select 1 from registro_administrativo where alvo_id = 'f2000000-0000-4000-8000-000000000001'")).toEqual([]);
-      // Fora da equipe, a conferência é recusada; integrante desativado também.
+      // Fora da equipe, a conferência e a confirmação são recusadas; integrante desativado também.
       await quem(U.marta, { aal: "aal2" });
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: false, erro: "sem_permissao" });
-      await banco("insert into equipe_liame (user_id, nome) values ($1, 'Segunda equipe (fictícia)')", [SEM_PERFIL]);
+      expect((await um("select public.confirmar_autoria_mfa($1) as r", [F2])).r).toEqual({ ok: false, erro: "sem_permissao" });
       await banco("update equipe_liame set ativo = false where user_id = $1", [EQUIPE]);
       await quem(EQUIPE, { aal: "aal2" });
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: false, erro: "sem_permissao" });
@@ -449,6 +535,10 @@ describe("Ambiente Liame: lista, indicadores e segundo fator", () => {
       await quem(nova, { aal: "aal1" });
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 1, removidos: 0 });
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 0 });
+      // A conferência não sabe quem cadastrou: não atribui ao titular.
+      expect((await banco("select autor, autor_tipo, afetado, origem, autoria from registro_administrativo where alvo_id = $1", [F])).rows[0]).toEqual({
+        autor: null, autor_tipo: "sistema", afetado: nova, origem: "conferencia", autoria: "nao_comprovada",
+      });
     });
   });
 });
