@@ -68,7 +68,7 @@ export type Resumo = {
 
 export async function carregarImplantacao(id: string) {
   const supabase = await criarClienteServidor();
-  const [entidade, painel, resumo, unidades, areas, padroes, cargos, pessoas, convites, temas, destinos, acompanham, sugeridos] =
+  const [entidade, painel, resumo, unidades, areas, padroes, cargos, pessoas, convites, temas, destinos, acompanham] =
     await Promise.all([
       supabase.from("entidade").select("id, sigla, nome, cnpj, situacao, implantacao_etapa, criado_em").eq("id", id).maybeSingle(),
       supabase.rpc("painel_implantacao", { p_entidade: id }),
@@ -116,11 +116,10 @@ export async function carregarImplantacao(id: string) {
       todasAsLinhas<TemaConfig>((de, ate) =>
         supabase.from("tema_acompanhamento").select("unidade_id, especialidade_id, area_id").eq("entidade_id", id).order("id").range(de, ate),
       ),
-      supabase.rpc("destinos_sugeridos", { p_entidade: id }),
     ]).catch(() => {
       throw new Error("Não foi possível carregar a implantação.");
     });
-  if (entidade.error || painel.error || resumo.error || padroes.error || sugeridos.error) {
+  if (entidade.error || painel.error || resumo.error || padroes.error) {
     throw new Error("Não foi possível carregar a implantação.");
   }
   if (!entidade.data) return null;
@@ -142,8 +141,20 @@ export async function carregarImplantacao(id: string) {
     temas,
     destinos,
     acompanham,
-    sugeridos: (sugeridos.data ?? []) as DestinoSugerido[],
+    // Preenchido pela página só para a unidade em tela (I3 da auditoria do PR #11).
+    sugeridos: [] as DestinoSugerido[],
   };
+}
+
+/**
+ * Para onde vai cada tema numa unidade (nula = Corporativo), pela regra única do banco. Uma unidade
+ * por vez (I3 da auditoria do PR #11): unidades × temas pode passar do limite de linhas da API.
+ */
+export async function rotasDaUnidade(entidade: string, unidade: string | null): Promise<DestinoSugerido[]> {
+  const supabase = await criarClienteServidor();
+  return todasAsLinhas<DestinoSugerido>((de, ate) =>
+    supabase.rpc("destinos_sugeridos", { p_entidade: entidade, p_unidade: unidade }).order("especialidade_id").range(de, ate),
+  );
 }
 
 export type DadosImplantacao = NonNullable<Awaited<ReturnType<typeof carregarImplantacao>>>;

@@ -108,6 +108,32 @@ begin
   return jsonb_build_object('ok', true, 'id', v_id);
 end $$;
 
+-- Entidades que já existiam (I4 da auditoria do PR #11): reconhece a Diretoria Executiva sem
+-- adivinhar e sem rodar o seed de novo. Só marca quando há exatamente uma candidata segura: caixa
+-- ativa do Corporativo, no topo do organograma e que não é diretoria. Sem candidata ou com mais de
+-- uma, não muda nada: o painel mostra a Diretoria Executiva pendente e a equipe resolve pelo
+-- procedimento guiado do README. A marcação vai para o registro administrativo (autor "sistema").
+create function privado.reconhecer_dex(p_entidade uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_ids uuid[];
+begin
+  if exists (select 1 from public.area a where a.entidade_id = p_entidade and a.e_diretoria_executiva) then
+    return 'ja_tinha';
+  end if;
+  v_ids := array(select a.id from public.area a
+                 where a.entidade_id = p_entidade and a.unidade_id is null and a.ativa and a.ligada_a_id is null and not a.e_diretoria);
+  if cardinality(v_ids) <> 1 then
+    return case when cardinality(v_ids) = 0 then 'sem_candidata' else 'ambigua' end;
+  end if;
+  update public.area set e_diretoria_executiva = true where id = v_ids[1];
+  perform privado.registrar_admin(p_entidade, 'area.reconhecer_dex', 'area', v_ids[1], null,
+    jsonb_build_object('e_diretoria_executiva', true), 'sucesso', 'Transição da Fase 2.5b1: única caixa no topo do Corporativo.');
+  return 'marcada';
+end $$;
+revoke all on function privado.reconhecer_dex(uuid) from public;
+select privado.reconhecer_dex(e.id) from public.entidade e;
+
 -- Etapa 1: nome e CNPJ (a sigla não muda). Equipe ou administração.
 create function public.salvar_entidade(p_entidade uuid, p_nome text, p_cnpj text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
@@ -479,10 +505,14 @@ begin
             coalesce(p_administrador, false), v_situacao, (select auth.uid()))
     returning id into v_id;
   else
-    -- Convidada com dado de acesso mudado: o convite pendente deixa de valer.
+    -- Convidada com dado de acesso mudado, ou que ficou incompleta (I6 da auditoria do PR #11):
+    -- o convite pendente deixa de valer e ela volta a rascunho ou a convidar.
     if v_atual.situacao = 'convidada' and (v_email is distinct from v_atual.email or p_area is distinct from v_atual.area_id
-                                           or coalesce(p_administrador, false) <> v_atual.administrador) then
-      update public.convite set situacao = 'revogado', motivo = 'dados_alterados', revogado_por = (select auth.uid()), revogado_em = now()
+                                           or coalesce(p_administrador, false) <> v_atual.administrador
+                                           or v_situacao = 'rascunho') then
+      update public.convite set situacao = 'revogado',
+        motivo = case when v_situacao = 'rascunho' then 'cadastro_incompleto' else 'dados_alterados' end,
+        revogado_por = (select auth.uid()), revogado_em = now()
       where pessoa_id = v_atual.id and situacao = 'pendente';
     elsif v_atual.situacao = 'convidada' then
       v_situacao := 'convidada';
@@ -701,15 +731,17 @@ revoke all on function privado.destino_sugerido(uuid, uuid, uuid) from public;
 
 -- Todos os destinos (unidades ativas + Corporativo × temas ativos), pela regra única. Para o
 -- Testar (equipe e administração) e para o "Iniciar processo" (quem trabalha na entidade).
-create function public.destinos_sugeridos(p_entidade uuid)
+-- Destinos de UMA unidade (nula = Corporativo), uma linha por tema ativo. I3 da auditoria do
+-- PR #11: por unidade, para nunca bater no limite de linhas da API (unidades × temas) e trafegar só
+-- o que a tela usa. Testar e Iniciar processo chamam esta função.
+create function public.destinos_sugeridos(p_entidade uuid, p_unidade uuid)
 returns table (unidade_id uuid, especialidade_id uuid, area_id uuid, motivo text)
 language sql stable security definer set search_path = '' as $$
-  select u.id, e.id, d.area_id, coalesce(d.motivo, 'sem_destino')
-  from (select un.id from public.unidade un where un.entidade_id = p_entidade and un.ativa
-        union all select null::uuid) u
-  cross join public.especialidade e
-  left join lateral privado.destino_sugerido(p_entidade, u.id, e.id) d on true
+  select p_unidade, e.id, d.area_id, coalesce(d.motivo, 'sem_destino')
+  from public.especialidade e
+  left join lateral privado.destino_sugerido(p_entidade, p_unidade, e.id) d on true
   where e.ativa
+    and (p_unidade is null or exists (select 1 from public.unidade un where un.id = p_unidade and un.entidade_id = p_entidade and un.ativa))
     and (privado.pode_configurar(p_entidade)
          or exists (select 1 from public.perfil p where p.user_id = (select auth.uid()) and p.entidade_id = p_entidade
                     and privado.perfil_vigente(p, 'operacao')))
@@ -765,6 +797,8 @@ create table public.convite_vinculo (
   papel       public.papel not null check (papel in ('admin_entidade', 'diretor', 'area')),
   unidade_id  uuid,
   area_id     uuid,
+  retirado_em     timestamptz,
+  retirado_motivo text check (retirado_motivo in ('area_desativada', 'unidade_desativada')),
   foreign key (area_id, entidade_id) references public.area (id, entidade_id),
   unique nulls not distinct (convite_id, papel, unidade_id, area_id)
 );
@@ -776,6 +810,23 @@ alter table public.convite_vinculo enable row level security;
 create policy lote_convite_ler on public.lote_convite for select to authenticated using (privado.pode_configurar(entidade_id));
 create policy convite_ler on public.convite for select to authenticated using (privado.pode_configurar(entidade_id));
 create policy convite_vinculo_ler on public.convite_vinculo for select to authenticated using (privado.pode_configurar(entidade_id));
+
+-- Pessoa já ativa (com lotação) cujo pedido de administração venceu sem confirmação (I5 da
+-- auditoria do PR #11): pode receber convite novo só com o vínculo de administração.
+create function privado.admin_a_renovar(p public.pessoa) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select p.situacao = 'ativa' and p.administrador and p.user_id is not null
+     and not exists (select 1 from public.perfil pf where pf.user_id = p.user_id and pf.entidade_id = p.entidade_id
+                     and pf.papel = 'admin_entidade' and pf.ativo)
+$$;
+revoke all on function privado.admin_a_renovar(public.pessoa) from public;
+
+-- Cadastro completo (D10): e-mail, CPF, cargo e caixa (ou administração). Emissão e aceite conferem.
+create function privado.pessoa_completa(p public.pessoa) returns boolean
+language sql immutable set search_path = '' as $$
+  select p.email is not null and p.cpf_hmac is not null and p.cargo_id is not null and (p.area_id is not null or p.administrador)
+$$;
+revoke all on function privado.pessoa_completa(public.pessoa) from public;
 
 -- Link: 32 bytes aleatórios em base64url (sem "="). Só o SHA-256 vai para o banco.
 create function privado.novo_token() returns text
@@ -789,8 +840,12 @@ $$;
 revoke all on function privado.novo_token(), privado.hash_token(text) from public;
 
 -- Emissão em lote (A8, I1, D9 com B1). Transacional e idempotente pela chave:
---   * equipe Liame emite enquanto a entidade está em implantação, com justificativa por lote;
---   * a administração da entidade emite (implantação ou ativa), sem justificativa;
+--   * em implantação, só a equipe Liame emite, com justificativa por lote (D9; B1 da auditoria
+--     do PR #11: a administração já confirmada não emite antes da ativação);
+--   * depois da ativação, só a administração da entidade emite, sem justificativa;
+--   * ninguém convida a própria conta (sem autoconcessão: pela conta e pelo e-mail);
+--   * a chave é conferida dentro da trava da estrutura (I1 da auditoria do PR #11): dois envios
+--     simultâneos da mesma chave dão um lote só, e o segundo recebe o resultado do primeiro;
 --   * um item inválido não emite nenhum e devolve a lista do que corrigir;
 --   * repetir a mesma chave devolve o resultado do lote, SEM links (o link só aparece uma vez);
 --   * pessoa já convidada recebe link novo e o anterior fica substituído ("Gerar links de novo").
@@ -809,14 +864,20 @@ declare
   v_convite uuid;
   v_anterior uuid;
   v_ids uuid[];
+  v_uid uuid := (select auth.uid());
+  v_meu_email text;
 begin
   select * into v_ent from public.entidade where id = p_entidade;
-  if not found or not ((v_equipe and v_ent.situacao = 'implantacao') or (v_admin and v_ent.situacao in ('implantacao', 'ativa'))) then
+  if not found or not ((v_equipe and v_ent.situacao = 'implantacao') or (v_admin and not v_equipe and v_ent.situacao = 'ativa')) then
     return privado.recusar(p_entidade, 'convite.emitir', 'sem_permissao');
   end if;
   if p_chave is null then
     raise exception 'Pedido sem chave' using errcode = 'check_violation', hint = 'pedido_invalido';
   end if;
+  if v_equipe then
+    perform privado.exige_justificativa(p_justificativa);
+  end if;
+  perform privado.trava_estrutura(p_entidade);
 
   -- Repetição do mesmo envio (ex.: a conexão caiu antes de mostrar os links): devolve o resultado.
   select * into v_lote from public.lote_convite where chave = p_chave;
@@ -830,10 +891,7 @@ begin
       from public.convite c where c.lote_id = v_lote.id));
   end if;
 
-  if v_equipe and not v_admin then
-    perform privado.exige_justificativa(p_justificativa);
-  end if;
-  perform privado.trava_estrutura(p_entidade);
+  select lower(u.email) into v_meu_email from auth.users u where u.id = v_uid;
   v_ids := array(select distinct x from unnest(coalesce(p_pessoas, '{}')) x where x is not null);
   if cardinality(v_ids) = 0 then
     raise exception 'Escolha quem convidar' using errcode = 'check_violation', hint = 'pedido_invalido';
@@ -842,12 +900,21 @@ begin
   for v_pessoa in select * from public.pessoa where id = any (v_ids) order by nome for update loop
     if v_pessoa.entidade_id <> p_entidade then
       v_invalidos := v_invalidos || jsonb_build_object('pessoa_id', v_pessoa.id, 'motivo', 'outra_entidade');
-    elsif v_pessoa.situacao not in ('a_convidar', 'convidada') then
+    elsif exists (select 1 from public.convite c where c.pessoa_id = v_pessoa.id and c.situacao = 'aguardando_confirmacao'
+                  and c.aceito_em >= now() - interval '7 days') then
+      v_invalidos := v_invalidos || jsonb_build_object('pessoa_id', v_pessoa.id, 'nome', v_pessoa.nome, 'motivo', 'aguarda_confirmacao');
+    elsif v_pessoa.situacao not in ('a_convidar', 'convidada') and not privado.admin_a_renovar(v_pessoa) then
       v_invalidos := v_invalidos || jsonb_build_object('pessoa_id', v_pessoa.id, 'nome', v_pessoa.nome,
         'motivo', case v_pessoa.situacao when 'rascunho' then 'cadastro_incompleto' when 'ativa' then 'ja_ativa' else 'desligada' end);
+    elsif v_pessoa.user_id = v_uid or v_pessoa.email = v_meu_email then
+      v_invalidos := v_invalidos || jsonb_build_object('pessoa_id', v_pessoa.id, 'nome', v_pessoa.nome, 'motivo', 'autoconcessao');
+    elsif not privado.pessoa_completa(v_pessoa) then
+      v_invalidos := v_invalidos || jsonb_build_object('pessoa_id', v_pessoa.id, 'nome', v_pessoa.nome, 'motivo', 'cadastro_incompleto');
     elsif not privado.email_permitido(v_pessoa.email) then
       v_invalidos := v_invalidos || jsonb_build_object('pessoa_id', v_pessoa.id, 'nome', v_pessoa.nome, 'motivo', 'email_fora_do_teste');
-    elsif v_pessoa.area_id is not null and not exists (select 1 from public.area a where a.id = v_pessoa.area_id and a.ativa) then
+    elsif v_pessoa.area_id is not null and not exists (
+            select 1 from public.area a left join public.unidade un on un.id = a.unidade_id
+            where a.id = v_pessoa.area_id and a.ativa and (a.unidade_id is null or un.ativa)) then
       v_invalidos := v_invalidos || jsonb_build_object('pessoa_id', v_pessoa.id, 'nome', v_pessoa.nome, 'motivo', 'caixa_desativada');
     end if;
   end loop;
@@ -871,12 +938,15 @@ begin
     v_token := privado.novo_token();
     insert into public.convite (entidade_id, pessoa_id, lote_id, email, nome, token_hash, expira_em, criado_por, criado_por_tipo, motivo)
     values (p_entidade, v_pessoa.id, v_lote.id, v_pessoa.email, v_pessoa.nome, privado.hash_token(v_token), now() + interval '72 hours',
-            (select auth.uid()), case when v_admin then 'administracao' else 'equipe' end, null)
+            v_uid, case when v_equipe then 'equipe' else 'administracao' end, null)
     returning id into v_convite;
     if v_anterior is not null then
       update public.convite set substituido_por = v_convite where id = v_anterior;
     end if;
-    if v_pessoa.area_id is not null then
+    -- Pedido de administração vencido (I5 da auditoria do PR #11) fica substituído pelo novo.
+    update public.convite set situacao = 'substituido', motivo = 'vencido', substituido_por = v_convite
+    where pessoa_id = v_pessoa.id and situacao = 'aguardando_confirmacao';
+    if v_pessoa.area_id is not null and v_pessoa.situacao <> 'ativa' then
       select * into v_area from public.area where id = v_pessoa.area_id;
       insert into public.convite_vinculo (convite_id, entidade_id, papel, unidade_id, area_id)
       values (v_convite, p_entidade, case when v_area.e_diretoria then 'diretor' else 'area' end::public.papel, v_area.unidade_id, v_area.id);
@@ -884,7 +954,7 @@ begin
     if v_pessoa.administrador then
       insert into public.convite_vinculo (convite_id, entidade_id, papel) values (v_convite, p_entidade, 'admin_entidade');
     end if;
-    update public.pessoa set situacao = 'convidada', atualizado_em = now() where id = v_pessoa.id;
+    update public.pessoa set situacao = 'convidada', atualizado_em = now() where id = v_pessoa.id and situacao <> 'ativa';
     v_saida := v_saida || jsonb_build_object('convite_id', v_convite, 'pessoa_id', v_pessoa.id, 'nome', v_pessoa.nome,
       'email', privado.mascara_email(v_pessoa.email), 'token', v_token, 'situacao', 'pendente', 'expira_em', now() + interval '72 hours');
   end loop;
@@ -975,6 +1045,9 @@ begin
     when exists (select 1 from public.equipe_liame e where e.user_id = v_uid) then 'conta_da_equipe'
     when not exists (select 1 from public.entidade e where e.id = v.entidade_id and e.situacao in ('implantacao', 'ativa')) then 'entidade_indisponivel'
     when v_pessoa.situacao = 'desligada' then 'desligamento'
+    when privado.desligado_depois(v.entidade_id, v.pessoa_id, v_uid, v.criado_em) then 'desligamento'
+    when v.criado_por = v_uid then 'autoconcessao'
+    when not privado.pessoa_completa(v_pessoa) then 'cadastro_incompleto'
     when v.criado_por_tipo = 'equipe' and not exists (select 1 from public.equipe_liame e where e.user_id = v.criado_por and e.ativo) then 'emissor_sem_permissao'
     when v.criado_por_tipo = 'administracao' and not exists (
            select 1 from public.perfil p where p.user_id = v.criado_por and p.entidade_id = v.entidade_id
@@ -995,7 +1068,14 @@ begin
       v_admin := true;
       continue;
     end if;
-    if not exists (select 1 from public.area a where a.id = v_vinc.area_id and a.ativa) then
+    -- Só os vínculos que ainda valem: área e unidade ativas, não retirados depois da emissão e sem
+    -- perfil igual desativado depois da emissão (concessão retirada não volta por convite antigo).
+    if v_vinc.retirado_em is not null
+       or not exists (select 1 from public.area a where a.id = v_vinc.area_id and a.ativa)
+       or (v_vinc.unidade_id is not null and not exists (select 1 from public.unidade un where un.id = v_vinc.unidade_id and un.ativa))
+       or exists (select 1 from privado.desligamento d
+                  where d.entidade_id = v.entidade_id and d.user_id = v_uid and d.em > v.criado_em and d.papel = v_vinc.papel
+                    and d.unidade_id is not distinct from v_vinc.unidade_id and d.area_id is not distinct from v_vinc.area_id) then
       v_pulados := v_pulados + 1;
       continue;
     end if;
@@ -1005,7 +1085,7 @@ begin
     v_criados := v_criados + 1;
   end loop;
   if v_criados = 0 and not v_admin then
-    update public.convite set situacao = 'revogado', motivo = 'area_desativada', revogado_em = now() where id = v.id;
+    update public.convite set situacao = 'revogado', motivo = 'sem_vinculo_valido', revogado_em = now() where id = v.id;
     return privado.recusar(v.entidade_id, 'convite.aceitar', 'convite_invalido');
   end if;
 
@@ -1016,11 +1096,16 @@ begin
   where id = v_pessoa.id;
   perform privado.registrar_admin(v.entidade_id, 'convite.aceitar', 'convite', v.id, null,
     jsonb_build_object('perfis', v_criados, 'nao_criados', v_pulados, 'aguarda_confirmacao', v_admin));
-  return jsonb_build_object('ok', true, 'perfis', v_criados, 'nao_criados', v_pulados, 'aguarda_confirmacao', v_admin);
+  return jsonb_build_object('ok', true, 'perfis', v_criados, 'nao_criados', v_pulados, 'aguarda_confirmacao', v_admin,
+    'entidade_ativa', exists (select 1 from public.entidade e where e.id = v.entidade_id and e.situacao = 'ativa'));
 end $$;
 
 -- Confirmação do administrador pela equipe (v4, I2): cria o perfil de administração. Uma vez só,
--- até 7 dias depois do aceite, com justificativa e revalidação.
+-- até 7 dias depois do aceite, com justificativa e revalidação. B2 da auditoria do PR #11: quem
+-- solicitou (emitiu o convite) continua com permissão — a equipe continua ativa (vale também
+-- depois da ativação normal, B1); a administração continua administradora —, ninguém confirma
+-- concessão a si mesmo e a pessoa não foi desligada depois do aceite. Tudo com o convite travado:
+-- confirmar e desligar ao mesmo tempo dá um resultado só.
 create function public.confirmar_administrador(p_convite uuid, p_justificativa text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -1044,7 +1129,13 @@ begin
   select lower(u.email) into v_email from auth.users u where u.id = v.aceito_por;
   if v_email is distinct from v.email or v.aceito_por = (select auth.uid())
      or exists (select 1 from public.equipe_liame e where e.user_id = v.aceito_por)
+     or v.aceito_por = v.criado_por
      or exists (select 1 from public.pessoa pe where pe.id = v.pessoa_id and pe.situacao = 'desligada')
+     or privado.desligado_depois(v.entidade_id, v.pessoa_id, v.aceito_por, v.aceito_em)
+     or (v.criado_por_tipo = 'equipe' and not exists (select 1 from public.equipe_liame e where e.user_id = v.criado_por and e.ativo))
+     or (v.criado_por_tipo = 'administracao' and not exists (
+           select 1 from public.perfil p where p.user_id = v.criado_por and p.entidade_id = v.entidade_id
+             and p.papel = 'admin_entidade' and privado.perfil_vigente(p, 'estrutura')))
      or not exists (select 1 from public.entidade e where e.id = v.entidade_id and e.situacao in ('implantacao', 'ativa')) then
     raise exception 'A conta do convite não pode ser confirmada' using errcode = 'check_violation', hint = 'confirmacao_invalida';
   end if;
@@ -1057,6 +1148,146 @@ begin
   update public.pessoa set situacao = 'ativa', atualizado_em = now() where id = v.pessoa_id;
   return jsonb_build_object('ok', true);
 end $$;
+
+-- ================================================================ 7b. retirada de acesso (B3 da auditoria do PR #11)
+-- Automática, no banco, sem etapa nova para o usuário:
+--   * desligar a pessoa (ou desativar o último perfil dela na entidade) revoga os convites pendentes
+--     e o pedido de administração, com motivo "desligamento";
+--   * a administradora que perde a administração: os convites que ela emitiu e ainda não foram
+--     aceitos/confirmados são revogados ("emissor_sem_permissao"); o mesmo para quem sai da equipe;
+--   * desativar área ou unidade retira o vínculo dos convites pendentes; o convite que fica sem
+--     vínculo nenhum é revogado ("area_desativada"/"unidade_desativada"); os demais vínculos valem;
+--   * cada retirada fica anotada (privado.desligamento) e o aceite recusa convite emitido antes dela.
+
+create table privado.desligamento (
+  id          bigint generated always as identity primary key,
+  entidade_id uuid not null,
+  pessoa_id   uuid,
+  user_id     uuid,
+  papel       public.papel,
+  unidade_id  uuid,
+  area_id     uuid,
+  total       boolean not null,
+  motivo      text not null,
+  em          timestamptz not null default clock_timestamp()
+);
+comment on table privado.desligamento is
+  'Retiradas de acesso (total = a pessoa saiu da entidade; senão, um perfil). O aceite recusa convite emitido antes.';
+create index desligamento_pessoa on privado.desligamento (entidade_id, pessoa_id);
+create index desligamento_usuario on privado.desligamento (entidade_id, user_id);
+revoke all on table privado.desligamento from public;
+
+create function privado.desligado_depois(p_entidade uuid, p_pessoa uuid, p_user uuid, p_desde timestamptz) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from privado.desligamento d
+                 where d.entidade_id = p_entidade and d.total and d.em > p_desde
+                   and (d.pessoa_id = p_pessoa or (p_user is not null and d.user_id = p_user)))
+$$;
+revoke all on function privado.desligado_depois(uuid, uuid, uuid, timestamptz) from public;
+
+-- Revoga convites ainda não concluídos, com motivo, e registra cada um.
+create function privado.revogar_convites(p_ids uuid[], p_motivo text) returns integer
+language plpgsql security definer set search_path = '' as $$
+declare
+  v record;
+  n integer := 0;
+begin
+  for v in
+    update public.convite set situacao = 'revogado', motivo = p_motivo, revogado_por = (select auth.uid()), revogado_em = now()
+    where id = any (coalesce(p_ids, '{}')) and situacao in ('pendente', 'aguardando_confirmacao')
+    returning id, entidade_id, pessoa_id, email
+  loop
+    update public.pessoa set situacao = 'a_convidar', atualizado_em = now() where id = v.pessoa_id and situacao = 'convidada';
+    perform privado.registrar_admin(v.entidade_id, 'convite.revogar_automatico', 'convite', v.id, null,
+      jsonb_build_object('motivo', p_motivo, 'email', privado.mascara_email(v.email)));
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+revoke all on function privado.revogar_convites(uuid[], text) from public;
+
+create function privado.ao_desligar_pessoa() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.situacao = 'desligada' and old.situacao <> 'desligada' then
+    insert into privado.desligamento (entidade_id, pessoa_id, user_id, total, motivo)
+    values (new.entidade_id, new.id, new.user_id, true, 'desligamento');
+    perform privado.revogar_convites(array(select c.id from public.convite c where c.pessoa_id = new.id), 'desligamento');
+  end if;
+  return null;
+end $$;
+create trigger pessoa_desligada after update of situacao on public.pessoa
+  for each row execute function privado.ao_desligar_pessoa();
+
+create function privado.ao_desativar_perfil() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_total boolean;
+begin
+  if not (old.ativo and not new.ativo) or new.entidade_id is null then
+    return null;
+  end if;
+  v_total := not exists (select 1 from public.perfil p where p.user_id = new.user_id and p.entidade_id = new.entidade_id and p.ativo);
+  insert into privado.desligamento (entidade_id, pessoa_id, user_id, papel, unidade_id, area_id, total, motivo)
+  values (new.entidade_id,
+          (select pe.id from public.pessoa pe where pe.entidade_id = new.entidade_id and pe.user_id = new.user_id limit 1),
+          new.user_id, new.papel, new.unidade_id, new.area_id, v_total, 'perfil_desativado');
+  if v_total then
+    perform privado.revogar_convites(array(
+      select c.id from public.convite c join public.pessoa pe on pe.id = c.pessoa_id
+      where c.entidade_id = new.entidade_id and pe.user_id = new.user_id), 'desligamento');
+  end if;
+  if new.papel = 'admin_entidade' and not exists (
+       select 1 from public.perfil p where p.user_id = new.user_id and p.entidade_id = new.entidade_id
+         and p.papel = 'admin_entidade' and p.ativo) then
+    perform privado.revogar_convites(array(
+      select c.id from public.convite c
+      where c.entidade_id = new.entidade_id and c.criado_por = new.user_id and c.criado_por_tipo = 'administracao'), 'emissor_sem_permissao');
+  end if;
+  return null;
+end $$;
+create trigger perfil_desativado after update of ativo on public.perfil
+  for each row execute function privado.ao_desativar_perfil();
+
+create function privado.ao_sair_da_equipe() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if old.ativo and not new.ativo then
+    perform privado.revogar_convites(array(
+      select c.id from public.convite c where c.criado_por = new.user_id and c.criado_por_tipo = 'equipe'), 'emissor_sem_permissao');
+  end if;
+  return null;
+end $$;
+create trigger equipe_saiu after update of ativo on public.equipe_liame
+  for each row execute function privado.ao_sair_da_equipe();
+
+-- Área ou unidade desativada (o id de uma nunca coincide com o da outra: a mesma função serve).
+create function privado.ao_desativar_estrutura() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_motivo text := case tg_table_name when 'area' then 'area_desativada' else 'unidade_desativada' end;
+  v_convites uuid[];
+begin
+  if not (old.ativa and not new.ativa) then
+    return null;
+  end if;
+  with retirados as (
+    update public.convite_vinculo cv set retirado_em = now(), retirado_motivo = v_motivo
+    from public.convite c
+    where c.id = cv.convite_id and c.entidade_id = new.entidade_id and c.situacao = 'pendente'
+      and cv.retirado_em is null and cv.papel <> 'admin_entidade' and (cv.area_id = new.id or cv.unidade_id = new.id)
+    returning cv.convite_id
+  )
+  select array_agg(distinct convite_id) into v_convites from retirados;
+  perform privado.revogar_convites(array(
+    select x from unnest(coalesce(v_convites, '{}')) x
+    where not exists (select 1 from public.convite_vinculo cv where cv.convite_id = x and cv.retirado_em is null)), v_motivo);
+  return null;
+end $$;
+create trigger area_desativada after update of ativa on public.area
+  for each row execute function privado.ao_desativar_estrutura();
+create trigger unidade_desativada after update of ativa on public.unidade
+  for each row execute function privado.ao_desativar_estrutura();
 
 -- ================================================================ 8. painel, resumo e registro
 
@@ -1088,8 +1319,10 @@ begin
                where a.entidade_id = p_entidade and a.ativa
                  and not exists (select 1 from public.pessoa pe where pe.area_id = a.id and pe.situacao <> 'desligada')
                  and not exists (select 1 from public.perfil p where p.area_id = a.id and p.ativo)),
-    sem_tema as (select count(*) as n from public.destinos_sugeridos(p_entidade) d
-                 where d.unidade_id is not null and d.motivo <> 'destino_unidade'),
+    sem_tema as (select count(*) as n
+                 from public.unidade un cross join public.especialidade e
+                 left join lateral privado.destino_sugerido(p_entidade, un.id, e.id) d on true
+                 where un.entidade_id = p_entidade and un.ativa and e.ativa and coalesce(d.motivo, '') <> 'destino_unidade'),
     incompletas as (select count(*) as n from public.pessoa pe where pe.entidade_id = p_entidade and pe.situacao = 'rascunho'),
     pendentes as (select count(*) as n from public.convite c
                   where c.entidade_id = p_entidade and c.situacao in ('pendente', 'aguardando_confirmacao'))
@@ -1194,7 +1427,7 @@ begin
     'public.ver_cpf(uuid)',
     'public.definir_tema(uuid, uuid, uuid, uuid, uuid[])',
     'public.desativar_caixa(uuid, uuid)',
-    'public.destinos_sugeridos(uuid)',
+    'public.destinos_sugeridos(uuid, uuid)',
     'public.emitir_convites(uuid, uuid[], uuid, text)',
     'public.revogar_convite(uuid)',
     'public.aceitar_convite(text)',

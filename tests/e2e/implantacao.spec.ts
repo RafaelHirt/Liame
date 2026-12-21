@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { Client } from "pg";
 import { codigoTotp, proximoPasso } from "./totp";
 
@@ -29,8 +29,9 @@ const PROCESSO_FAUR = "70000000-0000-4000-8000-000000000010";
 const AAIM = "1a000000-0000-4000-8000-000000000001";
 const HELENA_AAIM = "6a000000-0000-4000-8000-000000000003";
 
-async function tela(page: Page, nome: string) {
-  await page.screenshot({ path: `test-results/telas/${nome}.png`, fullPage: true });
+/** Captura de tela para o artefato do CI. `ocultar`: o que nunca pode aparecer (links de convite, I2). */
+async function tela(page: Page, nome: string, ocultar: Locator[] = []) {
+  await page.screenshot({ path: `test-results/telas/${nome}.png`, fullPage: true, mask: ocultar, maskColor: "#1f2937" });
 }
 
 async function login(page: Page, email: string) {
@@ -143,6 +144,9 @@ const CARLA = { nome: "Carla Jornada Teste", email: `carla@${dominio}`, cpf: "08
 const SENHA_NOVA = "SenhaFicticia2026";
 const TEMA = `Contratos ${sufixo}`;
 const CODIGO_TEMA = `C${sufixo.replace(/\d/g, (d) => "ABCDEFGHIJ"[Number(d)]!)}`.slice(0, 6);
+// Segundo tema, criado no próprio teste e sem caixa: o Testar mostra a ida à diretoria (I7).
+const TEMA_SEM_CAIXA = `Sem caixa ${sufixo}`;
+const CODIGO_SEM_CAIXA = `S${CODIGO_TEMA.slice(1)}`;
 const links: Record<string, string> = {};
 let entidadeId = "";
 
@@ -252,6 +256,10 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await page.getByRole("button", { name: "Criar", exact: true }).click();
   await page.getByLabel(`Caixa que recebe ${TEMA}`).selectOption({ label: "GEFIN · Gerência Financeira" });
   await expect(page.getByTestId("organograma-visual").locator('[data-caixa="GEFIN"]')).toContainText(TEMA);
+  await page.getByTestId("painel-temas").getByLabel("Novo tema").fill(TEMA_SEM_CAIXA);
+  await page.getByTestId("painel-temas").getByLabel("Código").fill(CODIGO_SEM_CAIXA);
+  await page.getByRole("button", { name: "Criar", exact: true }).click();
+  await expect(page.getByLabel(`Caixa que recebe ${TEMA_SEM_CAIXA}`)).toBeVisible();
   await tela(page, "64-funil-5-temas");
 
   // 6 · Testar: unidade + tema → caixa e motivo; quem está lotado nela.
@@ -261,7 +269,7 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await expect(page.getByTestId("resultado-teste")).toContainText("HJ · Gerência Financeira");
   await expect(page.getByTestId("resultado-teste")).toContainText("É a caixa que recebe este tema na unidade.");
   await expect(page.getByTestId("painel-testar")).toContainText(ANA.nome);
-  await page.getByTestId("painel-testar").getByLabel("Tema", { exact: true }).selectOption({ label: "Gestão" });
+  await page.getByTestId("painel-testar").getByLabel("Tema", { exact: true }).selectOption({ label: TEMA_SEM_CAIXA });
   await expect(page.getByTestId("resultado-teste")).toContainText("HJ · Diretoria");
   await tela(page, "65-funil-6-testar");
 
@@ -286,7 +294,10 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
     expect(links[p.email]).toMatch(/\/convite#[A-Za-z0-9_-]{43}$/);
   }
   await expect(page.locator(`[data-pessoa="${CARLA.nome}"]`).getByTestId("andamento-administrador")).toContainText("Aguardando aceite");
-  await tela(page, "67-funil-7-links");
+  // I2: os links nunca aparecem nas capturas; e saem da tela assim que copiados.
+  await tela(page, "67-funil-7-links", [page.getByTestId("links-gerados").locator("input")]);
+  await page.getByTestId("links-gerados").getByRole("button", { name: "Fechar" }).click();
+  await expect(page.getByTestId("links-gerados")).toHaveCount(0);
 
   // O link não fica guardado: no banco só o SHA-256; nada do token no registro.
   const token = links[ANA.email]!.split("#")[1]!;
@@ -314,7 +325,7 @@ test("pessoas convidadas aceitam o convite e criam a própria senha", async ({ p
   await expect(page.locator("form").getByRole("alert")).toContainText("Este não é o e-mail do convite");
   await page.getByLabel("Seu e-mail").fill(ANA.email);
   await page.getByRole("button", { name: "Aceitar convite" }).click();
-  await expect(page.getByTestId("convite-aceito")).toContainText("Seu acesso está liberado");
+  await expect(page.getByTestId("convite-aceito")).toContainText("assim que a implantação da entidade for concluída");
   await tela(page, "68-convite-aceito");
 
   // Uso único: o mesmo link não vale de novo.
@@ -393,6 +404,17 @@ test("administradora cadastra o órgão e a funcionária inicia o primeiro proce
   await tela(page, "70-primeiro-processo");
   await page.getByRole("button", { name: "Iniciar processo" }).click();
   await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}\?.*novo=1/);
+  // O primeiro processo no banco: entidade, unidade, autora e a caixa sugerida aberta (I7).
+  const processoId = new URL(page.url()).pathname.split("/").pop()!;
+  const [proc] = await banco<{ entidade_id: string; unidade: string; autora: string; gefin_aberta: boolean }>(
+    `select p.entidade_id, u.sigla as unidade, au.email as autora,
+            exists (select 1 from processo_area pa join area a on a.id = pa.area_id
+                    where pa.processo_id = p.id and a.sigla = 'GEFIN' and pa.aberta) as gefin_aberta
+       from processo p join unidade u on u.id = p.unidade_id join auth.users au on au.id = p.criado_por
+      where p.id = $1`,
+    [processoId],
+  );
+  expect(proc).toEqual({ entidade_id: entidadeId, unidade: "HJ", autora: ANA.email, gefin_aberta: true });
 });
 
 test("equipe aprova o pedido de especialidade e confere o registro administrativo", async ({ page }) => {

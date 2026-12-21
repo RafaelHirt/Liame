@@ -5,7 +5,7 @@ import { useEffect, useState, useTransition } from "react";
 import { estiloBotao, estiloCampo } from "@/components/ui";
 import { aceitarConvite, consultarConvite, type InfoConvite } from "./actions";
 
-type Estado = { fase: "lendo" } | { fase: "sem_link" } | { fase: "info"; info: InfoConvite } | { fase: "feito"; aguarda: boolean; perfis: number };
+type Estado = { fase: "lendo" } | { fase: "sem_link" } | { fase: "info"; info: InfoConvite } | { fase: "feito"; aguarda: boolean; perfis: number; ativa: boolean };
 
 export function FormConvite() {
   const [token, setToken] = useState<string | null>(null);
@@ -45,10 +45,15 @@ export function FormConvite() {
     return (
       <div role="status" className="space-y-4" data-testid="convite-aceito">
         <p className="rounded-lg bg-marca-suave px-3 py-2 text-sm text-marca-escura">
-          {estado.perfis > 0 ? "Pronto! Seu acesso está liberado." : "Conta criada."}
+          {/* S1 (auditoria do PR #11): em implantação, a conta existe mas o trabalho só começa na ativação. */}
+          {!estado.ativa
+            ? "Sua conta foi criada com sucesso. Você poderá acessar os processos assim que a implantação da entidade for concluída."
+            : estado.perfis > 0
+              ? "Pronto! Seu acesso está liberado."
+              : "Conta criada."}
           {estado.aguarda && " O acesso de administração da entidade fica liberado depois da confirmação da equipe Liame."}
         </p>
-        {estado.perfis > 0 && (
+        {estado.perfis > 0 && estado.ativa && (
           <Link href="/" className={estiloBotao}>
             Entrar no Liame
           </Link>
@@ -73,7 +78,7 @@ export function FormConvite() {
             repetir: String(dados.get("repetir") ?? ""),
           });
           if (!r.ok) setErro(r.mensagem);
-          else setEstado({ fase: "feito", aguarda: r.aguardaConfirmacao, perfis: r.perfis });
+          else setEstado({ fase: "feito", aguarda: r.aguardaConfirmacao, perfis: r.perfis, ativa: r.entidadeAtiva });
         });
       }}
     >

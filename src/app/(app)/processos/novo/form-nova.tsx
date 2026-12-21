@@ -1,9 +1,10 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, useTransition } from "react";
 import type { EstadoForm } from "@/components/formulario";
 import { estiloBotao, estiloCampo } from "@/components/ui";
 import { TIPOS_DEMANDA } from "@/lib/demanda";
+import { destinosDaUnidade } from "./rotas";
 
 type Opcao = { id: string; rotulo: string };
 type AreaOpcao = { id: string; caminho: string; nome: string; unidade_id: string | null; e_diretoria: boolean };
@@ -35,13 +36,16 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
   const [tema, setTema] = useState("");
   const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
   const [sugerida, setSugerida] = useState<string | null>(null);
+  // Rotas carregadas por unidade (I3 da auditoria do PR #11): a da unidade única já vem da página.
+  const [rotasPor, setRotasPor] = useState<Record<string, Rota[]>>(() => (unidades.length === 1 ? { [unidades[0]!.id]: rotas } : {}));
+  const [, carregarRotas] = useTransition();
   // Áreas da unidade e do Corporativo (o tema pode ir para uma caixa corporativa).
   const daUnidade = areas.filter((a) => a.unidade_id === unidade || a.unidade_id === null);
-  const rota = tema && unidade ? rotas.find((r) => r.unidade_id === unidade && r.especialidade_id === tema) : undefined;
+  const rota = tema && unidade ? rotasPor[unidade]?.find((r) => r.especialidade_id === tema) : undefined;
 
   // O tema sugere a caixa (a pessoa confere e pode desmarcar). Troca só a sugestão anterior.
-  const sugerir = (novoTema: string, novaUnidade: string) => {
-    const r = novoTema && novaUnidade ? rotas.find((x) => x.unidade_id === novaUnidade && x.especialidade_id === novoTema) : undefined;
+  const sugerir = (novoTema: string, novaUnidade: string, lista = rotasPor[novaUnidade] ?? []) => {
+    const r = novoTema && novaUnidade ? lista.find((x) => x.especialidade_id === novoTema) : undefined;
     setMarcadas((m) => {
       const n = new Set(m);
       if (sugerida) n.delete(sugerida);
@@ -123,10 +127,19 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
             required
             value={unidade}
             onChange={(e) => {
-              setUnidade(e.target.value);
+              const nova = e.target.value;
+              setUnidade(nova);
               setMarcadas(new Set());
               setSugerida(null);
-              sugerir(tema, e.target.value);
+              if (rotasPor[nova]) {
+                sugerir(tema, nova);
+              } else {
+                carregarRotas(async () => {
+                  const lista = await destinosDaUnidade(nova);
+                  setRotasPor((m) => ({ ...m, [nova]: lista }));
+                  sugerir(tema, nova, lista);
+                });
+              }
             }}
             className={estiloCampo}
           >

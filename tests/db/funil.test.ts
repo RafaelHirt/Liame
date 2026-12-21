@@ -274,24 +274,45 @@ describe("temas e a regra única do destino (A6, I3)", () => {
       const jur = (await um("insert into area (entidade_id, sigla, nome, ligada_a_id) values ($1, 'JUR', 'Jurídico', $2) returning id", [ent, dex])).id;
       expect(await r("public.definir_tema($1, $2, $3, $4, '{}')", [ent, un, ESP.FIN, ger])).toEqual({ ok: true });
       expect(await r("public.definir_tema($1, null, $2, $3, '{}')", [ent, ESP.JUR, jur])).toEqual({ ok: true });
-      const d = await q("select especialidade_id, area_id, motivo from public.destinos_sugeridos($1) where unidade_id = $2", [ent, un]);
+      const d = await q("select especialidade_id, area_id, motivo from public.destinos_sugeridos($1, $2)", [ent, un]);
       const por = new Map(d.map((x) => [x.especialidade_id, x]));
       expect(por.get(ESP.FIN)).toMatchObject({ area_id: ger, motivo: "destino_unidade" });
       expect(por.get(ESP.JUR)).toMatchObject({ area_id: jur, motivo: "destino_corporativo" });
       expect(por.get(ESP.RH)).toMatchObject({ area_id: dir, motivo: "diretoria_unidade" });
       // Corporativo (unidade nula): tema sem destino vai para a Diretoria Executiva.
-      const corp = await q("select especialidade_id, area_id, motivo from public.destinos_sugeridos($1) where unidade_id is null", [ent]);
+      const corp = await q("select especialidade_id, area_id, motivo from public.destinos_sugeridos($1, null)", [ent]);
       expect(corp.find((x) => x.especialidade_id === ESP.RH)).toMatchObject({ area_id: dex, motivo: "diretoria_executiva" });
       // Cada linha é exatamente a regra privada (a mesma que o Iniciar processo usa).
-      const todas = await q("select unidade_id, especialidade_id, area_id, motivo from public.destinos_sugeridos($1)", [ent]);
+      const todas = await q("select unidade_id, especialidade_id, area_id, motivo from public.destinos_sugeridos($1, $2) union all select * from public.destinos_sugeridos($1, null)", [ent, un]);
       for (const l of todas) {
         const regra = await dono("select area_id, motivo from privado.destino_sugerido($1, $2, $3)", [ent, l.unidade_id, l.especialidade_id]);
         expect(regra[0] ?? { area_id: null, motivo: "sem_destino" }).toEqual({ area_id: l.area_id, motivo: l.motivo });
       }
       // Quem trabalha na entidade (ativa) também lê os destinos; outra entidade não.
       await quem(U.juliana, "aal1", ID.perfil.juliana);
-      expect((await q("select * from public.destinos_sugeridos($1)", [HMTJ])).length).toBeGreaterThan(0);
-      expect(await q("select * from public.destinos_sugeridos($1)", [ent])).toEqual([]);
+      expect((await q("select * from public.destinos_sugeridos($1, null)", [HMTJ])).length).toBeGreaterThan(0);
+      expect(await q("select * from public.destinos_sugeridos($1, null)", [ent])).toEqual([]);
+      // Unidade de outra entidade: nada.
+      await equipe(quem);
+      expect(await q("select * from public.destinos_sugeridos($1, $2)", [HMTJ, un])).toEqual([]);
+    });
+  });
+
+  it("I3 (auditoria do PR #11): 25 unidades × 50 temas; a consulta por unidade traz todos os temas dela", async () => {
+    await cenario(async (quem) => {
+      const { ent, dir } = await funil(quem);
+      await dono(
+        "insert into especialidade (codigo, nome) select 'Q' || chr(65 + i / 26) || chr(65 + i % 26), 'Tema de escala ' || i from generate_series(0, 49) i",
+      );
+      for (let i = 0; i < 24; i++) await r("public.criar_unidade($1, $2, 'Unidade de escala')", [ent, `UE${i}`]);
+      const temas = Number((await um("select count(*)::int as n from especialidade where ativa")).n);
+      const unidades = Number((await um("select count(*)::int as n from unidade where entidade_id = $1 and ativa", [ent])).n);
+      expect((unidades + 1) * temas).toBeGreaterThan(1000);
+      const ultimo = (await um("select id from especialidade where nome = 'Tema de escala 49'")).id;
+      const un = (await um("select unidade_id from area where id = $1", [dir])).unidade_id;
+      const linhas = await q("select especialidade_id, area_id, motivo from public.destinos_sugeridos($1, $2)", [ent, un]);
+      expect(linhas).toHaveLength(temas);
+      expect(linhas.find((x) => x.especialidade_id === ultimo)).toMatchObject({ area_id: dir, motivo: "diretoria_unidade" });
     });
   });
 
@@ -518,6 +539,265 @@ describe("ativação (B2)", () => {
       const res = await um("select * from public.resumo_implantacao($1)", [ent]);
       expect(res).toMatchObject({ unidades: 1, caixas: 3, cargos: 1, pessoas: 2, prontas: 1, incompletas: 1, convidadas: 0, ativas: 0, temas_configurados: 0 });
       expect(res.caixas_sem_ninguem).toBe(2); // DEX e DIR
+    });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// Auditoria do PR #11 (Codex): regressões de B1–B3, I4–I6. Tudo no banco, sem etapa nova na tela.
+
+/** Entidade nova com a primeira administradora confirmada (ainda em implantação). */
+async function comAdministradora(quem: Quem) {
+  const base = await funil(quem);
+  const adm = await pessoa(base.ent, "Admin Fictícia", "admin@nova.liame.test", CPF[0], base.cargo, null, true);
+  const e = await emitir(base.ent, [adm.id], await novaChave());
+  const uAdm = await conta("admin@nova.liame.test");
+  await quem(uAdm);
+  await r("public.aceitar_convite($1)", [e.convites[0]!.token]);
+  await equipe(quem);
+  await r("public.confirmar_administrador($1, $2)", [e.convites[0]!.convite_id, JUST]);
+  const perfilAdm = (await dono("select id from perfil where user_id = $1 and papel = 'admin_entidade'", [uAdm]))[0].id as string;
+  return { ...base, adm, uAdm, perfilAdm };
+}
+
+describe("auditoria do PR #11 · quem emite e autoconcessão (B1)", () => {
+  it("administradora confirmada não emite durante a implantação; depois da ativação, emite sem justificativa", async () => {
+    await cenario(async (quem) => {
+      const { ent, ger, cargo, uAdm, perfilAdm } = await comAdministradora(quem);
+      const func = await pessoa(ent, "Func Fictício", "func@nova.liame.test", CPF[1], cargo, ger);
+      await quem(uAdm, "aal1", perfilAdm);
+      expect(await emitir(ent, [func.id], await novaChave(), null)).toMatchObject({ ok: false, erro: "sem_permissao" });
+      expect(await q("select id from convite where pessoa_id = $1", [func.id])).toEqual([]);
+      await equipe(quem);
+      expect(await r("public.mudar_situacao_entidade($1, 'ativa', $2)", [ent, JUST])).toEqual({ ok: true });
+      await quem(uAdm, "aal1", perfilAdm);
+      const e = await emitir(ent, [func.id], await novaChave(), null);
+      expect(e).toMatchObject({ ok: true });
+      expect((await dono("select criado_por_tipo from convite where id = $1", [e.convites[0]!.convite_id]))[0].criado_por_tipo).toBe("administracao");
+      // A equipe já não emite na entidade ativa.
+      await equipe(quem);
+      expect(await emitir(ent, [func.id], await novaChave())).toMatchObject({ ok: false, erro: "sem_permissao" });
+    });
+  });
+
+  it("ninguém convida a própria conta: nem a administração, nem a equipe", async () => {
+    await cenario(async (quem) => {
+      // Administração da HMTJ (ativa) tentando se convidar pelo próprio e-mail.
+      await quem(U.marta, "aal1", ID.perfil.marta);
+      const cargoHmtj = (await r("public.salvar_cargo(null, $1, null, 'Analista')", [HMTJ])).id as string;
+      const marta = await pessoa(HMTJ, "Marta (ela mesma)", "marta@hmtj.liame.test", CPF[0], cargoHmtj, ID.area.HEAL_GEFIN, true);
+      const e = await emitir(HMTJ, [marta.id], await novaChave(), null);
+      expect(e).toMatchObject({ ok: false, erro: "itens_invalidos" });
+      expect(e.invalidos).toEqual([{ pessoa_id: marta.id, nome: "Marta (ela mesma)", motivo: "autoconcessao" }]);
+      // Equipe na implantação, pessoa com o e-mail da própria conta da equipe.
+      const { ent, ger, cargo } = await funil(quem);
+      const emailEquipe = (await dono("select email from auth.users where id = $1", [EQUIPE]))[0].email as string;
+      const eu = await pessoa(ent, "Eu mesma", emailEquipe, CPF[1], cargo, ger);
+      const e2 = await emitir(ent, [eu.id], await novaChave());
+      expect(e2.invalidos?.[0]).toMatchObject({ motivo: "autoconcessao" });
+      expect(await q("select id from convite where entidade_id = $1", [ent])).toEqual([]);
+    });
+  });
+});
+
+describe("auditoria do PR #11 · confirmação revalida quem solicitou (B2)", () => {
+  it("administradora que pediu e foi desligada: o pedido cai na hora e não é confirmado depois", async () => {
+    await cenario(async (quem) => {
+      const { ent, cargo, uAdm, perfilAdm } = await comAdministradora(quem);
+      await equipe(quem);
+      await r("public.mudar_situacao_entidade($1, 'ativa', $2)", [ent, JUST]);
+      // A administradora pede outra administradora.
+      const sucessora = await pessoa(ent, "Sucessora Fictícia", "sucessora@nova.liame.test", CPF[1], cargo, null, true);
+      await quem(uAdm, "aal1", perfilAdm);
+      const conv = (await emitir(ent, [sucessora.id], await novaChave(), null)).convites[0]!;
+      const uSuc = await conta("sucessora@nova.liame.test");
+      await quem(uSuc);
+      expect(await r("public.aceitar_convite($1)", [conv.token])).toMatchObject({ ok: true, aguarda_confirmacao: true });
+      // Quem pediu perde a administração (há outra administradora, então pode): o pedido é revogado
+      // automaticamente, com motivo.
+      const outra = await conta("outra.admin@nova.liame.test");
+      await dono("insert into perfil (user_id, entidade_id, papel, nome_exibicao) values ($1, $2, 'admin_entidade', 'Outra')", [outra, ent]);
+      await dono("update perfil set ativo = false where id = $1", [perfilAdm]);
+      expect((await dono("select situacao, motivo from convite where id = $1", [conv.convite_id]))[0]).toEqual({ situacao: "revogado", motivo: "emissor_sem_permissao" });
+      await equipe(quem);
+      await recusa("select public.confirmar_administrador($1, $2)", [conv.convite_id, JUST], "convite_nao_pendente");
+      expect(await dono("select id from perfil where user_id = $1 and papel = 'admin_entidade' and ativo", [uSuc])).toEqual([]);
+    });
+  });
+
+  it("mesmo sem o gatilho, a confirmação confere o solicitante, a autoconcessão e o desligamento depois do aceite", async () => {
+    await cenario(async (quem) => {
+      const { ent, cargo, uAdm, perfilAdm } = await comAdministradora(quem);
+      await equipe(quem);
+      await r("public.mudar_situacao_entidade($1, 'ativa', $2)", [ent, JUST]);
+      const sucessora = await pessoa(ent, "Sucessora Fictícia", "sucessora@nova.liame.test", CPF[1], cargo, null, true);
+      await quem(uAdm, "aal1", perfilAdm);
+      const conv = (await emitir(ent, [sucessora.id], await novaChave(), null)).convites[0]!;
+      const uSuc = await conta("sucessora@nova.liame.test");
+      await quem(uSuc);
+      await r("public.aceitar_convite($1)", [conv.token]);
+      // Desliga a solicitante por fora dos gatilhos: a própria confirmação precisa recusar.
+      await dono("set local session_replication_role = replica; update perfil set ativo = false where id = '" + perfilAdm + "'; set local session_replication_role = origin");
+      await equipe(quem);
+      await recusa("select public.confirmar_administrador($1, $2)", [conv.convite_id, JUST], "confirmacao_invalida");
+      // Solicitante de volta, mas a pessoa foi desligada depois do aceite: recusa também.
+      await dono("set local session_replication_role = replica; update perfil set ativo = true where id = '" + perfilAdm + "'; set local session_replication_role = origin");
+      await dono("insert into privado.desligamento (entidade_id, pessoa_id, user_id, total, motivo) values ($1, $2, $3, true, 'teste')", [ent, sucessora.id, uSuc]);
+      await recusa("select public.confirmar_administrador($1, $2)", [conv.convite_id, JUST], "confirmacao_invalida");
+    });
+  });
+});
+
+describe("auditoria do PR #11 · retirada de acesso e convites antigos (B3)", () => {
+  it("desligar a pessoa revoga o convite pendente e o pedido de administração; o link não vale", async () => {
+    await cenario(async (quem) => {
+      const { ent, ger, dir, cargo } = await funil(quem);
+      const a = await pessoa(ent, "Ana Fictícia", "ana@nova.liame.test", CPF[0], cargo, ger);
+      const d = await pessoa(ent, "Diretora Fictícia", "dir@nova.liame.test", CPF[1], cargo, dir, true);
+      const e = await emitir(ent, [a.id, d.id], await novaChave());
+      const t = new Map(e.convites.map((x) => [x.pessoa_id, x]));
+      const uD = await conta("dir@nova.liame.test");
+      await quem(uD);
+      await r("public.aceitar_convite($1)", [t.get(d.id)!.token]);
+      await dono("update pessoa set situacao = 'desligada' where id = any ($1::uuid[])", [[a.id, d.id]]);
+      expect(await dono("select situacao, motivo from convite where entidade_id = $1 order by nome", [ent])).toEqual([
+        { situacao: "revogado", motivo: "desligamento" },
+        { situacao: "revogado", motivo: "desligamento" },
+      ]);
+      const uA = await conta("ana@nova.liame.test");
+      await quem(uA);
+      expect(await r("public.aceitar_convite($1)", [t.get(a.id)!.token])).toMatchObject({ ok: false });
+      expect(await dono("select id from perfil where user_id = $1", [uA])).toEqual([]);
+      expect((await dono("select count(*)::int as n from registro_administrativo where operacao = 'convite.revogar_automatico' and entidade_id = $1", [ent]))[0].n).toBe(2);
+    });
+  });
+
+  it("autorização retirada depois da emissão não volta pelo convite antigo (nem reativa o perfil)", async () => {
+    await cenario(async (quem) => {
+      const { ent, un, ger, dir, cargo } = await funil(quem);
+      // Conta que já tinha perfil na GEFIN e na DIR; recebe convite para a GEFIN.
+      const u = await conta("ana@nova.liame.test");
+      const [pGer] = await dono(
+        "insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'area', $3, $4, 'Ana') returning id",
+        [u, ent, un, ger],
+      );
+      await dono("insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'diretor', $3, $4, 'Ana')", [u, ent, un, dir]);
+      const a = await pessoa(ent, "Ana Fictícia", "ana@nova.liame.test", CPF[0], cargo, ger);
+      await equipe(quem);
+      const t = (await emitir(ent, [a.id], await novaChave())).convites[0]!.token!;
+      // Depois da emissão, a GEFIN é retirada dela (a DIR continua: não é desligamento total).
+      await dono("update perfil set ativo = false where id = $1", [pGer.id]);
+      await quem(u);
+      expect(await r("public.aceitar_convite($1)", [t])).toMatchObject({ ok: false });
+      expect((await dono("select ativo from perfil where id = $1", [pGer.id]))[0].ativo).toBe(false);
+      expect((await dono("select motivo from convite where pessoa_id = $1", [a.id]))[0].motivo).toBe("sem_vinculo_valido");
+    });
+  });
+
+  it("conta desligada da entidade depois da emissão: o aceite recusa", async () => {
+    await cenario(async (quem) => {
+      const { ent, un, ger, cargo } = await funil(quem);
+      const u = await conta("ana@nova.liame.test");
+      const [p] = await dono(
+        "insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'area', $3, $4, 'Ana') returning id",
+        [u, ent, un, ger],
+      );
+      const a = await pessoa(ent, "Ana Fictícia", "ana@nova.liame.test", CPF[0], cargo, ger);
+      const t = (await emitir(ent, [a.id], await novaChave())).convites[0]!.token!;
+      await dono("update perfil set ativo = false where id = $1", [p.id]);
+      await quem(u);
+      expect(await r("public.aceitar_convite($1)", [t])).toMatchObject({ ok: false });
+      expect((await dono("select motivo from convite where pessoa_id = $1", [a.id]))[0].motivo).toBe("desligamento");
+    });
+  });
+
+  it("caixa desativada: convite só dela é revogado; com administração, o vínculo sai e não volta ao reativar", async () => {
+    await cenario(async (quem) => {
+      const { ent, un, ger, cargo } = await funil(quem);
+      const so = await pessoa(ent, "Só Caixa", "so@nova.liame.test", CPF[0], cargo, ger);
+      const adm = await pessoa(ent, "Admin com Caixa", "admcx@nova.liame.test", CPF[1], cargo, ger, true);
+      const e = await emitir(ent, [so.id, adm.id], await novaChave());
+      const t = new Map(e.convites.map((x) => [x.pessoa_id, x]));
+      await r("public.desativar_caixa($1, null)", [ger]);
+      expect((await dono("select situacao, motivo from convite where pessoa_id = $1", [so.id]))[0]).toEqual({ situacao: "revogado", motivo: "area_desativada" });
+      expect((await dono("select situacao from convite where pessoa_id = $1", [adm.id]))[0].situacao).toBe("pendente");
+      expect((await um("select situacao from pessoa where id = $1", [so.id])).situacao).toBe("a_convidar");
+      await dono("update area set ativa = true where id = $1", [ger]);
+      const u = await conta("admcx@nova.liame.test");
+      await quem(u);
+      expect(await r("public.aceitar_convite($1)", [t.get(adm.id)!.token])).toMatchObject({ ok: true, perfis: 0, nao_criados: 1, aguarda_confirmacao: true });
+      expect(await dono("select id from perfil where user_id = $1", [u])).toEqual([]);
+      // Unidade desativada também retira o vínculo.
+      await equipe(quem);
+      const outra = await pessoa(ent, "Outra Fictícia", "outra@nova.liame.test", CPF[2], cargo, ger);
+      await emitir(ent, [outra.id], await novaChave());
+      await dono("update unidade set ativa = false where id = $1", [un]);
+      expect((await dono("select motivo from convite where pessoa_id = $1", [outra.id]))[0].motivo).toBe("unidade_desativada");
+    });
+  });
+});
+
+describe("auditoria do PR #11 · I4, I5, I6", () => {
+  it("I6: pessoa convidada que fica incompleta volta a rascunho e o link deixa de valer", async () => {
+    await cenario(async (quem) => {
+      const { ent, ger, cargo } = await funil(quem);
+      const a = await pessoa(ent, "Ana Fictícia", "ana@nova.liame.test", CPF[0], cargo, ger);
+      const t = (await emitir(ent, [a.id], await novaChave())).convites[0]!.token!;
+      const ed = await r("public.salvar_pessoa($1, $2, 'Ana Fictícia', 'ana@nova.liame.test', null, null, $3, false)", [a.id, ent, ger]);
+      expect(ed).toMatchObject({ ok: true, situacao: "rascunho" });
+      expect((await dono("select situacao, motivo from convite where pessoa_id = $1", [a.id]))[0]).toEqual({ situacao: "revogado", motivo: "cadastro_incompleto" });
+      const u = await conta("ana@nova.liame.test");
+      await quem(u);
+      expect(await r("public.aceitar_convite($1)", [t])).toMatchObject({ ok: false });
+      // Mudança que não mexe em acesso nem completude (nome): o convite continua.
+      await equipe(quem);
+      await r("public.salvar_pessoa($1, $2, 'Ana Fictícia', 'ana@nova.liame.test', null, $3, $4, false)", [a.id, ent, cargo, ger]);
+      await emitir(ent, [a.id], await novaChave());
+      expect(await r("public.salvar_pessoa($1, $2, 'Ana Fictícia da Silva', 'ana@nova.liame.test', null, $3, $4, false)", [a.id, ent, cargo, ger]))
+        .toMatchObject({ situacao: "convidada" });
+    });
+  });
+
+  it("I5: pedido de administração vencido é renovado sem mexer na conta nem na lotação", async () => {
+    await cenario(async (quem) => {
+      const { ent, dir, cargo } = await funil(quem);
+      const d = await pessoa(ent, "Diretora Fictícia", "dir@nova.liame.test", CPF[0], cargo, dir, true);
+      const c1 = (await emitir(ent, [d.id], await novaChave())).convites[0]!;
+      const u = await conta("dir@nova.liame.test");
+      await quem(u);
+      await r("public.aceitar_convite($1)", [c1.token]);
+      await equipe(quem);
+      // Dentro do prazo, não se emite outro: confirma-se.
+      expect((await emitir(ent, [d.id], await novaChave())).invalidos?.[0]).toMatchObject({ motivo: "aguarda_confirmacao" });
+      await dono("update convite set aceito_em = now() - interval '8 days' where id = $1", [c1.convite_id]);
+      await recusa("select public.confirmar_administrador($1, $2)", [c1.convite_id, JUST], "convite_nao_pendente");
+      expect((await um("select situacao from pessoa where id = $1", [d.id])).situacao).toBe("ativa");
+      const e2 = await emitir(ent, [d.id], await novaChave());
+      expect(e2).toMatchObject({ ok: true });
+      const c2 = e2.convites[0]!;
+      expect((await dono("select papel::text from convite_vinculo where convite_id = $1", [c2.convite_id])).map((x) => x.papel)).toEqual(["admin_entidade"]);
+      expect((await dono("select situacao, motivo from convite where id = $1", [c1.convite_id]))[0]).toEqual({ situacao: "substituido", motivo: "vencido" });
+      await quem(u);
+      expect(await r("public.aceitar_convite($1)", [c2.token])).toMatchObject({ ok: true, perfis: 0, aguarda_confirmacao: true });
+      await equipe(quem);
+      expect(await r("public.confirmar_administrador($1, $2)", [c2.convite_id, JUST])).toEqual({ ok: true });
+      expect((await dono("select papel::text from perfil where user_id = $1 and ativo order by papel", [u])).map((x) => x.papel)).toEqual(["admin_entidade", "diretor"]);
+    });
+  });
+
+  it("I4: entidade antiga reconhece a Diretoria Executiva só quando há uma candidata segura", async () => {
+    await cenario(async (quem) => {
+      const { ent, dex } = await funil(quem);
+      await dono("update area set e_diretoria_executiva = false where id = $1", [dex]); // como antes da 2.5b1
+      expect((await dono("select privado.reconhecer_dex($1) as r", [ent]))[0].r).toBe("marcada");
+      expect((await dono("select e_diretoria_executiva from area where id = $1", [dex]))[0].e_diretoria_executiva).toBe(true);
+      expect((await dono("select privado.reconhecer_dex($1) as r", [ent]))[0].r).toBe("ja_tinha");
+      await dono("update area set e_diretoria_executiva = false where id = $1", [dex]);
+      await dono("insert into area (entidade_id, sigla, nome) values ($1, 'OUV', 'Ouvidoria')", [ent]);
+      expect((await dono("select privado.reconhecer_dex($1) as r", [ent]))[0].r).toBe("ambigua");
+      expect(await dono("select id from area where entidade_id = $1 and e_diretoria_executiva", [ent])).toEqual([]);
+      // A HMTJ do seed já tem a DIREX reconhecida.
+      expect((await dono("select privado.reconhecer_dex($1) as r", [HMTJ]))[0].r).toBe("ja_tinha");
     });
   });
 });

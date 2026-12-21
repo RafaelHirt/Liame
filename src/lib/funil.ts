@@ -111,23 +111,39 @@ export const MOTIVO_INVALIDO: Record<string, string> = {
   caixa_desativada: "a caixa foi desativada",
   outra_entidade: "não é desta entidade",
   pessoa_inexistente: "cadastro não encontrado",
+  autoconcessao: "é a sua própria conta (ninguém convida a si mesmo)",
+  aguarda_confirmacao: "o pedido de administração aguarda confirmação: confirme em vez de gerar de novo",
 };
 
 export type SituacaoConvite = "pendente" | "aceito" | "aguardando_confirmacao" | "revogado" | "substituido";
 
-/** Andamento do administrador (I2): convite gerado → aceite → confirmação da equipe → confirmado. */
+/** Prazo para a equipe confirmar o administrador depois do aceite (o banco confere o mesmo). */
+export const DIAS_CONFIRMAR_ADMIN = 7;
+
+/**
+ * Andamento do administrador (I2): convite gerado → aceite → confirmação da equipe → confirmado.
+ * `renovar` (I5 da auditoria do PR #11): o pedido venceu ou caiu; gerar o convite de novo renova só
+ * a administração (a conta e a lotação continuam).
+ */
 export function andamentoAdministrador(
-  convite: { situacao: SituacaoConvite; expira_em: string; confirmado_em: string | null } | null,
+  convite: { situacao: SituacaoConvite; expira_em: string; aceito_em?: string | null; confirmado_em: string | null } | null,
   agora: Date = new Date(),
-): { rotulo: string; confirmar: boolean } {
-  if (!convite) return { rotulo: "Convite ainda não gerado", confirmar: false };
+): { rotulo: string; confirmar: boolean; renovar: boolean } {
+  if (!convite) return { rotulo: "Convite ainda não gerado", confirmar: false, renovar: false };
   if (convite.situacao === "pendente") {
-    return { rotulo: new Date(convite.expira_em) < agora ? "Convite vencido: gere de novo" : "Aguardando aceite", confirmar: false };
+    const vencido = new Date(convite.expira_em) < agora;
+    return { rotulo: vencido ? "Convite vencido: gere de novo" : "Aguardando aceite", confirmar: false, renovar: vencido };
   }
-  if (convite.situacao === "aguardando_confirmacao") return { rotulo: "Aguardando confirmação da equipe Liame", confirmar: true };
-  if (convite.situacao === "aceito" && convite.confirmado_em) return { rotulo: "Administrador confirmado", confirmar: false };
-  if (convite.situacao === "aceito") return { rotulo: "Aceito", confirmar: false };
-  return { rotulo: "Convite cancelado: gere de novo", confirmar: false };
+  if (convite.situacao === "aguardando_confirmacao") {
+    const limite = convite.aceito_em ? new Date(new Date(convite.aceito_em).getTime() + DIAS_CONFIRMAR_ADMIN * 86_400_000) : null;
+    if (limite && limite < agora) {
+      return { rotulo: `Prazo de confirmação vencido (${DIAS_CONFIRMAR_ADMIN} dias): gere o convite de novo`, confirmar: false, renovar: true };
+    }
+    return { rotulo: "Aguardando confirmação da equipe Liame", confirmar: true, renovar: false };
+  }
+  if (convite.situacao === "aceito" && convite.confirmado_em) return { rotulo: "Administrador confirmado", confirmar: false, renovar: false };
+  if (convite.situacao === "aceito") return { rotulo: "Aceito", confirmar: false, renovar: false };
+  return { rotulo: "Convite cancelado: gere de novo", confirmar: false, renovar: true };
 }
 
 // ------------------------------------------------------------------ organograma visual

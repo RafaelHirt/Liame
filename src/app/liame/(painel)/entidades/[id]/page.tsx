@@ -6,7 +6,7 @@ import { ConfirmarAcao } from "@/components/confirmar-acao";
 import { Funil } from "@/components/funil/funil";
 import { Cartao, Carregando, Selo } from "@/components/ui";
 import { CORPORATIVO, etapaAtual } from "@/lib/funil";
-import { carregarImplantacao } from "@/lib/implantacao";
+import { carregarImplantacao, rotasDaUnidade } from "@/lib/implantacao";
 import type { Administrador } from "@/lib/liame";
 import { ROTULO_SITUACAO, TOM_SITUACAO } from "@/lib/painel-implantacao";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
@@ -32,6 +32,7 @@ async function Conteudo({ params, busca }: { params: Promise<{ id: string }>; bu
   const pedido = texto(b.quadro);
   const quadro =
     pedido === CORPORATIVO || unidades.some((u) => u.id === pedido && u.ativa) ? pedido! : (unidades.find((u) => u.ativa)?.id ?? CORPORATIVO);
+  if (etapa >= 4 && etapa <= 6) dados.sugeridos = await rotasDaUnidade(id, quadro === CORPORATIVO ? null : quadro);
   const administradores = (admins.data ?? []) as Administrador[];
   const ativos = administradores.filter((a) => a.ativo);
   const alvo = (

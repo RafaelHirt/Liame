@@ -25,7 +25,7 @@ export async function consultarConvite(t: string): Promise<InfoConvite> {
   return { valido: true, entidade: c.entidade ?? "", email: c.email ?? "", podeCriarConta: Boolean(c.pode_criar_conta) && clienteAdministrativo() !== null };
 }
 
-export type ResultadoAceite = { ok: false; mensagem: string } | { ok: true; aguardaConfirmacao: boolean; perfis: number };
+export type ResultadoAceite = { ok: false; mensagem: string } | { ok: true; aguardaConfirmacao: boolean; perfis: number; entidadeAtiva: boolean };
 
 export async function aceitarConvite(entrada: { token: string; email: string; senha: string; repetir: string }): Promise<ResultadoAceite> {
   const r = z
@@ -63,10 +63,10 @@ export async function aceitarConvite(entrada: { token: string; email: string; se
   (await cookies()).delete(COOKIE_ENTIDADE);
 
   const { data, error } = await supabase.rpc("aceitar_convite", { p_token: r.data.token });
-  const resp = data as { ok: boolean; erro?: string; perfis?: number; aguarda_confirmacao?: boolean } | null;
+  const resp = data as { ok: boolean; erro?: string; perfis?: number; aguarda_confirmacao?: boolean; entidade_ativa?: boolean } | null;
   if (error || !resp?.ok) {
     await supabase.auth.signOut();
     return { ok: false, mensagem: resp?.erro === "convite_utilizado" ? "Este convite já foi usado. Entre pela página de login." : LINK_INVALIDO };
   }
-  return { ok: true, aguardaConfirmacao: Boolean(resp.aguarda_confirmacao), perfis: Number(resp.perfis ?? 0) };
+  return { ok: true, aguardaConfirmacao: Boolean(resp.aguarda_confirmacao), perfis: Number(resp.perfis ?? 0), entidadeAtiva: Boolean(resp.entidade_ativa) };
 }

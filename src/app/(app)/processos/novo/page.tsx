@@ -5,6 +5,7 @@ import { Cabecalho, Carregando } from "@/components/ui";
 import { RegistrarPerfil } from "@/components/perfil-da-tela";
 import { perfilEmUso } from "@/lib/atuacao";
 import { carregarEstrutura } from "@/lib/estrutura";
+import { rotasDaUnidade } from "@/lib/implantacao";
 import { hojeISO } from "@/lib/prazo";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
@@ -19,11 +20,9 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
   const s = await obterSessao();
   const perfil = perfilEmUso(s, como);
   const supabase = await criarClienteServidor();
-  const [{ unidades, areas, orgaos }, temas, rotas] = await Promise.all([
+  const [{ unidades, areas, orgaos }, temas] = await Promise.all([
     carregarEstrutura(s.entidade.id),
     supabase.from("especialidade").select("id, nome").eq("ativa", true).order("nome").order("id").limit(1000),
-    // Mesma regra do Testar da implantação (I3): unidade + tema → caixa que recebe.
-    supabase.rpc("destinos_sugeridos", { p_entidade: s.entidade.id }),
   ]);
 
   if (!perfil) {
@@ -39,6 +38,9 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
   }
   const caminhoAtual = areas.find((a) => a.id === perfil.area_id)?.caminho ?? s.entidade.sigla;
   const unidadesPermitidas = unidades.filter((u) => u.ativa && (!perfil.unidade_id || u.id === perfil.unidade_id));
+  // Mesma regra do Testar da implantação (I3): unidade + tema → caixa que recebe. Unidade única:
+  // já vem carregada; com várias, o formulário pede a da unidade escolhida.
+  const rotas = unidadesPermitidas.length === 1 ? (await rotasDaUnidade(s.entidade.id, unidadesPermitidas[0]!.id)).filter((r) => r.area_id) : [];
 
   return (
     <>
@@ -57,7 +59,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
         unidades={unidadesPermitidas.map((u) => ({ id: u.id, rotulo: `${s.entidade.sigla}/${u.sigla} · ${u.nome}` }))}
         orgaos={orgaos.filter((o) => o.ativo).map((o) => ({ id: o.id, rotulo: `${o.sigla} · ${o.nome}` }))}
         temas={(temas.data ?? []) as { id: string; nome: string }[]}
-        rotas={((rotas.data ?? []) as { unidade_id: string | null; especialidade_id: string; area_id: string | null; motivo: string }[]).filter((r) => r.area_id)}
+        rotas={rotas}
         areas={areas
           .filter((a) => a.disponivel)
           .map((a) => ({ id: a.id, caminho: a.caminho, nome: a.nome, unidade_id: a.unidade_id, e_diretoria: a.e_diretoria }))}

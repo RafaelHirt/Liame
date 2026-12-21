@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { confirmarAdministrador, emitirConvites, revogarConvite, type LinkGerado } from "@/app/liame/(painel)/entidades/[id]/acoes";
 import { mudarSituacao } from "@/app/liame/(painel)/actions";
 import { ConfirmarAcao } from "@/components/confirmar-acao";
@@ -12,6 +12,9 @@ import { progressoPainel } from "@/lib/painel-implantacao";
 import { botaoMini, botaoMiniPerigo, botaoPrimario, botaoSecundario, BotaoCopiar, campo, cartao, dica, Erro, rotuloCampo, useAcao } from "./comum";
 import { ModalPessoa, type PedidoPessoa } from "./modal-pessoa";
 
+/** Pessoas por lote de convites (o mesmo limite da ação do servidor). */
+const LOTE = 500;
+
 const data = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 /** Etapa 7 · Liberar acesso: resumo, conferências (avisos não travam), convites e ativação. */
@@ -20,7 +23,9 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
   const { executar, pendente } = useAcao();
   const [marcados, setMarcados] = useState<Set<string>>(() => new Set(pessoas.filter((p) => p.situacao === "a_convidar").map((p) => p.id)));
   const [confirmando, setConfirmando] = useState(false);
-  const [chave, setChave] = useState<string | null>(null);
+  // Uma chave por lote de até LOTE pessoas (S2): repetir não duplica nenhum lote.
+  const [chaves, setChaves] = useState<string[] | null>(null);
+  const parciais = useRef(new Map<string, LinkGerado>());
   const [justificativa, setJustificativa] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [links, setLinks] = useState<LinkGerado[] | null>(null);
@@ -37,7 +42,13 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
   };
   const cargo = (id: string | null) => dados.cargos.find((c) => c.id === id)?.nome ?? "—";
   const visiveis = pessoas.filter((p) => p.situacao !== "desligada");
-  const selecionaveis = visiveis.filter((p) => p.situacao === "a_convidar" || p.situacao === "convidada");
+  // Quem pode receber convite: a convidar, já convidada (gera de novo) e administradora com
+  // lotação cujo pedido de administração venceu ou caiu (I5: renova só a administração).
+  const podeConvidar = (p: PessoaFunil) =>
+    p.situacao === "a_convidar" ||
+    p.situacao === "convidada" ||
+    (p.situacao === "ativa" && p.administrador && andamentoAdministrador(convites[p.id] ?? null).renovar);
+  const selecionaveis = visiveis.filter(podeConvidar);
   const escolhidos = selecionaveis.filter((p) => marcados.has(p.id));
   const contar = (s: PessoaFunil["situacao"]) => visiveis.filter((p) => p.situacao === s).length;
 
@@ -49,7 +60,7 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
       return n;
     });
     setConfirmando(false);
-    setChave(null);
+    setChaves(null);
   };
 
   const indicadores: { rotulo: string; valor: number; etapa: number; alerta?: boolean }[] = resumo
@@ -69,14 +80,26 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
 
   const gerar = async () => {
     setErro(null);
-    if (!chave) return;
+    if (!chaves) return;
     if (justificativa.trim().length < 10) return setErro("Escreva uma justificativa de 10 a 500 caracteres (vai para o registro administrativo).");
-    const r = await emitirConvites({ entidade_id: entidade.id, pessoas: escolhidos.map((p) => p.id), chave, justificativa });
-    if (!r.ok) return setErro(r.mensagem);
-    setLinks(r.links);
-    setRepetido(r.repetido);
+    // Mais de LOTE pessoas: divide sozinho em lotes (S2). Os links de cada lote ficam guardados na
+    // tela; se um lote falhar, tentar de novo repete os lotes (os já feitos não duplicam).
+    let todosRepetidos = true;
+    for (let i = 0; i < chaves.length; i++) {
+      const parte = escolhidos.slice(i * LOTE, (i + 1) * LOTE);
+      const r = await emitirConvites({ entidade_id: entidade.id, pessoas: parte.map((p) => p.id), chave: chaves[i]!, justificativa });
+      if (!r.ok) {
+        const feitos = parciais.current.size;
+        if (feitos > 0) setLinks([...parciais.current.values()]);
+        return setErro(chaves.length > 1 ? `${r.mensagem} (${feitos} de ${escolhidos.length} links já gerados; tente de novo para continuar.)` : r.mensagem);
+      }
+      todosRepetidos &&= r.repetido;
+      for (const l of r.links) parciais.current.set(l.pessoa_id, l);
+    }
+    setLinks([...parciais.current.values()]);
+    setRepetido(todosRepetidos && parciais.current.size === 0);
     setConfirmando(false);
-    setChave(null);
+    setChaves(null);
     setJustificativa("");
     setMarcados(new Set());
   };
@@ -208,7 +231,7 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
                       onChange={(e) => {
                         setMarcados(new Set(e.target.checked ? selecionaveis.map((p) => p.id) : []));
                         setConfirmando(false);
-                        setChave(null);
+                        setChaves(null);
                       }}
                       className="size-4"
                     />
@@ -225,8 +248,9 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
                 {visiveis.map((p) => {
                   const convite = convites[p.id] ?? null;
                   const adm = p.administrador ? andamentoAdministrador(convite) : null;
-                  const pode = p.situacao === "a_convidar" || p.situacao === "convidada";
+                  const pode = podeConvidar(p);
                   const pendenteConvite = convite?.situacao === "pendente";
+                  const aguardaConfirmacao = convite?.situacao === "aguardando_confirmacao";
                   return (
                     <tr key={p.id} data-pessoa={p.nome}>
                       <td className="py-2 pr-2">
@@ -278,9 +302,9 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
                               Editar
                             </button>
                           )}
-                          {pendenteConvite && (
-                            <button type="button" className={botaoMiniPerigo} disabled={pendente} onClick={() => executar(() => revogarConvite({ id: convite!.id }))} aria-label={`Cancelar o convite de ${p.nome}`}>
-                              Cancelar convite
+                          {(pendenteConvite || aguardaConfirmacao) && (
+                            <button type="button" className={botaoMiniPerigo} disabled={pendente} onClick={() => executar(() => revogarConvite({ id: convite!.id }))} aria-label={`Cancelar o ${pendenteConvite ? "convite" : "pedido de administração"} de ${p.nome}`}>
+                              {pendenteConvite ? "Cancelar convite" : "Cancelar pedido"}
                             </button>
                           )}
                         </span>
@@ -304,7 +328,8 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
                 disabled={!escolhidos.length}
                 onClick={() => {
                   setErro(null);
-                  setChave(crypto.randomUUID());
+                  setChaves(Array.from({ length: Math.ceil(escolhidos.length / LOTE) }, () => crypto.randomUUID()));
+                  parciais.current = new Map();
                   setConfirmando(true);
                 }}
                 data-testid="gerar-convites"
@@ -317,6 +342,9 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
               <p className="font-semibold">
                 Gerar {escolhidos.length === 1 ? "1 link de convite" : `${escolhidos.length} links de convite`} agora?
               </p>
+              {escolhidos.length > LOTE && (
+                <p className="text-[13px] text-tinta-2">São enviados em {Math.ceil(escolhidos.length / LOTE)} lotes de até {LOTE} pessoas, um depois do outro.</p>
+              )}
               <p className="text-[13px] text-tinta-2">
                 Cada pessoa recebe um link de uso único, válido por 72 horas, para criar a própria senha. Dá para cancelar ou gerar de novo depois.
                 {escolhidos.some((p) => p.situacao === "convidada") && " Quem já tinha link recebe um novo e o anterior deixa de valer."}

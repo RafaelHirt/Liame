@@ -75,6 +75,7 @@ async function base() {
   }
   await a.query("commit");
   limpeza.push(
+    `delete from privado.desligamento where entidade_id = '${ent}'`,
     `delete from convite_vinculo where entidade_id = '${ent}'`,
     `delete from convite where entidade_id = '${ent}'`,
     `delete from lote_convite where entidade_id = '${ent}'`,
@@ -143,5 +144,54 @@ describe("funil com duas sessões", () => {
     expect((await segundo).rows[0].r).toEqual({ ok: false, erro: "convite_utilizado" });
     await b.query("commit");
     expect((await adm.query("select count(*)::int as n from perfil where user_id = $1", [u])).rows[0].n).toBe(1);
+  });
+
+  it("I1 (auditoria do PR #11): o mesmo lote enviado duas vezes ao mesmo tempo dá um lote só; o segundo recebe o resultado", async () => {
+    const { ent, pessoas } = await base();
+    const chave = (await adm.query("select gen_random_uuid() as id")).rows[0].id as string;
+    await como(a, EQUIPE, null, "aal2");
+    await como(b, EQUIPE, null, "aal2");
+    const pidB = await pidDe(b);
+    const primeiro = await a.query("select public.emitir_convites($1, $2::uuid[], $3, $4) as r", [ent, pessoas, chave, JUSTIFICATIVA]);
+    expect(primeiro.rows[0].r).toMatchObject({ ok: true, repetido: false });
+    const segundo = b.query("select public.emitir_convites($1, $2::uuid[], $3, $4) as r", [ent, pessoas, chave, JUSTIFICATIVA]);
+    expect(await bloqueada(pidB)).toBe(true);
+    await a.query("commit");
+    const r2 = (await segundo).rows[0].r;
+    expect(r2).toMatchObject({ ok: true, repetido: true });
+    expect(r2.convites.every((x: { token?: string }) => x.token === undefined)).toBe(true);
+    await b.query("commit");
+    expect((await adm.query("select count(*)::int as n from lote_convite where chave = $1", [chave])).rows[0].n).toBe(1);
+    expect((await adm.query("select count(*)::int as n from convite where entidade_id = $1", [ent])).rows[0].n).toBe(2);
+  });
+
+  it("B2 (auditoria do PR #11): desligamento e confirmação do administrador ao mesmo tempo dão um resultado só", async () => {
+    const { ent, ger } = await base();
+    await como(a, EQUIPE, null, "aal2");
+    const cargo = (await a.query("select id from cargo where entidade_id = $1 limit 1", [ent])).rows[0].id as string;
+    const p = (await a.query("select (public.salvar_pessoa(null, $1, 'Diretora Fictícia', 'dir@conc.liame.test', $2, $3, $4, true)->>'id')::uuid as id", [
+      ent, "18609139034", cargo, ger, // CPF fictício diferente dos de base()
+    ])).rows[0].id as string;
+    const conv = (await a.query("select public.emitir_convites($1, array[$2]::uuid[], gen_random_uuid(), $3) as r", [ent, p, JUSTIFICATIVA])).rows[0].r.convites[0];
+    await a.query("commit");
+    const u = (await adm.query("insert into auth.users (id, email) values (gen_random_uuid(), 'dir@conc.liame.test') returning id")).rows[0].id as string;
+    await como(a, u, null);
+    expect((await a.query("select public.aceitar_convite($1) as r", [conv.token])).rows[0].r).toMatchObject({ aguarda_confirmacao: true });
+    await a.query("commit");
+    // A: desliga a pessoa (o gatilho revoga o pedido e trava o convite). B: a equipe confirma e espera.
+    await a.query("begin");
+    await a.query("update pessoa set situacao = 'desligada' where id = $1", [p]);
+    await como(b, EQUIPE, null, "aal2");
+    const pidB = await pidDe(b);
+    const confirmar = b.query("select public.confirmar_administrador($1, $2) as r", [conv.convite_id, JUSTIFICATIVA]).then(
+      () => "confirmou",
+      (e: { hint?: string }) => e.hint,
+    );
+    expect(await bloqueada(pidB)).toBe(true);
+    await a.query("commit");
+    expect(await confirmar).toBe("convite_nao_pendente");
+    await b.query("rollback");
+    expect((await adm.query("select count(*)::int as n from perfil where user_id = $1 and papel = 'admin_entidade'", [u])).rows[0].n).toBe(0);
+    expect((await adm.query("select situacao, motivo from convite where id = $1", [conv.convite_id])).rows[0]).toEqual({ situacao: "revogado", motivo: "desligamento" });
   });
 });

@@ -63,10 +63,17 @@ describe("andamentoAdministrador (I2)", () => {
     expect(andamentoAdministrador(null, agora).rotulo).toMatch(/não gerado/);
     expect(andamentoAdministrador({ situacao: "pendente", expira_em: "2026-12-22T00:00:00Z", confirmado_em: null }, agora).rotulo).toBe("Aguardando aceite");
     expect(andamentoAdministrador({ situacao: "pendente", expira_em: "2026-12-20T00:00:00Z", confirmado_em: null }, agora).rotulo).toMatch(/vencido/);
-    expect(andamentoAdministrador({ situacao: "aguardando_confirmacao", expira_em: "x", confirmado_em: null }, agora)).toEqual({
+    expect(andamentoAdministrador({ situacao: "aguardando_confirmacao", expira_em: "x", aceito_em: "2026-12-18T00:00:00Z", confirmado_em: null }, agora)).toEqual({
       rotulo: "Aguardando confirmação da equipe Liame",
       confirmar: true,
+      renovar: false,
     });
+    // I5 (auditoria do PR #11): passou de 7 dias do aceite → não confirma; renova.
+    expect(andamentoAdministrador({ situacao: "aguardando_confirmacao", expira_em: "x", aceito_em: "2026-12-10T00:00:00Z", confirmado_em: null }, agora)).toMatchObject({
+      confirmar: false,
+      renovar: true,
+    });
+    expect(andamentoAdministrador({ situacao: "revogado", expira_em: "x", confirmado_em: null }, agora).renovar).toBe(true);
     expect(andamentoAdministrador({ situacao: "aceito", expira_em: "x", confirmado_em: "2026-12-21" }, agora).rotulo).toBe("Administrador confirmado");
   });
 });
