@@ -1,200 +1,332 @@
-# Fase 2.5i · Importação do organograma e dos cargos com IA (PLANO v1, para auditoria do Codex)
+# Fase 2.5i · Importação do organograma e dos cargos com IA (PLANO v2)
+
+v1 auditado pelo Codex em 006c22f: PEDIR MUDANÇAS (B1–B3, I1–I6, S1–S3). Esta versão incorpora
+todos os pontos; a seção "Auditoria do Codex: onde cada ponto foi tratado" está no fim.
 
 Pedido do Rafael (22/12/2026): "Vamos colocar a IA para ler. [...] Vamos fazer direto tudo correto,
 porque se não dá retrabalho depois. [...] Quero deixar pronta essa parte do fluxo do cadastro da
 entidade + unidade para depois focar na área do cliente."
 
-Decisões já tomadas pelo Rafael nesta conversa:
-- a IA lê os organogramas e os planos de cargos (envio para fora autorizado: API da Claude);
+Já decidido pelo Rafael:
+- a IA lê organogramas e planos de cargos (envio para fora autorizado: API da Claude);
 - o fluxo é: cria a entidade e então sobe os arquivos;
-- fazer a versão definitiva, sem solução provisória.
+- versão definitiva, sem solução provisória.
 
-Não muda nada da 2.5b1 já em produção na homologação (funil de 7 etapas, regras de recebimento,
-permissões). A 2.5b2 (lado do cliente) continua parada.
+Não muda nada da 2.5b1 (funil de 7 etapas, regras de recebimento, permissões). A 2.5b2 continua
+parada. Quem não tem documento continua cadastrando à mão, exatamente como hoje.
 
 ## O que o site da transparência oferece (verificado em 22/12/2026)
 
-- A página do Estado
-  (`goias.gov.br/saude/selecionar-acesso-as-informacoes-das-organizacoes-sociais/`) só lista
-  links para o portal de cada organização social. Cada portal é diferente:
-  - HMTJ: Fluig na porta 8443 (não acessível do ambiente de desenvolvimento);
-  - Agir: lista de documentos carregada por script depois que a página abre.
-- Os organogramas são imagens ou PDFs; os planos de cargos, em geral, PDF.
-- **Conclusão:** buscar pelo link é frágil (cada portal muda sem aviso). A equipe baixa o arquivo
-  do portal e o envia no Liame. O link do portal pode ser guardado na entidade como referência
-  (campo opcional), sem busca automática.
+- A página do Estado só lista links para o portal de cada organização social, e cada portal é
+  diferente (HMTJ: Fluig na porta 8443; Agir: lista carregada por script).
+- Organogramas são imagens ou PDFs; planos de cargos, PDF ou imagem.
+- **Conclusão:** buscar pelo link é frágil. A equipe baixa o arquivo e o envia no Liame. O link do
+  portal pode ser guardado na entidade como referência (campo opcional), sem busca automática.
 
-## Fluxo (sem etapa nova no funil)
+## Fluxo para quem usa (sem etapa nova no funil)
 
-1. Etapa 1 · Entidade: igual. Campo opcional novo: **Portal da transparência** (link, só
-   referência).
-2. Etapa 2 · Unidades: botão **Importar do organograma** (no topo da etapa e em cada unidade).
-   - Escolhe onde: **Corporativo** ou uma unidade (existente ou "criar a partir do arquivo").
-   - Envia um ou mais arquivos: **organograma** (PDF, PNG, JPG, WEBP) e, opcional, **plano de
-     cargos** (PDF).
-3. A IA lê em segundo plano (de segundos a 2 minutos). A tela mostra "Lendo…" e libera o resto do
-   funil; ninguém precisa esperar parado.
-4. **Conferência:** a proposta aparece como árvore editável, com o organograma do Liame ao lado:
-   - cada caixa: incluir (marcado por padrão), nome, sigla sugerida, ligada a;
-   - a caixa do topo da unidade vira a **Diretoria** que a unidade já tem (não cria outra);
-     no Corporativo, o topo vira a **Diretoria Executiva**;
-   - sigla que já existe na unidade aparece como **"já existe: usar a existente"**;
-   - cargos com as mesmas caixas de marcar da etapa 3 (entidade toda / Corporativo / unidades);
-   - itens com leitura duvidosa vêm marcados com "conferir" (sem bloquear).
-5. **Aplicar:** um clique grava tudo de uma vez (transação única). Nada é gravado antes disso.
-   Depois de aplicar, a estrutura segue editável pelas etapas normais.
-6. **Pessoas:** importação por **planilha** (CSV ou XLSX, modelo para baixar), sem IA. As pessoas
-   têm e-mail e CPF, que não estão no site, e dados pessoais não vão para a IA.
+**Escolher onde → enviar arquivos → conferir → aplicar.**
 
-A IA nunca grava sozinha: quem aplica é a pessoa, e o registro mostra as duas coisas (a leitura
-como "Liame (IA)" e a aplicação com o nome de quem aplicou).
+1. Etapa 1 · Entidade: igual. Campo opcional novo: **Portal da transparência** (só referência).
+2. Etapa 2 · Unidades: botão **Importar de documento** (no topo da etapa e em cada unidade).
+   - Onde: **Corporativo**, uma unidade existente ou "criar a unidade a partir do documento".
+   - Arquivos: **organograma**, **plano de cargos** ou os dois (S3). PDF, PNG, JPG ou WEBP. Até 5
+     arquivos por importação.
+   - Aviso fixo, sem caixa de confirmação: "Envie só documentos institucionais (organograma, plano
+     de cargos). Não envie documentos com dados de pacientes, CPF, telefones ou salários
+     individuais." (B1)
+3. A IA lê em segundo plano. A tela mostra "Lendo…" e o funil continua livre.
+4. **Conferência** (I4, S1):
+   - à esquerda, o documento original com zoom; à direita, a árvore proposta, editável;
+   - cada caixa: incluir (marcado), nome, sigla sugerida, ligada a;
+   - a IA **sugere** qual caixa é a Diretoria (da unidade) ou a Diretoria Executiva (Corporativo);
+     quem confere pode trocar com um clique;
+   - linhas pontilhadas ou consultivas não viram "ligada a": aparecem como observação;
+   - ligações e caixas com leitura duvidosa vêm destacadas com "conferir" (sem bloquear);
+   - **Adicionar caixa** na própria árvore, para o que a IA não viu;
+   - sigla igual à de uma caixa existente: a linha fica destacada com duas escolhas, **usar a
+     existente** ou **criar com outra sigla**. Nada altera uma caixa existente;
+   - cargos com as mesmas caixas de marcar da etapa 3 (entidade toda / Corporativo / unidades).
+5. **Aplicar:** um clique grava tudo de uma vez. Se algo mudou na estrutura enquanto a conferência
+   estava aberta, nada é gravado e só as linhas em conflito ficam destacadas para corrigir; a
+   leitura não se repete (I3). A conferência em andamento fica salva no servidor (volta igual se a
+   página for recarregada).
+6. **Pessoas:** por **planilha** (CSV ou XLSX, modelo para baixar), sem IA (I6).
 
-## Onde a IA roda: Supabase Edge Function (recomendação)
+A IA nunca grava sozinha. O registro mostra a leitura como "Liame (IA)" e a aplicação com o nome de
+quem aplicou.
 
-| Opção | Problema |
+## LGPD e o que vai para a IA (B1)
+
+- **O arquivo inteiro vai para a Anthropic.** Pedir à IA que ignore nomes não impede que ela os
+  receba; o Liame não promete que nenhum dado pessoal chega à IA.
+- **Documentos aceitos:** só documentos institucionais de estrutura (organograma e plano de
+  cargos). Não aceitos: listas de pessoas, folhas de pagamento, documentos com dados de saúde.
+- **Barreira automática antes do envio** (dentro da função, antes de chamar a API): em PDF com
+  texto, se encontrar CPF, e-mail pessoal, telefone ou padrão de remuneração individual (nome +
+  valor em R$), a leitura é recusada com "O documento parece ter dados pessoais (CPF/telefone).
+  Envie a versão institucional." Imagens não têm texto para conferir: valem o aviso e a
+  conferência de quem envia.
+- **Nomes de diretores** em organogramas de transparência são dados pessoais. Minimização: o
+  esquema da resposta não tem campo para nome de pessoa e o Liame não guarda nomes; o arquivo fica
+  pelo prazo da tabela de retenção.
+- **Planilha de pessoas nunca vai para a IA:** é lida só pelo Liame (código sem chamada externa).
+- **Antes de usar com entidade real (D20):** base legal (execução do contrato com a entidade),
+  cláusula no contrato sobre o uso de IA e a transferência internacional (Anthropic, EUA), acordo de
+  tratamento de dados com a Anthropic e a política de retenção da conta conferida. Até lá, só
+  homologação com documentos públicos institucionais ou fictícios.
+- **Retenção na Anthropic:** `claude-opus-5-6` exige retenção de 30 dias, salvo contrato de
+  retenção zero; conferir na conta contratada (D20).
+
+## Arquitetura
+
+| Opção | Por que não / por que sim |
 |---|---|
-| Server action na Netlify | Função síncrona com limite de ~10 a 26 s e corpo de requisição de ~6 MB. A leitura de um organograma pode levar mais de 30 s e um PDF de cargos passa de 6 MB em base64. A chave ficaria numa variável que, no plano gratuito, não é marcada como secreta (pendência já registrada no PR #11). |
-| **Edge Function do Supabase** | Limite de 150 s (gratuito) ou 400 s (pago) por execução, tarefa em segundo plano (`EdgeRuntime.waitUntil`), chave guardada nos **Secrets** do Supabase (cifrados), arquivo lido direto do Storage. |
+| Server action na Netlify | Execução síncrona até 60 s e corpo de requisição de 6 MB: um PDF de cargos em base64 passa disso. A chave ficaria numa variável que, no plano gratuito, não é marcada como secreta (pendência do PR #11). |
+| Função em segundo plano da Netlify | 15 minutos, mas a chave continua no mesmo problema de variável não secreta. |
+| **Edge Function do Supabase** | Chave nos **Secrets** do Supabase (cifrados); arquivo lido direto do Storage; 150 s (gratuito) ou 400 s (pago) por execução; 256 MB de memória; 2 s de CPU por worker (espera de rede não conta). |
 
-Fluxo técnico:
-1. O navegador sobe o arquivo direto para o **Storage** (bucket privado `importacao`, caminho
-   `entidade_id/importacao_id/arquivo`), com a sessão do usuário. Não passa pela Netlify.
-2. O navegador chama a função `ler-importacao` com o token da sessão.
-3. A função:
-   - chama `public.iniciar_leitura(p_importacao)` **com o token do usuário** (confere permissão,
-     tamanho, tipo, limite de leituras e muda a situação para `lendo`; recusa se já está lendo);
-   - responde 202 na hora e continua em segundo plano;
-   - baixa o arquivo, chama a API da Claude e grava o resultado com
-     `privado.gravar_proposta` (só a chave de serviço da própria função chega a essa função).
-4. A tela consulta a situação a cada 3 s **só enquanto a importação está em `lendo`** e só nessa
-   tela (sem consulta periódica geral).
+Medidas para caber nos limites da Edge Function: até 20 MB por arquivo e 32 MB por importação; o
+hash e o base64 são feitos uma vez por arquivo; teste de memória e CPU com 32 MB antes do merge.
 
-Publicação da função: workflow manual no GitHub Actions ("Publicar funções do Supabase",
-`workflow_dispatch`), com `SUPABASE_ACCESS_TOKEN` e o id do projeto nos secrets do GitHub. O
-Rafael cria os secrets e clica para publicar (decisão D17).
+### Envio do arquivo (B2)
 
-## Chamada à API da Claude
+1. `criar_importacao(entidade, unidade | null, criar_unidade jsonb | null)` → id da importação.
+2. Para cada arquivo, `adicionar_arquivo(importacao, papel, nome, tipo, bytes, sha256)`:
+   o navegador calcula o SHA-256 (WebCrypto) e o banco devolve o **caminho definido pelo banco**
+   (`entidade/importacao/arquivo_id`). O banco recusa tipo, tamanho ou total acima do limite.
+3. O navegador sobe o arquivo para o Storage (bucket privado `importacao`). Política: inserir só
+   no caminho registrado em `importacao_arquivo`, só uma vez (sem `update` nem `upsert`), só para
+   quem `pode_configurar` a entidade. Leitura pelo navegador só por URL assinada de 5 minutos, para
+   a conferência.
 
-- SDK oficial `@anthropic-ai/sdk` (Deno: `npm:@anthropic-ai/sdk`).
-- **Modelo:** `claude-opus-5-6` (decisão D14). Exige retenção de dados de 30 dias na Anthropic:
-  aceitável porque os arquivos são documentos públicos de transparência.
-- `thinking: { type: "adaptive" }`, `output_config.effort: "high"` como ponto de partida (leitura
-  de diagrama denso; ajustar com os casos reais), streaming com `finalMessage()` para não cair em
-  tempo limite.
-- **Saída estruturada:** `output_config.format` com o esquema JSON (zod no código, validado de
-  novo ao receber). `stop_reason` conferido antes de usar:
-  - `end_turn`: grava a proposta;
-  - `refusal`, `max_tokens`, `schema_enforcement_failed` ou JSON inválido: situação `erro`, com
-    mensagem clara e botão **Ler de novo** (nova leitura, conta no limite).
-- **Fallback em recusa:** `fallbacks: "default"` com o beta `server-side-fallback-2026-07-01`
-  (padrão recomendado pela Anthropic para esse modelo).
-- **Entrada:** PDF como bloco `document` (base64); imagem como bloco `image` (base64). Limites da
-  API: 32 MB por requisição e 600 páginas. Limites do Liame: **20 MB por arquivo, 60 páginas**,
-  tipo conferido pelos primeiros bytes (não pela extensão).
-- **Imagem grande:** a API reduz imagens grandes; letra pequena pode se perder. A tela recomenda
-  PDF quando houver. A qualidade com o organograma do HEAL (imagem) é medida na homologação antes
-  do merge (ver Testes).
-- **Sem dados de outras entidades no prompt.** O prompt leva só o arquivo e as siglas já usadas
-  na unidade escolhida (para evitar repetição).
-- **Nomes de pessoas:** o esquema não tem campo para nomes; o prompt manda ignorar nomes de
-  pessoas (ex.: "Diretoria Técnica (Daniel Rezende)" vira "Diretoria Técnica"). O arquivo é
-  público, mas o Liame não guarda os nomes.
-- **Custo estimado:** de US$ 0,05 a US$ 0,30 por leitura (US$ 4 por milhão de tokens de entrada e
-  US$ 20 de saída). Limite: **20 leituras por entidade por dia** (constante, ajustável).
+### Leitura (B2, B3)
+
+1. O navegador chama a função `ler-importacao` **só com o id da importação** e o token da sessão.
+2. A função chama `iniciar_leitura(importacao)` **com o token do usuário**. Essa função, numa
+   transação:
+   - confere permissão (`pode_configurar`), entidade não suspensa e situação (`enviado`, `erro`,
+     `proposta` para nova leitura);
+   - se há tentativa em andamento com prazo vencido, marca como `expirada`;
+   - recusa se há tentativa em andamento no prazo;
+   - **reserva a cota** (diária da entidade e teto mensal global, I1) com bloqueio de linha;
+   - cria a tentativa (`id`, `iniciada_em`, `prazo` = início + 7 min, `origem`: `primeira` ou
+     `nova_leitura`) e a marca como a tentativa atual da importação;
+   - devolve os arquivos com caminho, bytes e hash registrados.
+3. A função responde 202 e continua em segundo plano (`EdgeRuntime.waitUntil`):
+   - baixa cada arquivo pelo caminho devolvido pelo banco (chave de serviço, só para o Storage);
+   - confere bytes, SHA-256 e tipo pelos primeiros bytes; divergência = falha `arquivo_alterado`;
+   - aplica a barreira de dados pessoais (B1);
+   - chama a API da Claude;
+   - grava com `registrar_resultado_leitura(tentativa, ...)`.
+4. `registrar_resultado_leitura` é uma RPC no schema `public` com `execute` **só para
+   `service_role`** (revogada de `public`, `anon` e `authenticated`). Ela só aceita o resultado se a
+   tentativa ainda é a atual e não venceu; resposta atrasada de tentativa antiga é ignorada e
+   registrada como `descartada`.
+5. Tentativa sem resultado depois do prazo aparece para quem usa como "A leitura foi
+   interrompida" com **Ler de novo**. Não precisa de rotina agendada: o vencimento é conferido
+   pelo prazo na leitura da situação e em `iniciar_leitura`.
+6. Tipos de falha registrados: `tecnica` (rede, API indisponível, tempo), `arquivo_alterado`,
+   `dados_pessoais`, `recusa` (IA recusou), `esquema` (resposta fora do formato). Falha `tecnica`
+   **devolve a cota** reservada; as outras não.
+
+### Chamada à API da Claude
+
+- SDK oficial `@anthropic-ai/sdk` (Deno: `npm:@anthropic-ai/sdk`); retentativas automáticas do SDK
+  (2) para erros de rede e 5xx.
+- **Modelo (D14):** `claude-opus-5-6` na homologação; comparação com `claude-sonnet-5-6` nos mesmos
+  documentos (custo pela metade) antes da escolha definitiva. O modelo fica numa constante de
+  configuração.
+- `thinking: { type: "adaptive" }`, `output_config.effort: "high"`, streaming com
+  `finalMessage()`.
+- **Saída estruturada:** `output_config.format` com esquema JSON (zod no código, validado de novo ao
+  receber). Só `stop_reason = end_turn` com JSON válido vira proposta.
+- **Recusa:** `fallbacks: "default"` com o beta `server-side-fallback-2026-07-01`.
+- **Uma chamada por importação**, com todos os arquivos (organograma e cargos juntos), para uma
+  conferência e uma aplicação únicas (I5).
+- **Instruções dentro do documento** são conteúdo: o prompt de sistema diz isso, a saída só passa
+  pelo esquema e nada é aplicado sem conferência.
+- O prompt leva só os arquivos e as siglas já usadas na unidade escolhida. Nada de outras
+  entidades.
 
 Esquema da proposta (resumo):
 
 ```text
-organograma: {
-  titulo: { nome, sigla? }          -- ex.: "Hospital Estadual de Águas Lindas", "HEAL"
-  caixas: [{ ref, nome, sigla_sugerida, ligada_a_ref | null, e_topo, conferir, motivo? }]
-  observacoes: [texto]
-}
-cargos: {
-  cargos: [{ nome, caixa_ref?, conferir }]
-}
+unidade?: { nome, sigla_sugerida }                  -- quando "criar a partir do documento"
+caixas: [{ ref, nome, sigla_sugerida, ligada_a_ref | null, e_diretoria_sugerida, conferir, motivo? }]
+ligacoes_consultivas: [{ de_ref, para_ref }]        -- pontilhadas: só observação
+cargos: [{ nome, caixa_ref?, conferir }]
+observacoes: [texto]
 ```
+
+### Custo (I1)
+
+Estimativa da Anthropic: 1.500 a 3.000 tokens de entrada por página de PDF. Com 5.000 tokens de
+saída, em `claude-opus-5-6` (US$ 4 / US$ 20 por milhão):
+
+| Documento | Custo por leitura |
+|---|---|
+| imagem de organograma | ~US$ 0,11 |
+| PDF de 5 páginas | US$ 0,13–0,16 |
+| PDF de 30 páginas | US$ 0,28–0,46 |
+| PDF de 60 páginas | US$ 0,46–0,82 |
+
+Controles:
+- cota de **20 leituras por entidade por dia** (D19) e **teto mensal global** em US$
+  (`plataforma_config`, padrão US$ 20 na homologação), reservados de forma atômica;
+- cada tentativa grava tokens de entrada e saída e custo estimado;
+- mesmo arquivo (mesmo SHA-256) já lido na entidade, com proposta disponível: a tela oferece
+  **usar a leitura anterior** ou **ler de novo** (S2);
+- limite de gastos também no Console da Anthropic (passo do Rafael).
 
 ## Banco (migração aditiva nova)
 
 - `entidade.portal_transparencia text` (opcional, só `https://`, até 300 caracteres).
-- Tabela `importacao`:
-  - `id`, `entidade_id`, `unidade_id` (nulo = Corporativo), `tipo` (`organograma` | `cargos`);
-  - `arquivo_caminho`, `arquivo_nome`, `arquivo_tipo`, `arquivo_bytes`, `arquivo_sha256`;
-  - `situacao` (`enviado` → `lendo` → `proposta` → `aplicada`, ou `erro` / `descartada`);
-  - `modelo`, `proposta jsonb`, `erro text`, `uso_tokens jsonb`;
-  - `criado_por`, `criado_em`, `lido_em`, `aplicado_por`, `aplicado_em`.
-  - RLS: leitura para equipe Liame e para quem `pode_configurar(entidade)`. Escrita só por
-    funções.
-- Storage: bucket privado `importacao`. Políticas: inserir e ler só no prefixo da própria entidade
-  e só com `pode_configurar`. **Sem apagar:** o arquivo fica guardado como origem da estrutura.
-- Funções (security definer, `search_path = ''`, grants como nas outras):
-  - `criar_importacao(entidade, unidade, tipo, nome, tipo_arquivo, bytes)` → id e caminho;
-  - `iniciar_leitura(importacao)`: permissão, limite diário, situação;
-  - `privado.gravar_proposta(importacao, proposta, modelo, uso)` e
-    `privado.gravar_erro_leitura(importacao, erro)`: só `service_role`;
-  - `aplicar_importacao(importacao, itens jsonb)`: transação única. Bloqueia a importação
-    (`for update`), recusa se não está em `proposta`, cria a unidade (se pedido), as caixas na
-    ordem das ligações (mapeando `ref` → id), reaproveita a Diretoria e as caixas que o usuário
-    marcou como existentes, cria os cargos com a regra de `criar_cargo`, marca `aplicada`.
-    Usa as mesmas regras de sempre (`trava_estrutura`, siglas, ligações, Corporativo).
-  - `descartar_importacao(importacao)`.
-- Registro administrativo:
-  - leitura: autor "Liame (IA)", com modelo, hash do arquivo e contagens (sem o conteúdo);
-  - aplicação: autor humano, com o que foi criado (o registro por linha já vem dos gatilhos).
-- **Planilha de pessoas:** `importar_pessoas(entidade, linhas jsonb)` até 3.000 linhas por envio,
-  em transação única, com as mesmas regras de `salvar_pessoa` (CPF cifrado pelo cofre, e-mail de
-  domínio de teste na homologação, cargo e caixa por sigla). A resposta traz o erro de cada linha;
-  com qualquer erro, nada é gravado e a tela mostra as linhas a corrigir.
+- `importacao`: `id`, `entidade_id`, `unidade_id` (nulo = Corporativo), `criar_unidade jsonb`,
+  `situacao` (`enviando`, `enviado`, `lendo`, `proposta`, `aplicada`, `descartada`, `erro`),
+  `tentativa_atual`, `proposta jsonb`, `conferencia jsonb`, `estrutura_versao` (ver I3), `criado_por`,
+  `criado_em`, `aplicado_por`, `aplicado_em`, `descartado_em`.
+- `importacao_arquivo`: `id`, `importacao_id`, `papel` (`organograma` | `cargos`), `caminho`,
+  `nome`, `tipo`, `bytes`, `sha256`, `enviado_em`, `removido_em`.
+- `importacao_tentativa`: `id`, `importacao_id`, `origem`, `iniciada_em`, `prazo`, `situacao`
+  (`lendo`, `concluida`, `falhou`, `expirada`, `descartada`), `falha_tipo`, `falha_mensagem`,
+  `modelo`, `tokens_entrada`, `tokens_saida`, `custo_estimado`.
+- `ia_cota_diaria` (entidade, dia, leituras) e `ia_consumo_mensal` (mês, custo).
+- RLS: leitura para equipe Liame e para quem `pode_configurar(entidade)`; escrita só por funções.
+- Funções (security definer, `search_path = ''`, grants explícitos):
+  - `criar_importacao`, `adicionar_arquivo`, `confirmar_envio`, `iniciar_leitura`,
+    `salvar_conferencia`, `aplicar_importacao`, `descartar_importacao`: `authenticated`, com
+    `pode_configurar` e entidade não suspensa conferidos **em cada chamada**;
+  - `registrar_resultado_leitura`: só `service_role`;
+  - `aplicar_importacao(importacao, itens jsonb)`: transação única com bloqueio da importação
+    (`for update`); recusa se não está em `proposta`; revalida permissão, situação da entidade,
+    existência e situação de cada caixa referida, siglas, ciclos de ligação, Diretoria existente e
+    escopo dos cargos. Conflito = nada gravado e resposta `{ ok: false, conflitos: [{ ref, motivo }] }`.
+    Sem conflito: cria a unidade (se pedido), as caixas na ordem das ligações, reaproveita as
+    marcadas como existentes, cria os cargos com a regra de `criar_cargo` e marca `aplicada`.
+- Registro administrativo: leitura como "Liame (IA)" (modelo, hashes, contagens, custo; sem
+  conteúdo); aplicação e descarte com o autor humano.
 
-## Segurança e LGPD
+### I3: mudança na estrutura durante a conferência
 
-- Quem importa: equipe Liame (com segundo fator) e quem `pode_configurar` a entidade (mesma regra
-  da estrutura).
-- A chave da API fica só nos Secrets do Supabase; nunca no repositório, no navegador ou em logs.
-- Conteúdo do arquivo e resposta da IA não vão para logs (nem da função, nem da Netlify).
-- Texto dentro do documento é tratado como dado: a saída só passa pelo esquema e nada é aplicado
-  sem conferência humana.
-- O arquivo e a proposta ficam isolados por entidade (RLS e prefixo do Storage), com teste de
-  isolamento.
-- Dados pessoais não vão para a IA (pessoas entram só pela planilha).
+`importacao.estrutura_versao` guarda, na geração da proposta, o maior `atualizado_em` das caixas e
+cargos da unidade. Na aplicação, a revalidação acima é sempre completa; a versão só serve para a
+tela avisar "a estrutura mudou desde a leitura" e destacar as linhas afetadas.
+
+## Retenção dos arquivos (I2, D18)
+
+| Situação | Arquivo no Storage | Linha e hash no banco |
+|---|---|---|
+| Aplicada | até o fim do contrato da entidade (política contratual, D18) | mantidos |
+| Descartada | 7 dias | mantidos |
+| Erro de leitura | 7 dias | mantidos |
+| Proposta não aplicada nem descartada | 30 dias | mantidos |
+| Envio incompleto | 1 dia | mantidos |
+
+Remoção automática: função `limpar-importacoes` (Edge Function, remove pelo Storage API, nunca por
+SQL no `storage.objects`), chamada uma vez por dia por `pg_cron` + `pg_net`. Marca `removido_em` e
+registra no registro administrativo. Esses arquivos são insumos de configuração, não documentos de
+processo: a regra "documentos enviados não são apagados" continua valendo para os processos. Os
+prazos são propostas para validação jurídica.
+
+## Planilha de pessoas (I6, PR B)
+
+- CSV ou XLSX lidos no servidor do Liame (sem IA). Fórmulas e macros não são executadas: só os
+  valores das células.
+- CPF lido como texto (zeros à esquerda preservados); aceita com ou sem máscara.
+- Colunas: nome, e-mail, CPF, cargo, caixa (sigla), unidade (sigla, vazia = Corporativo).
+- Validação: CPF e e-mail repetidos na planilha e já cadastrados; cargo e caixa da entidade e da
+  unidade certas; cargo do Corporativo só em caixa do Corporativo. Erros com **linha e coluna**.
+- **Não concede** administração nem monitoria (fica para a tela, com as regras de sempre) e **não
+  emite convites** (a etapa 7 continua sendo o lugar).
+- Linha sem CPF ou sem cargo entra como **incompleta** (rascunho, D10).
+- `importar_pessoas(entidade, linhas jsonb)`: até 3.000 linhas, transação única; com qualquer erro,
+  nada é gravado e a resposta lista as linhas.
+
+## Modo simulado (CI e local)
+
+- Com `LIAME_IA_SIMULADA=1`, a função devolve uma proposta fixa sem chamar a API.
+- A função **recusa** o modo simulado quando `plataforma_config.ambiente = 'producao'`, e o modo
+  simulado não existe no workflow de publicação (só no ambiente local e no CI).
 
 ## Testes
 
-- **Unidade:** esquema da proposta; conversão proposta → itens; detecção de sigla repetida e de
-  ligação circular; leitura da planilha (CSV e XLSX, acentos, CPF, linhas vazias).
-- **Banco:** permissões de cada função; isolamento entre entidades; limite diário; `iniciar_leitura`
-  concorrente (só uma vira `lendo`); `aplicar_importacao` atômica (item inválido não grava nada),
-  não aplica duas vezes, reaproveita a Diretoria; `importar_pessoas` com 3.000 linhas e com uma
-  linha inválida; registro administrativo.
-- **E2E (CI):** IA **simulada** (a função devolve uma proposta fixa quando
-  `LIAME_IA_SIMULADA=1`, só local e CI). Jornada: criar entidade → importar organograma →
-  conferir e corrigir uma caixa → aplicar → ver no organograma; importar planilha de pessoas.
-- **Leitura real (homologação, antes do merge):** organograma do HEAL e mais dois documentos
-  públicos de outras organizações. O Rafael confere caixa por caixa e anotamos acertos e erros.
-  O CI nunca chama a API real.
+- **Unidade:** esquema da proposta; conversão proposta → itens; ciclos e siglas; barreira de dados
+  pessoais (CPF, telefone, e-mail, nome + R$); planilha (CSV, XLSX, fórmulas, zeros do CPF,
+  repetidos, linha e coluna do erro).
+- **Banco:**
+
+| Cenário | Esperado |
+|---|---|
+| Usuário de outra entidade abre ou lê a importação | recusado |
+| Permissão retirada durante a leitura | aplicação recusada |
+| Entidade suspensa durante a conferência | aplicação recusada |
+| Arquivo com hash diferente do registrado | `arquivo_alterado`, nada lido |
+| Segundo upload no mesmo caminho | recusado pela política |
+| Tentativa vencida | nova leitura liberada; resultado atrasado ignorado |
+| Duas `iniciar_leitura` ao mesmo tempo | só uma vira tentativa |
+| Duas disputando a última cota do dia ou o teto mensal | só uma consome |
+| Falha técnica | cota devolvida |
+| Duas aplicações ao mesmo tempo | só uma grava |
+| Cargo inválido no último item | nada gravado |
+| Caixa criada por outra pessoa durante a conferência | conflito só naquela linha |
+| Organograma com duas caixas no topo | ajuste da hierarquia aceito |
+| `registrar_resultado_leitura` chamada por `authenticated` | recusado |
+| `importar_pessoas` com 3.000 linhas e com uma inválida | grava tudo / nada |
+| Registro administrativo da leitura e da aplicação | completo |
+
+- **E2E (CI, IA simulada):** criar entidade → importar organograma e cargos → trocar a Diretoria
+  sugerida → adicionar uma caixa → resolver sigla repetida → aplicar → ver no organograma; serviço
+  de IA indisponível → cadastro manual segue funcionando; importar planilha de pessoas.
+- **Documento com instruções para a IA** (fixture): a saída continua sendo só a estrutura.
+- **Leitura real (homologação, antes do merge):** organograma do HEAL e dois documentos públicos de
+  outras organizações, em Opus 5.6 e Sonnet 5.6. O Rafael confere caixa por caixa; anotamos
+  acertos, erros, tempo e custo de cada modelo. O CI nunca chama a API real.
 
 ## Entrega
 
-- **PR A · Leitura com IA:** banco, Storage, Edge Function, tela de envio e conferência
-  (organograma e cargos), workflow de publicação, testes.
-- **PR B · Planilha de pessoas:** modelo, leitura, conferência e `importar_pessoas`, testes.
+- **PR A · Leitura com IA:** banco, Storage, Edge Functions (`ler-importacao`,
+  `limpar-importacoes`), tela de envio e conferência, workflow de publicação, testes.
+- **PR B · Planilha de pessoas.**
 - Cada PR em rascunho, com auditoria do Codex. Merges e configuração externa são do Rafael.
 
 ## Decisões do Rafael
 
-| # | Decisão | Recomendação |
+| # | Decisão | Proposta (v2, com a auditoria) |
 |---|---|---|
-| D14 | Modelo da IA | `claude-opus-5-6` (exige retenção de 30 dias; documentos públicos) |
-| D15 | Onde fica a chave | Secrets do Supabase (Edge Function), não na Netlify |
-| D16 | Quem importa | Equipe Liame e quem configura a entidade |
-| D17 | Publicação da função | Workflow manual no GitHub com `SUPABASE_ACCESS_TOKEN` |
-| D18 | Arquivos enviados | Guardados (privados, sem apagar), como origem da estrutura |
-| D19 | Limite de leituras | 20 por entidade por dia |
+| D14 | Modelo | Opus 5.6 na homologação; comparar com Sonnet 5.6 nos mesmos documentos antes de fixar |
+| D15 | Onde fica a chave | Secrets do Supabase |
+| D16 | Quem importa | Equipe Liame e quem configura a entidade, respeitando estados e permissões |
+| D17 | Publicação | Workflow manual, só da `main`, com ambiente do GitHub que exige aprovação do Rafael |
+| D18 | Arquivos enviados | Retenção por situação (tabela acima); aplicados até o fim do contrato |
+| D19 | Limites | 20 leituras por entidade por dia + teto mensal global (US$ 20 na homologação) |
+| D20 | Uso com entidade real | Só depois de base legal, cláusula contratual, acordo com a Anthropic e retenção conferidos |
 
 ## Configuração externa (passos do Rafael, depois da aprovação)
 
-1. Conta no Console da Anthropic (platform.claude.com), créditos e uma chave de API.
-2. Supabase › Edge Functions › Secrets: `ANTHROPIC_API_KEY` (a chave nunca passa pelo chat).
-3. GitHub › Settings › Secrets: `SUPABASE_ACCESS_TOKEN` e `SUPABASE_PROJECT_REF`.
-4. Rodar a migração no SQL Editor (arquivo com `begin`/`commit`) e clicar em "Publicar funções".
+1. Console da Anthropic: créditos (já tem US$ 5), recarga automática desligada, limite de gastos
+   mensal e uma chave de API ("Em outro lugar" → Criar chave). A chave vai direto para o Supabase,
+   nunca para o chat.
+2. Supabase › Edge Functions › Secrets: `ANTHROPIC_API_KEY`.
+3. GitHub › Settings › Environments: ambiente `supabase` com aprovação do Rafael;
+   secrets `SUPABASE_ACCESS_TOKEN` e `SUPABASE_PROJECT_REF`.
+4. Migração no SQL Editor (arquivo com `begin`/`commit`) e "Publicar funções" no GitHub.
+
+## Auditoria do Codex: onde cada ponto foi tratado
+
+| Ponto | Onde |
+|---|---|
+| B1 dados pessoais | "LGPD e o que vai para a IA"; aviso no envio; barreira automática; D20 |
+| B2 função privilegiada e arquivos | "Envio do arquivo"; "Leitura" itens 1–4; revalidação em `aplicar_importacao` |
+| B3 "Lendo…" eterno | tentativas com prazo, vencimento, resultado atrasado ignorado, tipos de falha |
+| I1 custo | tabela de custo, cota diária + teto mensal atômicos, consumo gravado, comparação Sonnet |
+| I2 retenção | "Retenção dos arquivos" e D18 |
+| I3 concorrência na conferência | revalidação completa, conflitos por linha, conferência salva |
+| I4 leitura incorreta | Diretoria sugerida e trocável, pontilhadas como observação, adicionar caixa, sigla sem alteração automática |
+| I5 limites e vários arquivos | números atualizados; `importacao_arquivo`; uma chamada por importação |
+| I6 planilha | "Planilha de pessoas" |
+| S1 original ao lado | conferência com o documento e zoom |
+| S2 não pagar duas vezes | reaproveitar leitura pelo SHA-256 |
+| S3 só cargos, imagens | três possibilidades; imagens aceitas para cargos |
+| Testes pedidos | tabela de testes de banco e E2E |
+| Modo simulado em produção | "Modo simulado" |
