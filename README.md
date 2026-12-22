@@ -106,7 +106,9 @@ não é gravado em registro nenhum.
   ente público e ao do documento (fase da caixa/documentos); quando a IA não identificar o tema,
   vale a regra atual de destino (caixa do tema → Corporativo → Diretoria da unidade → Diretoria
   Executiva), sempre conferida por quem inicia o processo. Também para depois: mostrar o nome de
-  quem fez cada alteração na tela do registro administrativo (o banco já guarda).
+  quem fez cada alteração na tela do registro administrativo (o banco já guarda); testes de
+  concorrência entre caminhos diferentes de criar tema (criação automática × aprovação de pedido
+  × caminho antigo com código à mão).
 - Temas: o código é escolhido pelo banco, a partir do nome, na hora de gravar (nunca repete, nem
   com duas pessoas criando ao mesmo tempo); pode ser escrito à mão. Vale também ao aprovar pedido
   de tema. O catálogo é um só para todas as entidades e mostra quantas usam cada tema (recebem,

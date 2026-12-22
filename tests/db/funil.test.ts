@@ -1181,3 +1181,30 @@ describe("reauditoria do PR #12 · uso dos temas conta quem recebe, acompanha ou
     });
   });
 });
+
+describe("reauditoria 2 do PR #12 · uso dos temas com mais de 1.000 temas", () => {
+  it("1.105 temas usados: a consulta paginada por especialidade_id traz todos, inclusive os últimos", async () => {
+    await cenario(async (quem) => {
+      const { ent, un, ger } = await funil(quem);
+      await dono(
+        `with t as (
+           insert into especialidade (codigo, nome)
+           select 'Z' || chr(65 + (g / 676) % 26) || chr(65 + (g / 26) % 26) || chr(65 + g % 26), 'Tema em massa ' || g
+           from generate_series(0, 1104) g
+           returning id
+         )
+         insert into tema_acompanhamento (entidade_id, unidade_id, especialidade_id, area_id)
+         select $1, $2, t.id, $3 from t`,
+        [ent, un, ger],
+      );
+      const p1 = await q("select * from public.uso_dos_temas() order by especialidade_id limit 1000");
+      const p2 = await q("select * from public.uso_dos_temas() order by especialidade_id offset 1000 limit 1000");
+      const massa = (await dono("select id from especialidade where nome like 'Tema em massa %' order by id")).map((x) => x.id);
+      const vistos = new Set([...p1, ...p2].map((x) => x.especialidade_id));
+      expect(massa.length).toBe(1105);
+      expect(p1.length).toBe(1000);
+      expect(massa.every((x) => vistos.has(x))).toBe(true);
+      expect(vistos.has(massa[massa.length - 1])).toBe(true);
+    });
+  });
+});

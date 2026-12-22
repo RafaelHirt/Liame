@@ -231,6 +231,8 @@ export async function responderPedido(_: EstadoForm, dados: FormData): Promise<E
   const manual = codigo?.success ? codigo.data : null;
   // Candidatos gerados do nome gravado no pedido (não do formulário).
   const pedido = aprovar && !manual ? await supabase.from("pedido_especialidade").select("nome").eq("id", base.data.pedido_id).maybeSingle() : null;
+  // S2 da reauditoria 2: falha ao ler o pedido não vira "sem código livre".
+  if (pedido?.error) return { mensagem: "Não foi possível carregar o pedido agora. Tente de novo." };
   const { data, error } = await supabase.rpc("responder_pedido_especialidade", {
     p_pedido: base.data.pedido_id,
     p_aprovar: aprovar,

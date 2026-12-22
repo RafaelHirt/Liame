@@ -7,6 +7,7 @@ import { Cabecalho, Carregando, Cartao, estiloBotaoSecundario, estiloCampo, Selo
 import { listarEspecialidades, POR_PAGINA_LIAME } from "@/lib/liame";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
 import { criarClienteServidor } from "@/lib/supabase/server";
+import { carregarUsoDosTemas } from "@/lib/uso-temas";
 import { responderPedido, salvarEspecialidade } from "../actions";
 
 export const metadata: Metadata = { title: "Temas · Ambiente Liame" };
@@ -29,15 +30,14 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
       .order("pedido_em")
       .order("id")
       .range(de, de + POR_PAGINA_LIAME - 1),
-    supabase.rpc("uso_dos_temas"),
+    carregarUsoDosTemas((de, ate) => supabase.rpc("uso_dos_temas").order("especialidade_id").range(de, ate)),
   ]);
   if (pedidos.error) throw new Error("Não foi possível carregar os pedidos.");
   // Quantas entidades configuraram cada tema (informação antes de desativar; I1 da auditoria do PR #12).
-  const usoPor = new Map(((uso.data ?? []) as { especialidade_id: string; entidades: number }[]).map((u) => [u.especialidade_id, u.entidades]));
-  // Falha na consulta: "Uso indisponível", nunca "sem uso" (I2 da reauditoria).
+  // Falha em qualquer página: "Uso indisponível", nunca "sem uso" (reauditorias do PR #12).
   const textoUso = (id: string) => {
-    if (uso.error) return "Uso indisponível";
-    const n = usoPor.get(id) ?? 0;
+    if (!uso) return "Uso indisponível";
+    const n = uso.get(id) ?? 0;
     return n ? `usado por ${n} ${n === 1 ? "entidade" : "entidades"}` : "sem uso";
   };
   const lista = (pedidos.data ?? []) as unknown as Pedido[];
