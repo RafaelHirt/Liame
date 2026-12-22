@@ -1127,3 +1127,57 @@ describe("auditoria do PR #12 · cargos: resultado real, atomicidade e troca de 
     });
   });
 });
+
+// ------------------------------------------------------------------------------------------------
+// Reauditoria do PR #12: código automático do tema (I1, S2), uso dos temas (I2).
+
+// O seed já tem RH (Gestão de Pessoas): o próprio teste mostra o pulo para o próximo livre.
+describe("reauditoria do PR #12 · código do tema escolhido pelo banco", () => {
+  it("código em branco: grava o primeiro livre da lista; escrito à mão vale como escrito", async () => {
+    await cenario(async (quem) => {
+      await equipe(quem);
+      const a = await r("public.criar_tema('Recursos Humanos', null, null, $1::text[])", [["RHU", "REC", "RECU"]]);
+      expect(a).toMatchObject({ ok: true, codigo: "RHU" });
+      expect(await r("public.criar_tema('Rotinas Hospitalares', null, null, $1::text[])", [["RH", "ROT"]])).toMatchObject({ codigo: "ROT" });
+      expect(await r("public.criar_tema('Regulação Hospitalar', null, '', $1::text[])", [["RHU", "REG", "REGU"]])).toMatchObject({ codigo: "REG" });
+      expect(await r("public.criar_tema('Rede Hospitalar', null, 'rdh', '{}')")).toMatchObject({ codigo: "RDH" });
+      await expect(tenta("select public.criar_tema('Outro', null, 'RHU', '{}')", [])).rejects.toMatchObject({ code: "23505", message: expect.stringContaining("especialidade_codigo_key") });
+      await expect(tenta("select public.criar_tema('Recursos Humanos', null, null, $1::text[])", [["RHX"]])).rejects.toMatchObject({ code: "23505", message: expect.stringContaining("especialidade_nome_key") });
+      await recusa("select public.criar_tema('Sem lista', null, null, $1::text[])", [["RHU", "x1"]], "tema_sem_codigo");
+      expect((await dono("select operacao from registro_administrativo where alvo_id = $1", [a.id]))[0]).toBeTruthy();
+    });
+  });
+
+  it("quem não é da equipe não cria tema", async () => {
+    await cenario(async (quem) => {
+      await quem(U.marta, "aal2", ID.perfil.marta);
+      expect(await r("public.criar_tema('Tema', null, null, $1::text[])", [["TM"]])).toEqual({ ok: false, erro: "sem_permissao" });
+    });
+  });
+
+  it("aprovar pedido com código em branco: o banco escolhe o código livre", async () => {
+    await cenario(async (quem) => {
+      await quem(U.marta);
+      const p = (await um("select public.pedir_especialidade($1, 'Residência Médica', 'Temos uma área só para residência.') as r", [HMTJ])).r;
+      await equipe(quem);
+      await r("public.criar_tema('Rede Materna', null, 'RM', '{}')");
+      const ap = await r("public.responder_pedido_especialidade($1, true, null, null, $2::text[])", [(p as { id: string }).id, ["RM", "RES"]]);
+      expect(ap).toMatchObject({ ok: true, codigo: "RES" });
+      expect((await um("select codigo, nome from especialidade where id = $1", [ap.especialidade_id]))).toEqual({ codigo: "RES", nome: "Residência Médica" });
+    });
+  });
+});
+
+describe("reauditoria do PR #12 · uso dos temas conta quem recebe, acompanha ou descreve", () => {
+  it("tema só acompanhado aparece como usado", async () => {
+    await cenario(async (quem) => {
+      const { ent, un, ger } = await funil(quem);
+      const t = (await r("public.criar_tema('Só acompanhado', null, 'SAC', '{}')")).id as string;
+      expect(await q("select * from public.uso_dos_temas() where especialidade_id = $1", [t])).toEqual([]);
+      expect(await r("public.definir_tema($1, $2, $3, null, $4::uuid[])", [ent, un, t, [ger]])).toEqual({ ok: true });
+      expect(await q("select entidades from public.uso_dos_temas() where especialidade_id = $1", [t])).toEqual([{ entidades: 1 }]);
+      expect(await r("public.definir_tema($1, $2, $3, $4, $5::uuid[])", [ent, un, t, ger, [ger]])).toEqual({ ok: true });
+      expect(await q("select entidades from public.uso_dos_temas() where especialidade_id = $1", [t])).toEqual([{ entidades: 1 }]);
+    });
+  });
+});

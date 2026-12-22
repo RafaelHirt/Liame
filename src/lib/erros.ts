@@ -96,6 +96,7 @@ const POR_MOTIVO: Record<string, string> = {
   cargo_invalido: "Este cargo não vale para a unidade desta caixa. Escolha outro ou crie um cargo.",
   cargo_sem_escopo: "Marque onde o cargo vale: a entidade toda, o Corporativo ou alguma unidade.",
   unidade_invalida: "Unidade inválida ou desativada.",
+  tema_sem_codigo: "Não achei um código livre para esse nome: escreva um código.",
   pessoa_ativa: "Esta pessoa já entrou no Liame: e-mail, CPF, caixa e administração mudam pela administração da entidade.",
   pessoa_duplicada: "Esta entidade já tem uma pessoa com este CPF ou e-mail.",
   pessoa_com_acesso: "Esta pessoa já entrou no Liame: não pode ser excluída, só desligada pela administração.",
@@ -111,6 +112,14 @@ const POR_MOTIVO: Record<string, string> = {
 export function mensagemJaAtribuido(nome: string | null | undefined): string {
   const n = nome?.trim();
   return n ? `Este processo acabou de ser assumido por ${n}. A tela foi atualizada.` : POR_MOTIVO.ja_atribuido!;
+}
+
+/** Tema repetido: diz se foi o nome ou o código (o código automático nunca repete). */
+export function mensagemTemaRepetido(erro: ErroBanco): string {
+  if (erro?.code !== "23505") return mensagemDeErro(erro);
+  return erro.message?.includes("especialidade_codigo_key")
+    ? "Esse código já é de outro tema: troque ou deixe em branco para o Liame escolher."
+    : "Já existe um tema com esse nome.";
 }
 
 /** Traduz erros do Postgres/PostgREST para mensagens em português, sem expor detalhes internos. */

@@ -34,6 +34,12 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
   if (pedidos.error) throw new Error("Não foi possível carregar os pedidos.");
   // Quantas entidades configuraram cada tema (informação antes de desativar; I1 da auditoria do PR #12).
   const usoPor = new Map(((uso.data ?? []) as { especialidade_id: string; entidades: number }[]).map((u) => [u.especialidade_id, u.entidades]));
+  // Falha na consulta: "Uso indisponível", nunca "sem uso" (I2 da reauditoria).
+  const textoUso = (id: string) => {
+    if (uso.error) return "Uso indisponível";
+    const n = usoPor.get(id) ?? 0;
+    return n ? `usado por ${n} ${n === 1 ? "entidade" : "entidades"}` : "sem uso";
+  };
   const lista = (pedidos.data ?? []) as unknown as Pedido[];
   const total = pedidos.count ?? 0;
 
@@ -59,7 +65,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
                   <p className="text-sm text-tinta-2">{p.motivo}</p>
                   <div className="flex flex-wrap gap-4">
                     <FormLinha acao={responderPedido} ocultos={{ pedido_id: p.id, aprovar: "sim" }} rotulo="Aprovar" rotuloAcessivel={`Aprovar ${p.nome}`}>
-                      <input name="codigo" required maxLength={6} placeholder="Código" aria-label={`Código para ${p.nome}`} className={`${campoPequeno} w-24 font-mono uppercase`} />
+                      <input name="codigo" maxLength={6} placeholder="Auto" aria-label={`Código para ${p.nome} (em branco: automático)`} className={`${campoPequeno} w-24 font-mono uppercase`} />
                     </FormLinha>
                     <FormLinha acao={responderPedido} ocultos={{ pedido_id: p.id, aprovar: "nao" }} rotulo="Recusar" rotuloAcessivel={`Recusar ${p.nome}`}>
                       <input name="resposta" required minLength={10} maxLength={500} placeholder="Motivo da recusa" aria-label={`Motivo da recusa de ${p.nome}`} className={`${campoPequeno} min-w-56`} />
@@ -106,7 +112,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
               <span className="w-14 font-mono text-sm font-semibold">{e.codigo}</span>
               {!e.ativa && <Selo tom="alerta">Desativado</Selo>}
               <span className="text-xs text-apagado" data-testid={`uso-${e.codigo}`}>
-                {usoPor.get(e.id) ? `usado por ${usoPor.get(e.id)} ${usoPor.get(e.id) === 1 ? "entidade" : "entidades"}` : "sem uso"}
+                {textoUso(e.id)}
               </span>
               <FormLinha chave={`${e.id}-${e.nome}-${e.descricao}-${e.ativa}`} acao={salvarEspecialidade} ocultos={{ id: e.id }} rotulo="Salvar" rotuloAcessivel={`Salvar ${e.codigo}`} className="flex-1">
                 <input name="nome" defaultValue={e.nome} required maxLength={80} aria-label={`Nome de ${e.codigo}`} className={`${campoPequeno} min-w-40 flex-1`} />

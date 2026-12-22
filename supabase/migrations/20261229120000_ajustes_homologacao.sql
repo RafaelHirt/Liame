@@ -94,11 +94,24 @@ begin
       and c.corporativo = v_escopo.corporativo and lower(btrim(c.nome)) = lower(v_nome);
     if v_id is null then
       -- Duas pessoas criando o mesmo cargo ao mesmo tempo: o índice único segura; a segunda
-      -- espera a primeira e só reativa (nunca duplica).
+      -- espera a primeira, não grava nada e recebe "já existia" (S3 da reauditoria).
       insert into public.cargo (entidade_id, unidade_id, corporativo, nome) values (p_entidade, v_escopo.unidade, v_escopo.corporativo, v_nome)
-      on conflict (entidade_id, unidade_id, corporativo, lower(btrim(nome))) do update set ativo = true
+      on conflict (entidade_id, unidade_id, corporativo, lower(btrim(nome))) do nothing
       returning id into v_id;
-      v_criados := v_criados + 1;
+      if v_id is not null then
+        v_criados := v_criados + 1;
+      else
+        select c.id, c.ativo into v_id, v_ativo from public.cargo c
+        where c.entidade_id = p_entidade and c.unidade_id is not distinct from v_escopo.unidade
+          and c.corporativo = v_escopo.corporativo and lower(btrim(c.nome)) = lower(v_nome)
+        for update;
+        if v_ativo then
+          v_existentes := v_existentes + 1;
+        else
+          update public.cargo set ativo = true where id = v_id;
+          v_reativados := v_reativados + 1;
+        end if;
+      end if;
     elsif not v_ativo then
       update public.cargo set ativo = true where id = v_id;
       v_reativados := v_reativados + 1;
@@ -211,13 +224,126 @@ begin
 end $$;
 
 -- Quantas entidades usam cada tema (catálogo da equipe): informação antes de desativar, sem
--- confirmação extra.
+-- confirmação extra. Conta, sem repetir a entidade, quem recebe (tema_destino), quem acompanha
+-- (tema_acompanhamento) e as caixas ativas com o tema na descrição (area.especialidade_id).
 create function public.uso_dos_temas() returns table (especialidade_id uuid, entidades integer)
 language sql stable security definer set search_path = '' as $$
-  select t.especialidade_id, count(distinct t.entidade_id)::integer
-  from public.tema_destino t
+  select u.especialidade_id, count(distinct u.entidade_id)::integer
+  from (
+    select t.especialidade_id, t.entidade_id from public.tema_destino t
+    union all
+    select t.especialidade_id, t.entidade_id from public.tema_acompanhamento t
+    union all
+    select a.especialidade_id, a.entidade_id from public.area a where a.especialidade_id is not null and a.ativa
+  ) u
   where privado.e_equipe_liame()
-  group by t.especialidade_id
+  group by u.especialidade_id
 $$;
 revoke all on function public.uso_dos_temas() from public, anon;
 grant execute on function public.uso_dos_temas() to authenticated;
+
+-- ================================================================ 4. código do tema escolhido pelo banco (I1 da reauditoria)
+-- Código em branco: quem cria manda a lista de códigos possíveis (gerada do nome) e o banco grava
+-- o primeiro livre. Toda gravação de tema novo passa pela mesma trava, então duas pessoas criando
+-- temas com as mesmas iniciais ao mesmo tempo ficam com códigos diferentes, sem erro. Código
+-- escrito à mão continua valendo como escrito (repetido = erro de código repetido).
+create function privado.codigo_do_tema(p_codigo text, p_candidatos text[]) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  v text := upper(btrim(coalesce(p_codigo, '')));
+begin
+  perform pg_advisory_xact_lock(hashtext('liame.especialidade.codigo'));
+  if v <> '' then
+    return v;
+  end if;
+  select c into v
+  from unnest(coalesce(p_candidatos, '{}')) with ordinality as x (c, ordem)
+  where c ~ '^[A-Z]{2,6}$' and not exists (select 1 from public.especialidade e where e.codigo = c)
+  order by ordem
+  limit 1;
+  if v is null then
+    raise exception 'Nenhum código livre para esse nome' using errcode = 'check_violation', hint = 'tema_sem_codigo';
+  end if;
+  return v;
+end $$;
+revoke all on function privado.codigo_do_tema(text, text[]) from public, anon, authenticated;
+
+create function public.criar_tema(p_nome text, p_descricao text, p_codigo text, p_candidatos text[]) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_codigo text;
+  v_id uuid;
+begin
+  if not privado.e_equipe_liame() then
+    return privado.recusar(null, 'especialidade.salvar', 'sem_permissao');
+  end if;
+  v_codigo := privado.codigo_do_tema(p_codigo, p_candidatos);
+  insert into public.especialidade (codigo, nome, descricao)
+  values (v_codigo, btrim(p_nome), nullif(btrim(coalesce(p_descricao, '')), ''))
+  returning id into v_id;
+  return jsonb_build_object('ok', true, 'id', v_id, 'codigo', v_codigo);
+end $$;
+revoke all on function public.criar_tema(text, text, text, text[]) from public, anon;
+grant execute on function public.criar_tema(text, text, text, text[]) to authenticated;
+
+-- Aprovar pedido de tema: mesmo código automático (S2 da reauditoria). Só muda a escolha do código.
+drop function public.responder_pedido_especialidade(uuid, boolean, text, text);
+create function public.responder_pedido_especialidade(p_pedido uuid, p_aprovar boolean, p_codigo text, p_resposta text, p_candidatos text[] default null)
+returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_pedido public.pedido_especialidade%rowtype;
+  v_esp uuid;
+  v_codigo text;
+begin
+  if not privado.e_equipe_liame() then
+    return privado.recusar(null, 'especialidade.responder', 'sem_permissao');
+  end if;
+  select * into v_pedido from public.pedido_especialidade where id = p_pedido for update;
+  if not found then
+    raise exception 'Pedido não encontrado' using errcode = 'no_data_found', hint = 'nao_encontrado';
+  end if;
+  if v_pedido.situacao <> 'pendente' then
+    raise exception 'Este pedido já foi respondido' using errcode = 'check_violation', hint = 'pedido_respondido';
+  end if;
+  if p_aprovar then
+    v_codigo := privado.codigo_do_tema(p_codigo, p_candidatos);
+    insert into public.especialidade (codigo, nome) values (v_codigo, v_pedido.nome) returning id into v_esp;
+  elsif char_length(btrim(coalesce(p_resposta, ''))) < 10 then
+    raise exception 'Explique a recusa (10 caracteres ou mais)' using errcode = 'check_violation', hint = 'justificativa_invalida';
+  end if;
+  update public.pedido_especialidade
+  set situacao = case when p_aprovar then 'aprovado' else 'recusado' end,
+      resposta = nullif(btrim(coalesce(p_resposta, '')), ''), especialidade_id = v_esp,
+      respondido_por = (select auth.uid()), respondido_em = now()
+  where id = p_pedido;
+  return jsonb_build_object('ok', true, 'especialidade_id', v_esp, 'codigo', v_codigo);
+end $$;
+revoke all on function public.responder_pedido_especialidade(uuid, boolean, text, text, text[]) from public, anon;
+grant execute on function public.responder_pedido_especialidade(uuid, boolean, text, text, text[]) to authenticated;
+
+-- O caminho antigo de criar tema (salvar_especialidade sem id) passa pela mesma trava.
+create or replace function public.salvar_especialidade(p_id uuid, p_codigo text, p_nome text, p_descricao text, p_ativa boolean)
+returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_id uuid;
+begin
+  if not privado.e_equipe_liame() then
+    return privado.recusar(null, 'especialidade.salvar', 'sem_permissao');
+  end if;
+  if p_id is null then
+    insert into public.especialidade (codigo, nome, descricao)
+    values (privado.codigo_do_tema(p_codigo, null), btrim(p_nome), nullif(btrim(coalesce(p_descricao, '')), ''))
+    returning id into v_id;
+  else
+    update public.especialidade
+    set nome = btrim(p_nome), descricao = nullif(btrim(coalesce(p_descricao, '')), ''), ativa = coalesce(p_ativa, ativa)
+    where id = p_id
+    returning id into v_id;
+    if v_id is null then
+      raise exception 'Especialidade não encontrada' using errcode = 'no_data_found', hint = 'nao_encontrado';
+    end if;
+  end if;
+  return jsonb_build_object('ok', true, 'id', v_id);
+end $$;

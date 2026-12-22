@@ -4,8 +4,8 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { EstadoForm } from "@/components/formulario";
-import { codigoDoTema } from "@/lib/codigo-tema";
-import { mensagemDeErro } from "@/lib/erros";
+import { mensagemDeErro, mensagemTemaRepetido } from "@/lib/erros";
+import { codigosCandidatos } from "@/lib/funil";
 import { normalizarSigla, SIGLA_REGEX } from "@/lib/formato";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
 import { criarClienteServidor } from "@/lib/supabase/server";
@@ -190,20 +190,32 @@ export async function salvarEspecialidade(_: EstadoForm, dados: FormData): Promi
     .safeParse({ codigo: dados.get("codigo") ?? "", nome: dados.get("nome"), descricao: dados.get("descricao") ?? "", ativa: dados.get("ativa") });
   if (!r.success) return { mensagem: primeira(r.error) };
   const supabase = await criarClienteServidor();
-  // Código em branco: o Liame gera um livre a partir do nome (pedido da homologação).
-  const codigo = id.data ? null : await codigoDoTema(supabase, r.data.nome, r.data.codigo);
+  if (!id.data) {
+    // Código em branco: o banco grava o primeiro livre da lista gerada do nome (I1 da reauditoria).
+    const criado = await supabase.rpc("criar_tema", {
+      p_nome: r.data.nome,
+      p_descricao: r.data.descricao,
+      p_codigo: r.data.codigo,
+      p_candidatos: r.data.codigo ? [] : codigosCandidatos(r.data.nome),
+    });
+    if (criado.error) return { mensagem: mensagemTemaRepetido(criado.error) };
+    const recusaCriar = recusada(criado.data as Resposta);
+    if (recusaCriar) return recusaCriar;
+    refresh();
+    return { ok: true, mensagem: `Tema ${(criado.data as { codigo: string }).codigo} criado.` };
+  }
   const { data, error } = await supabase.rpc("salvar_especialidade", {
     p_id: id.data,
-    p_codigo: codigo,
+    p_codigo: null,
     p_nome: r.data.nome,
     p_descricao: r.data.descricao,
-    p_ativa: id.data ? r.data.ativa : true,
+    p_ativa: r.data.ativa,
   });
-  if (error) return { mensagem: error.code === "23505" ? "Já existe um tema com esse código ou nome." : mensagemDeErro(error) };
+  if (error) return { mensagem: mensagemTemaRepetido(error) };
   const recusa = recusada(data as Resposta);
   if (recusa) return recusa;
   refresh();
-  return { ok: true, mensagem: id.data ? "Tema salvo." : `Tema ${codigo} criado.` };
+  return { ok: true, mensagem: "Tema salvo." };
 }
 
 export async function responderPedido(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
@@ -216,15 +228,23 @@ export async function responderPedido(_: EstadoForm, dados: FormData): Promise<E
   const resposta = aprovar ? null : justificativa.safeParse(dados.get("resposta") ?? "");
   if (resposta && !resposta.success) return { mensagem: "Explique a recusa (10 a 500 caracteres)." };
   const supabase = await criarClienteServidor();
+  const manual = codigo?.success ? codigo.data : null;
+  // Candidatos gerados do nome gravado no pedido (não do formulário).
+  const pedido = aprovar && !manual ? await supabase.from("pedido_especialidade").select("nome").eq("id", base.data.pedido_id).maybeSingle() : null;
   const { data, error } = await supabase.rpc("responder_pedido_especialidade", {
     p_pedido: base.data.pedido_id,
     p_aprovar: aprovar,
-    p_codigo: codigo?.success ? codigo.data : null,
+    p_codigo: manual,
     p_resposta: resposta?.success ? resposta.data : null,
+    // Código em branco: o banco escolhe o primeiro livre (S2 da reauditoria).
+    p_candidatos: pedido?.data ? codigosCandidatos(pedido.data.nome as string) : [],
   });
-  if (error) return { mensagem: error.code === "23505" ? "Já existe um tema com esse código ou nome." : mensagemDeErro(error) };
+  if (error) return { mensagem: mensagemTemaRepetido(error) };
   const recusa = recusada(data as Resposta);
   if (recusa) return recusa;
   refresh();
-  return { ok: true, mensagem: aprovar ? "Pedido aprovado: o tema entrou no catálogo." : "Pedido recusado, com a resposta registrada." };
+  return {
+    ok: true,
+    mensagem: aprovar ? `Pedido aprovado: o tema entrou no catálogo com o código ${(data as { codigo: string }).codigo}.` : "Pedido recusado, com a resposta registrada.",
+  };
 }

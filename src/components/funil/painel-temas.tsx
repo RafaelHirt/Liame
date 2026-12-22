@@ -41,7 +41,7 @@ function LinhaTema({ ctx, tema }: { ctx: ContextoQuadro; tema: Tema }) {
       </div>
       {sugestao && (
         <button type="button" className={`${botaoMini} self-start`} disabled={pendente} onClick={() => gravar(sugestao.id, acompanham)}>
-          Usar sugestão: {sugestao.sigla} (especialidade da caixa)
+          Usar sugestão: {sugestao.sigla} (tema cadastrado na caixa)
         </button>
       )}
       <details>
@@ -95,7 +95,8 @@ export function PainelTemas({ ctx }: { ctx: ContextoQuadro }) {
         className="flex flex-wrap items-end gap-2 border-t border-linha-2 pt-3"
         onSubmit={(e) => {
           e.preventDefault();
-          executar(() => criarTema({ nome, codigo }), {
+          // Código não mexido = automático: o banco escolhe o livre na hora (I1 da reauditoria).
+          executar(() => criarTema({ nome, codigo: codigoManual ? codigo : "" }), {
             aoConcluir: () => {
               setNome("");
               setCodigo("");

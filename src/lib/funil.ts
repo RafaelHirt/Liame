@@ -55,14 +55,22 @@ export function codigoSugerido(nome: string): string {
  */
 export function codigoLivre(nome: string, usados: Iterable<string>): string {
   const ocupados = new Set([...usados].map((c) => c.toUpperCase()));
+  return codigosCandidatos(nome).find((c) => !ocupados.has(c)) ?? "";
+}
+
+/**
+ * Códigos possíveis para o nome, na ordem de preferência (sem repetição, todos com 2 a 6 letras).
+ * O banco escolhe o primeiro livre na hora de gravar (I1 da reauditoria do PR #12).
+ */
+export function codigosCandidatos(nome: string): string[] {
   const letras = nome.normalize("NFD").replace(/[^A-Za-z]/g, "").toUpperCase();
-  if (!letras) return "";
+  if (!letras) return [];
   const base = codigoSugerido(nome);
   const candidatos = [base, ...[3, 4, 5, 6].map((n) => letras.slice(0, n))];
   const raiz = (base.length >= 2 ? base : letras).slice(0, 5);
   for (const extra of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") candidatos.push(raiz + extra);
   for (const extra of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") candidatos.push(raiz.slice(0, 4) + extra + extra);
-  return candidatos.find((c) => /^[A-Z]{2,6}$/.test(c) && !ocupados.has(c)) ?? "";
+  return [...new Set(candidatos.filter((c) => /^[A-Z]{2,6}$/.test(c)))];
 }
 
 /** CPF com máscara enquanto se digita (000.000.000-00). */

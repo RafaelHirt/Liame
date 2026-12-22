@@ -4,6 +4,7 @@ import {
   andamentoAdministrador,
   CAIXA_L,
   codigoLivre,
+  codigosCandidatos,
   codigoSugerido,
   desenharQuadro,
   etapaAtual,
@@ -58,6 +59,17 @@ describe("codigoLivre (código automático do tema)", () => {
       expect(usados).not.toContain(c);
       usados.push(c);
     }
+  });
+});
+
+describe("codigosCandidatos", () => {
+  it("lista sem repetição, na ordem de preferência, todos válidos", () => {
+    const c = codigosCandidatos("Recursos Humanos");
+    expect(c.slice(0, 3)).toEqual(["RH", "REC", "RECU"]);
+    expect(new Set(c).size).toBe(c.length);
+    expect(c.length).toBeGreaterThan(40);
+    expect(c.every((x) => /^[A-Z]{2,6}$/.test(x))).toBe(true);
+    expect(codigosCandidatos("123")).toEqual([]);
   });
 });
 

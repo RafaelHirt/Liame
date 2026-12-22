@@ -107,8 +107,10 @@ não é gravado em registro nenhum.
   vale a regra atual de destino (caixa do tema → Corporativo → Diretoria da unidade → Diretoria
   Executiva), sempre conferida por quem inicia o processo. Também para depois: mostrar o nome de
   quem fez cada alteração na tela do registro administrativo (o banco já guarda).
-- Temas: o código é gerado sozinho a partir do nome (pode ser trocado antes de criar). O catálogo
-  é um só para todas as entidades e mostra quantas usam cada tema. Tema desativado sai das
+- Temas: o código é escolhido pelo banco, a partir do nome, na hora de gravar (nunca repete, nem
+  com duas pessoas criando ao mesmo tempo); pode ser escrito à mão. Vale também ao aprovar pedido
+  de tema. O catálogo é um só para todas as entidades e mostra quantas usam cada tema (recebem,
+  acompanham ou têm caixa com o tema). Tema desativado sai das
   escolhas, mas não trava a estrutura: a caixa que só recebia temas desativados é desativada sem
   pedir substituta, e o destino antigo fica guardado.
 - Em homologação, o banco só aceita e-mails de domínios de teste (`plataforma_config`, padrão

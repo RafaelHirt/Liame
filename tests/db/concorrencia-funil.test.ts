@@ -245,8 +245,23 @@ describe("funil com duas sessões", () => {
     const segunda = b.query("select public.criar_cargo($1, 'assessor(a)', true, false, '{}') as r", [ent]);
     expect(await bloqueada(pidB)).toBe(true);
     await a.query("commit");
-    expect((await segunda).rows[0].r).toMatchObject({ ok: true });
+    expect((await segunda).rows[0].r).toMatchObject({ ok: true, criados: 0, existentes: 1 });
     await b.query("commit");
     expect((await adm.query("select count(*)::int as n from cargo where entidade_id = $1 and lower(nome) = 'assessor(a)'", [ent])).rows[0].n).toBe(1);
+  });
+
+  it("I1 (reauditoria do PR #12): duas sessões criando temas com as mesmas iniciais ficam com códigos diferentes", async () => {
+    await como(a, EQUIPE, null, "aal2");
+    await como(b, EQUIPE, null, "aal2");
+    const pidB = await pidDe(b);
+    const ra = (await a.query("select public.criar_tema('Recursos Humanos Conc', null, null, $1::text[]) as r", [["RHC", "REC", "RECU"]])).rows[0].r;
+    const segunda = b.query("select public.criar_tema('Regulação Hospitalar Conc', null, null, $1::text[]) as r", [["RHC", "REG", "REGU"]]);
+    expect(await bloqueada(pidB)).toBe(true);
+    await a.query("commit");
+    const rb = (await segunda).rows[0].r;
+    await b.query("commit");
+    expect(ra).toMatchObject({ ok: true, codigo: "RHC" });
+    expect(rb).toMatchObject({ ok: true, codigo: "REG" });
+    limpeza.push("delete from especialidade where codigo in ('RHC', 'REG')");
   });
 });

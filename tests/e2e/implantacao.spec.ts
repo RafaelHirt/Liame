@@ -146,7 +146,6 @@ const TEMA = `Contratos ${sufixo}`;
 const CODIGO_TEMA = `C${sufixo.replace(/\d/g, (d) => "ABCDEFGHIJ"[Number(d)]!)}`.slice(0, 6);
 // Segundo tema, criado no próprio teste e sem caixa: o Testar mostra a ida à diretoria (I7).
 const TEMA_SEM_CAIXA = `Sem caixa ${sufixo}`;
-const CODIGO_SEM_CAIXA = `S${CODIGO_TEMA.slice(1)}`;
 const links: Record<string, string> = {};
 let entidadeId = "";
 
@@ -181,6 +180,12 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await page.getByLabel("Nome", { exact: true }).fill("Hospital da Jornada (fictício)");
   await page.getByRole("button", { name: "Criar unidade" }).click();
   await expect(page.locator('[data-unidade="HJ"]')).toContainText("1 caixa");
+  // I3 da auditoria do PR #12: nome recusado não fica na lista como se estivesse salvo.
+  await page.getByRole("button", { name: "Renomear HJ: Hospital da Jornada (fictício)" }).click();
+  await page.getByLabel("Nome da unidade HJ").fill("X");
+  await page.getByLabel("Nome da unidade HJ").press("Enter");
+  await expect(page.getByRole("status")).toContainText("Informe o nome.");
+  await expect(page.getByRole("button", { name: "Renomear HJ: Hospital da Jornada (fictício)" })).toBeVisible();
   await tela(page, "61-funil-2-unidades");
 
   // 3 · Cargos: importa o catálogo padrão.
@@ -272,9 +277,11 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await page.getByRole("button", { name: "Criar", exact: true }).click();
   await page.getByLabel(`Caixa que recebe ${TEMA}`).selectOption({ label: "GEFIN · Gerência Financeira" });
   await expect(page.getByTestId("organograma-visual").locator('[data-caixa="GEFIN"]')).toContainText(TEMA);
+  // Reauditoria do PR #12: sem mexer no código, o Liame escolhe um livre.
   await page.getByTestId("painel-temas").getByLabel("Novo tema").fill(TEMA_SEM_CAIXA);
-  await page.getByTestId("painel-temas").getByLabel("Código").fill(CODIGO_SEM_CAIXA);
+  await expect(page.getByTestId("painel-temas").getByLabel("Código")).not.toHaveValue("");
   await page.getByRole("button", { name: "Criar", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText(`Tema ${TEMA_SEM_CAIXA} criado (código `);
   await expect(page.getByLabel(`Caixa que recebe ${TEMA_SEM_CAIXA}`)).toBeVisible();
   await tela(page, "64-funil-5-temas");
 

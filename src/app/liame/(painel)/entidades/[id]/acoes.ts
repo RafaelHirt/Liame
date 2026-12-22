@@ -3,10 +3,9 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { EstadoForm } from "@/components/formulario";
-import { codigoDoTema } from "@/lib/codigo-tema";
-import { mensagemDeErro } from "@/lib/erros";
+import { mensagemDeErro, mensagemTemaRepetido } from "@/lib/erros";
 import { normalizarSigla, SIGLA_REGEX } from "@/lib/formato";
-import { MOTIVO_INVALIDO } from "@/lib/funil";
+import { codigosCandidatos, MOTIVO_INVALIDO } from "@/lib/funil";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -384,19 +383,18 @@ export async function criarTema(entrada: { nome: string; codigo: string }): Prom
     .safeParse(entrada);
   if (!r.success) return falha(primeira(r.error));
   const supabase = await cliente();
-  const codigo = await codigoDoTema(supabase, r.data.nome, r.data.codigo || null);
-  if (!codigo) return falha("Use letras no nome do tema.");
-  const { data, error } = await supabase.rpc("salvar_especialidade", {
-    p_id: null,
-    p_codigo: codigo,
+  // Código em branco: o banco grava o primeiro livre da lista gerada do nome (I1 da reauditoria).
+  const { data, error } = await supabase.rpc("criar_tema", {
     p_nome: r.data.nome,
     p_descricao: null,
-    p_ativa: true,
+    p_codigo: r.data.codigo,
+    p_candidatos: r.data.codigo ? [] : codigosCandidatos(r.data.nome),
   });
-  const x = recusa(error, data, "Já existe um tema com esse nome ou código.");
+  if (error) return falha(mensagemTemaRepetido(error));
+  const x = recusa(null, data);
   if (x) return x;
   refresh();
-  return { ok: true, mensagem: `Tema ${r.data.nome} criado (código ${codigo}).` };
+  return { ok: true, mensagem: `Tema ${r.data.nome} criado (código ${(data as { codigo: string }).codigo}).` };
 }
 
 // ------------------------------------------------------------------ 7. liberar acesso
