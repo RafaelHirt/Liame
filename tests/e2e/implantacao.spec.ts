@@ -184,7 +184,7 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await page.getByRole("button", { name: "Renomear HJ: Hospital da Jornada (fictício)" }).click();
   await page.getByLabel("Nome da unidade HJ").fill("X");
   await page.getByLabel("Nome da unidade HJ").press("Enter");
-  await expect(page.getByRole("status")).toContainText("Informe o nome.");
+  await expect(page.getByTestId("aviso-funil")).toContainText("Informe o nome.");
   await expect(page.getByRole("button", { name: "Renomear HJ: Hospital da Jornada (fictício)" })).toBeVisible();
   await tela(page, "61-funil-2-unidades");
 
