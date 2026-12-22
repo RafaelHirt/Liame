@@ -6,7 +6,7 @@ import { ativarUnidade, criarUnidade, excluirUnidade, renomearUnidade } from "@/
 import { CORPORATIVO } from "@/lib/funil";
 import type { AreaFunil, EntidadeFunil, ImportacaoFunil, PessoaFunil, UnidadeFunil } from "@/lib/implantacao";
 import { botaoMini, botaoMiniPerigo, botaoPrimario, botaoSecundario, campo, cartao, chip, dica, Erro, rotuloCampo, useAcao } from "./comum";
-import { ImportarDocumento } from "./importar";
+import { CORP, ImportarDocumento, NOVA } from "./importar";
 
 function plural(n: number, um: string, varios: string) {
   return `${n} ${n === 1 ? um : varios}`;
@@ -66,18 +66,33 @@ export function FormNovaUnidade({ entidadeId, aoCriar, compacto = false }: { ent
   );
 }
 
-const linhaGrade = "grid grid-cols-[64px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-4 py-3 sm:grid-cols-[64px_minmax(0,1fr)_auto_auto]";
+// Linha que se reorganiza: com pouco espaço, contagem e botões descem para baixo do nome, em vez
+// de espremer o nome palavra por palavra (pedido do Rafael: aproveitar a tela).
+const linhaGrade = "flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 [&>*:first-child]:w-16 [&>*:first-child]:shrink-0";
+const colunaNome = "min-w-0 flex-[1_1_16rem]";
 
 function Contagem({ caixas, pessoas }: { caixas: number; pessoas: number }) {
   return (
-    <span className="col-start-2 flex gap-1.5 text-xs text-tinta-2 sm:col-start-auto">
+    <span className="flex gap-1.5 text-xs text-tinta-2">
       <span className="rounded-full bg-papel px-2 py-0.5">{plural(caixas, "caixa", "caixas")}</span>
       <span className="rounded-full bg-papel px-2 py-0.5">{plural(pessoas, "pessoa", "pessoas")}</span>
     </span>
   );
 }
 
-function LinhaUnidade({ entidade, u, caixas, pessoas }: { entidade: EntidadeFunil; u: UnidadeFunil; caixas: number; pessoas: number }) {
+function LinhaUnidade({
+  entidade,
+  u,
+  caixas,
+  pessoas,
+  aoImportar,
+}: {
+  entidade: EntidadeFunil;
+  u: UnidadeFunil;
+  caixas: number;
+  pessoas: number;
+  aoImportar?: () => void;
+}) {
   const [nome, setNome] = useState(u.nome);
   const [editando, setEditando] = useState(false);
   const { executar, pendente } = useAcao();
@@ -93,7 +108,7 @@ function LinhaUnidade({ entidade, u, caixas, pessoas }: { entidade: EntidadeFuni
   return (
     <li className={`${linhaGrade} ${u.ativa ? "" : "opacity-60"}`} data-unidade={u.sigla}>
       <span className={`${chip} justify-center bg-lateral font-mono text-white`}>{u.sigla}</span>
-      <span className="min-w-0">
+      <span className={colunaNome}>
         {editando ? (
           <input
             autoFocus
@@ -121,14 +136,19 @@ function LinhaUnidade({ entidade, u, caixas, pessoas }: { entidade: EntidadeFuni
             aria-label={`Renomear ${u.sigla}: ${nome}`}
             title="Clique para renomear"
           >
-            <span className="truncate">{nome}</span>
+            <span className="break-words">{nome}</span>
             <span className="text-xs font-normal text-apagado opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">renomear</span>
           </button>
         )}
         {!u.ativa && <span className="text-xs text-apagado">Desativada</span>}
       </span>
       <Contagem caixas={caixas} pessoas={pessoas} />
-      <span className="col-start-2 flex gap-2 sm:col-start-auto">
+      <span className="flex flex-wrap gap-2">
+        {u.ativa && aoImportar && (
+          <button type="button" className={botaoMini} onClick={aoImportar} aria-label={`Importar documento de ${u.sigla}`}>
+            Importar documento
+          </button>
+        )}
         {u.ativa && (
           <Link href={`?etapa=4&quadro=${u.id}`} className={botaoMini}>
             Organograma
@@ -176,7 +196,9 @@ export function EtapaUnidades({
   pessoas: PessoaFunil[];
   importacoes?: ImportacaoFunil[];
 }) {
-  const [importar, setImportar] = useState(false);
+  // Importar a partir da própria linha (Corporativo ou unidade) ou do painel (unidade nova).
+  const [importar, setImportar] = useState<string | null>(null);
+  const podeImportar = entidade.situacao !== "suspensa";
   const lugar = (i: ImportacaoFunil) =>
     i.criar_unidade ? "Unidade nova" : i.unidade_id ? (unidades.find((u) => u.id === i.unidade_id)?.sigla ?? "Unidade") : "Corporativo";
   const caixasDe = (u: string | null) => areas.filter((a) => a.unidade_id === u && a.ativa).length;
@@ -205,19 +227,31 @@ export function EtapaUnidades({
         <ul className="divide-y divide-linha">
           <li className={`${linhaGrade} bg-papel/60`}>
             <span className={`${chip} justify-center bg-tinta-2 font-mono text-white`}>CORP</span>
-            <span className="min-w-0">
+            <span className={colunaNome}>
               <span className="block text-[15px] font-medium">Corporativo</span>
               <span className="text-xs text-apagado">Nasce com a entidade · Diretoria Executiva</span>
             </span>
             <Contagem caixas={caixasDe(null)} pessoas={pessoasDe(null)} />
-            <span className="col-start-2 sm:col-start-auto">
+            <span className="flex flex-wrap gap-2">
+              {podeImportar && (
+                <button type="button" className={botaoMini} onClick={() => setImportar(CORP)} aria-label="Importar documento do Corporativo">
+                  Importar documento
+                </button>
+              )}
               <Link href={`?etapa=4&quadro=${CORPORATIVO}`} className={botaoMini}>
                 Organograma
               </Link>
             </span>
           </li>
           {unidades.map((u) => (
-            <LinhaUnidade key={`${u.id}-${u.nome}`} entidade={entidade} u={u} caixas={caixasDe(u.id)} pessoas={pessoasDe(u.id)} />
+            <LinhaUnidade
+              key={`${u.id}-${u.nome}`}
+              entidade={entidade}
+              u={u}
+              caixas={caixasDe(u.id)}
+              pessoas={pessoasDe(u.id)}
+              aoImportar={podeImportar ? () => setImportar(u.id) : undefined}
+            />
           ))}
         </ul>
         {!unidades.length && <p className={`${dica} border-t border-linha px-[22px] py-4`}>Nenhuma unidade ainda. Cadastre a primeira ao lado.</p>}
@@ -225,17 +259,27 @@ export function EtapaUnidades({
       <aside className={`${cartao} flex flex-[1_1_300px] flex-col gap-4 p-[22px]`}>
         <p className="text-[17px] font-bold">Nova unidade</p>
         <FormNovaUnidade entidadeId={entidade.id} />
-        {entidade.situacao !== "suspensa" && (
+        {podeImportar && (
           <div className="flex flex-col gap-2 border-t border-linha pt-4">
-            <p className="text-sm font-semibold">Tem o organograma em PDF ou imagem?</p>
-            <p className={dica}>A IA lê o organograma e o plano de cargos; você confere tudo antes de gravar.</p>
-            <button type="button" className={botaoSecundario} onClick={() => setImportar(true)}>
-              Importar de documento
+            <p className="text-sm font-semibold">Unidade nova a partir de documento</p>
+            <p className={dica}>
+              A IA lê o organograma e o plano de cargos e cria a unidade; você confere tudo antes de gravar. Para o Corporativo ou uma unidade que já
+              existe, use &quot;Importar documento&quot; na linha dela.
+            </p>
+            <button type="button" className={botaoSecundario} onClick={() => setImportar(NOVA)} aria-label="Importar documento para uma unidade nova">
+              Importar documento
             </button>
           </div>
         )}
       </aside>
-      <ImportarDocumento entidadeId={entidade.id} unidades={unidades} destinoInicial={null} aberta={importar} aoFechar={() => setImportar(false)} />
+      <ImportarDocumento
+        key={importar ?? "fechada"}
+        entidadeId={entidade.id}
+        unidades={unidades}
+        destino={importar ?? CORP}
+        aberta={importar !== null}
+        aoFechar={() => setImportar(null)}
+      />
     </div>
   );
 }

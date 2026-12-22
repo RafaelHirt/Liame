@@ -40,7 +40,7 @@ async function Conteudo({
     supabase.from("entidade").select("id, sigla, nome, situacao").eq("id", id).single(),
     unidadesAtivas(supabase, id),
     caixasDoDestino(supabase, id, imp.criar_unidade ? { tipo: "nova_unidade", unidade_id: null } : { tipo: imp.unidade_id ? "unidade" : "corporativo", unidade_id: imp.unidade_id }),
-    supabase.from("importacao_arquivo").select("id, papel, nome, tipo, removido_em").eq("importacao_id", importacao).order("enviado_em"),
+    supabase.from("importacao_arquivo").select("id, papel, nome, tipo, removido_em, paginas_originais, paginas_retiradas").eq("importacao_id", importacao).order("enviado_em"),
     imp.tentativa_atual
       ? supabase.from("importacao_tentativa").select("situacao, prazo, falha_tipo").eq("id", imp.tentativa_atual).maybeSingle()
       : Promise.resolve({ data: null }),
@@ -90,6 +90,8 @@ async function Conteudo({
       papel: a.papel as "organograma" | "cargos",
       nome: (a.nome as string | null) ?? (a.papel === "cargos" ? "Plano de cargos" : "Organograma"),
       tipo: a.tipo as string,
+      paginasOriginais: (a.paginas_originais as number | null) ?? null,
+      paginasRetiradas: (a.paginas_retiradas as number[] | null) ?? [],
       url: `/liame/entidades/${id}/importacao/${importacao}/arquivo/${a.id}`,
     })),
   };

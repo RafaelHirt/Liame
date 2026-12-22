@@ -51,7 +51,15 @@ export type DadosConferencia = {
   tentativa: { situacao: string; prazo: string; falha_tipo: FalhaLeitura | null } | null;
   unidades: { id: string; sigla: string; nome: string }[];
   areas: AreaRef[];
-  arquivos: { id: string; papel: "organograma" | "cargos"; nome: string; tipo: string; url: string }[];
+  arquivos: {
+    id: string;
+    papel: "organograma" | "cargos";
+    nome: string;
+    tipo: string;
+    url: string;
+    paginasOriginais?: number | null;
+    paginasRetiradas?: number[];
+  }[];
 };
 
 const CONSELHO = /conselho|assembleia|comit[eê]|ouvidoria|auditoria|consultori/i;
@@ -214,6 +222,14 @@ function Documento({ arquivos }: { arquivos: DadosConferencia["arquivos"] }) {
           </span>
         )}
       </div>
+      {!!a.paginasRetiradas?.length && a.paginasOriginais && (
+        // S1 da auditoria do PR #14: quais páginas saíram no navegador, sem botão nem confirmação.
+        <p className={dica} data-testid="paginas-retiradas">
+          {a.paginasRetiradas.length === 1 ? "Página" : "Páginas"} {a.paginasRetiradas.join(", ")}{" "}
+          {a.paginasRetiradas.length === 1 ? "retirada" : "retiradas"} automaticamente por conter dados pessoais.{" "}
+          {a.paginasOriginais - a.paginasRetiradas.length} de {a.paginasOriginais} páginas usadas na leitura.
+        </p>
+      )}
       <div className="h-[70vh] overflow-auto rounded-lg border border-linha bg-papel">
         {!visivel ? null : a.tipo === "application/pdf" ? (
           <iframe src={a.url} title={a.nome} className="size-full" />

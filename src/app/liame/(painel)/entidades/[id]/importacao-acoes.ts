@@ -57,6 +57,8 @@ export async function adicionarArquivo(entrada: {
   tipo: string;
   bytes: number;
   sha256: string;
+  paginas_originais?: number;
+  paginas_retiradas?: number[];
 }): Promise<ResultadoImportacao> {
   const r = z
     .object({
@@ -66,6 +68,8 @@ export async function adicionarArquivo(entrada: {
       tipo: z.enum(TIPOS_ACEITOS),
       bytes: z.number().int().min(1).max(LIMITE_ARQUIVO),
       sha256: z.string().regex(/^[0-9a-f]{64}$/),
+      paginas_originais: z.number().int().min(1).max(1000).optional(),
+      paginas_retiradas: z.array(z.number().int().min(1).max(1000)).max(999).optional(),
     })
     .safeParse(entrada);
   if (!r.success) return falha("Arquivo inválido: PDF, PNG, JPG ou WEBP de até 20 MB.");
@@ -77,6 +81,8 @@ export async function adicionarArquivo(entrada: {
     p_tipo: r.data.tipo,
     p_bytes: r.data.bytes,
     p_sha256: r.data.sha256,
+    p_paginas_originais: r.data.paginas_originais ?? null,
+    p_paginas_retiradas: r.data.paginas_retiradas ?? [],
   });
   const x = recusa(error, data);
   if (x) return x;

@@ -888,9 +888,13 @@ test("importação com IA (simulada): lê o organograma, confere e cria a unidad
   await expect(page.getByTestId("aviso-funil")).toContainText("Portal salvo.");
 
   await page.goto(`/liame/entidades/${entidadeId}?etapa=2`);
-  await page.getByRole("button", { name: "Importar de documento" }).click();
-  await page.getByLabel("Onde importar").selectOption({ label: "Unidade nova (criar a partir do documento)" });
-  await expect(page.getByTestId("explica-destino")).toContainText("cria uma unidade nova");
+  // Importar a partir da própria linha: o destino vem do botão clicado (Corporativo, unidade).
+  await page.getByRole("button", { name: "Importar documento do Corporativo" }).click();
+  await expect(page.getByTestId("explica-destino")).toContainText("Para: Corporativo");
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  // Unidade nova a partir do documento: botão no painel ao lado.
+  await page.getByRole("button", { name: "Importar documento para uma unidade nova" }).click();
+  await expect(page.getByTestId("explica-destino")).toContainText("Para: Unidade nova");
 
   // B1: PDF com CPF é barrado no navegador, antes de qualquer envio.
   await page.getByLabel("Escolher arquivos para importar").setInputFiles({
@@ -933,6 +937,7 @@ test("importação com IA (simulada): lê o organograma, confere e cria a unidad
   await expect(page).toHaveURL(/\/importacao\/[0-9a-f-]{36}$/, { timeout: 30_000 });
   await expect(page.getByText("Confira antes de gravar")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("destino-importacao")).toContainText("Destino: unidade nova");
+  await expect(page.getByTestId("paginas-retiradas")).toContainText("Página 2 retirada automaticamente por conter dados pessoais. 1 de 2 páginas usadas na leitura.");
   await tela(page, "71-importacao-conferencia");
 
   // Conferência: unidade nova com outra sigla, Conselho fora, cargo só na unidade nova.
@@ -968,11 +973,11 @@ test("importação com IA (simulada): lê o organograma, confere e cria a unidad
     [entidadeId],
   );
   expect(verif).toEqual([{ ok: true, paginas: 1, sem_texto: false, sinal: null }]);
-  const [arq] = await banco<{ nome: string }>(
-    "select f.nome from importacao_arquivo f join importacao i on i.id = f.importacao_id where i.entidade_id = $1 and i.situacao = 'aplicada'",
+  const [arq] = await banco<{ nome: string; paginas_originais: number; paginas_retiradas: number[] }>(
+    "select f.nome, f.paginas_originais, f.paginas_retiradas from importacao_arquivo f join importacao i on i.id = f.importacao_id where i.entidade_id = $1 and i.situacao = 'aplicada'",
     [entidadeId],
   );
-  expect(arq?.nome).toBe("organograma (sem pág. 2).pdf");
+  expect(arq).toEqual({ nome: "organograma.pdf", paginas_originais: 2, paginas_retiradas: [2] });
   expect(reg.find((r) => r.operacao === "importacao.leitura")?.depois).not.toContain("Gerência");
   await page.goto(`/liame/registro?entidade=${entidadeId}`);
   await expect(page.locator('[data-operacao="importacao.leitura"]').first()).toContainText("Liame (IA)");

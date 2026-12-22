@@ -52,7 +52,7 @@ export default function LayoutLiame({ children }: LayoutProps<"/liame">) {
             <Topo />
           </Suspense>
         </header>
-        <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 md:px-10 md:py-8">{children}</main>
+        <main className="mx-auto max-w-[100rem] px-4 py-6 sm:px-6 md:px-10 md:py-8">{children}</main>
       </div>
     </div>
   );
