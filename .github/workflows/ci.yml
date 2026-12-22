@@ -47,8 +47,17 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 3.7.0
+      # 2.5i: armazenamento e Edge Functions sobem junto (envio de arquivo e leitura). A leitura usa
+      # a IA SIMULADA (proposta fixa, nenhuma chamada externa); a função recusa o modo simulado em
+      # produção. O arquivo é criado aqui e nunca versionado.
+      - name: Leitura com IA simulada e token da limpeza nas Edge Functions locais
+        run: |
+          token=$(openssl rand -hex 24)
+          echo "::add-mask::$token"
+          printf 'LIAME_IA_SIMULADA=1\nLIMPEZA_TOKEN=%s\n' "$token" > supabase/functions/.env
+          echo "LIMPEZA_TOKEN=$token" >> "$GITHUB_ENV"
       - name: Subir Supabase local (aplica migrações e seed)
-        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,storage-api,supavisor
+        run: supabase start -x studio,imgproxy,logflare,vector,realtime,supavisor
       - name: Exportar variáveis do Supabase local
         run: |
           supabase status -o env \
@@ -70,6 +79,13 @@ jobs:
       - run: npm ci
       - name: Testes de banco (RLS)
         run: npm run test:db
+      # I1 e I2 da auditoria do PR #13: a limpeza recusa quem não tem o token e roda inteira com ele.
+      - name: Limpeza das importações (Edge Function local)
+        run: |
+          url="$NEXT_PUBLIC_SUPABASE_URL/functions/v1/limpar-importacoes"
+          codigo=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$url" -H "Authorization: Bearer $SUPABASE_SECRET_KEY")
+          [ "$codigo" = "401" ] || { echo "Esperava 401 com outra credencial, veio $codigo"; exit 1; }
+          curl --fail-with-body -sS -X POST "$url" -H "Authorization: Bearer $LIMPEZA_TOKEN" -H "Content-Type: application/json" -d '{}'
       - run: npm run build
         env:
           NEXT_PUBLIC_LIAME_AMBIENTE: homologacao

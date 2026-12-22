@@ -77,7 +77,7 @@ export function Funil({ dados, etapa, quadro, administradores }: { dados: DadosI
         Etapa {etapa}: {ETAPAS[etapa - 1]!.rotulo}
       </h2>
       {etapa === 1 && <EtapaEntidade key={`${entidade.nome}-${entidade.cnpj}`} entidade={entidade} />}
-      {etapa === 2 && <EtapaUnidades entidade={entidade} unidades={unidades} areas={areas} pessoas={pessoas} />}
+      {etapa === 2 && <EtapaUnidades entidade={entidade} unidades={unidades} areas={areas} pessoas={pessoas} importacoes={dados.importacoes} />}
       {etapa === 3 && <EtapaCargos entidade={entidade} unidades={unidades} padroes={dados.padroes} cargos={cargos} pessoas={pessoas} />}
       {(etapa === 4 || etapa === 5 || etapa === 6) && <Quadro key={`${etapa}-${quadro}`} etapa={etapa} dados={dados} quadro={quadro} />}
       {etapa === 7 && <EtapaLiberar dados={dados} administradores={administradores} />}

@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 import { ativarUnidade, criarUnidade, excluirUnidade, renomearUnidade } from "@/app/liame/(painel)/entidades/[id]/acoes";
 import { CORPORATIVO } from "@/lib/funil";
-import type { AreaFunil, EntidadeFunil, PessoaFunil, UnidadeFunil } from "@/lib/implantacao";
-import { botaoMini, botaoMiniPerigo, botaoPrimario, campo, cartao, chip, dica, Erro, rotuloCampo, useAcao } from "./comum";
+import type { AreaFunil, EntidadeFunil, ImportacaoFunil, PessoaFunil, UnidadeFunil } from "@/lib/implantacao";
+import { botaoMini, botaoMiniPerigo, botaoPrimario, botaoSecundario, campo, cartao, chip, dica, Erro, rotuloCampo, useAcao } from "./comum";
+import { ImportarDocumento } from "./importar";
 
 function plural(n: number, um: string, varios: string) {
   return `${n} ${n === 1 ? um : varios}`;
@@ -154,7 +155,30 @@ function LinhaUnidade({ entidade, u, caixas, pessoas }: { entidade: EntidadeFuni
 }
 
 /** Etapa 2 · Unidades: cada uma nasce com a Diretoria; o Corporativo veio com a entidade. */
-export function EtapaUnidades({ entidade, unidades, areas, pessoas }: { entidade: EntidadeFunil; unidades: UnidadeFunil[]; areas: AreaFunil[]; pessoas: PessoaFunil[] }) {
+const ROTULO_IMPORTACAO: Record<string, string> = {
+  enviando: "Envio não concluído",
+  enviado: "Enviado",
+  lendo: "Lendo…",
+  proposta: "Pronta para conferir",
+  erro: "Leitura com problema",
+};
+
+export function EtapaUnidades({
+  entidade,
+  unidades,
+  areas,
+  pessoas,
+  importacoes = [],
+}: {
+  entidade: EntidadeFunil;
+  unidades: UnidadeFunil[];
+  areas: AreaFunil[];
+  pessoas: PessoaFunil[];
+  importacoes?: ImportacaoFunil[];
+}) {
+  const [importar, setImportar] = useState(false);
+  const lugar = (i: ImportacaoFunil) =>
+    i.criar_unidade ? "Unidade nova" : i.unidade_id ? (unidades.find((u) => u.id === i.unidade_id)?.sigla ?? "Unidade") : "Corporativo";
   const caixasDe = (u: string | null) => areas.filter((a) => a.unidade_id === u && a.ativa).length;
   const areaUnidade = new Map(areas.map((a) => [a.id, a.unidade_id]));
   const pessoasDe = (u: string | null) => pessoas.filter((p) => p.situacao !== "desligada" && p.area_id && areaUnidade.get(p.area_id) === u).length;
@@ -165,6 +189,19 @@ export function EtapaUnidades({ entidade, unidades, areas, pessoas }: { entidade
           <p className="text-xl font-bold">Unidades de {entidade.sigla}</p>
           <p className="text-[13px] text-apagado">Hospitais, UPAs e demais unidades. Cada uma nasce com a caixa da Diretoria.</p>
         </div>
+        {importacoes.length > 0 && (
+          <ul className="divide-y divide-linha border-b border-linha bg-marca-suave/40" aria-label="Importações em andamento">
+            {importacoes.map((i) => (
+              <li key={i.id} className="flex flex-wrap items-center gap-2 px-[22px] py-2.5 text-sm" data-importacao={i.situacao}>
+                <span className="font-medium">Importação · {lugar(i)}</span>
+                <span className="text-apagado">{ROTULO_IMPORTACAO[i.situacao] ?? i.situacao}</span>
+                <Link href={`/liame/entidades/${entidade.id}/importacao/${i.id}`} className={`${botaoMini} ml-auto`}>
+                  {i.situacao === "proposta" ? "Conferir" : "Abrir"}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
         <ul className="divide-y divide-linha">
           <li className={`${linhaGrade} bg-papel/60`}>
             <span className={`${chip} justify-center bg-tinta-2 font-mono text-white`}>CORP</span>
@@ -188,7 +225,17 @@ export function EtapaUnidades({ entidade, unidades, areas, pessoas }: { entidade
       <aside className={`${cartao} flex flex-[1_1_300px] flex-col gap-4 p-[22px]`}>
         <p className="text-[17px] font-bold">Nova unidade</p>
         <FormNovaUnidade entidadeId={entidade.id} />
+        {entidade.situacao !== "suspensa" && (
+          <div className="flex flex-col gap-2 border-t border-linha pt-4">
+            <p className="text-sm font-semibold">Tem o organograma em PDF ou imagem?</p>
+            <p className={dica}>A IA lê o organograma e o plano de cargos; você confere tudo antes de gravar.</p>
+            <button type="button" className={botaoSecundario} onClick={() => setImportar(true)}>
+              Importar de documento
+            </button>
+          </div>
+        )}
       </aside>
+      <ImportarDocumento entidadeId={entidade.id} unidades={unidades} destinoInicial={null} aberta={importar} aoFechar={() => setImportar(false)} />
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { salvarEntidade } from "@/app/liame/(painel)/entidades/[id]/acoes";
+import { salvarPortal } from "@/app/liame/(painel)/entidades/[id]/importacao-acoes";
 import { formatarCnpj } from "@/lib/funil";
 import type { EntidadeFunil } from "@/lib/implantacao";
 import { botaoPrimario, campo, cartao, dica, rotuloCampo, useAcao } from "./comum";
@@ -11,7 +12,14 @@ export function EtapaEntidade({ entidade }: { entidade: EntidadeFunil }) {
   const [nome, setNome] = useState(entidade.nome);
   const [cnpj, setCnpj] = useState(formatarCnpj(entidade.cnpj));
   const { executar, pendente } = useAcao();
+  const [portal, setPortal] = useState(entidade.portal_transparencia ?? "");
   const mudou = nome.trim() !== entidade.nome || cnpj.replace(/\D/g, "") !== (entidade.cnpj ?? "");
+  // Portal da transparência (2.5i): grava ao sair do campo, sem botão; serve de referência para
+  // achar o organograma e o plano de cargos.
+  const salvarPortalSeMudou = () => {
+    if (portal.trim() === (entidade.portal_transparencia ?? "")) return;
+    executar(() => salvarPortal({ entidade_id: entidade.id, url: portal.trim() }));
+  };
 
   return (
     <div className="flex flex-wrap items-start gap-5">
@@ -47,6 +55,24 @@ export function EtapaEntidade({ entidade }: { entidade: EntidadeFunil }) {
             />
           </label>
         </div>
+        <label className={rotuloCampo}>
+          Portal da transparência
+          <input
+            type="url"
+            value={portal}
+            onChange={(e) => setPortal(e.target.value)}
+            onBlur={salvarPortalSeMudou}
+            maxLength={300}
+            placeholder="https://"
+            autoComplete="off"
+            className={campo}
+          />
+        </label>
+        {entidade.portal_transparencia && (
+          <a href={entidade.portal_transparencia} target="_blank" rel="noopener noreferrer" className="-mt-2 text-xs text-marca hover:underline">
+            Abrir o portal (organograma e plano de cargos costumam estar lá)
+          </a>
+        )}
         <p id="sigla-fixa" className={dica}>
           A sigla identifica a entidade nos números dos processos e não muda. O CNPJ pode ficar para depois.
         </p>

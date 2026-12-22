@@ -13,10 +13,12 @@ export type EntidadeFunil = {
   sigla: string;
   nome: string;
   cnpj: string | null;
+  portal_transparencia: string | null;
   situacao: SituacaoEntidade;
   implantacao_etapa: number;
   criado_em: string;
 };
+export type ImportacaoFunil = { id: string; unidade_id: string | null; criar_unidade: boolean; situacao: string; criado_em: string };
 export type UnidadeFunil = { id: string; sigla: string; nome: string; ativa: boolean };
 export type AreaFunil = {
   id: string;
@@ -68,9 +70,9 @@ export type Resumo = {
 
 export async function carregarImplantacao(id: string) {
   const supabase = await criarClienteServidor();
-  const [entidade, painel, resumo, unidades, areas, padroes, cargos, pessoas, convites, temas, destinos, acompanham] =
+  const [entidade, painel, resumo, unidades, areas, padroes, cargos, pessoas, convites, temas, destinos, acompanham, importacoes] =
     await Promise.all([
-      supabase.from("entidade").select("id, sigla, nome, cnpj, situacao, implantacao_etapa, criado_em").eq("id", id).maybeSingle(),
+      supabase.from("entidade").select("id, sigla, nome, cnpj, portal_transparencia, situacao, implantacao_etapa, criado_em").eq("id", id).maybeSingle(),
       supabase.rpc("painel_implantacao", { p_entidade: id }),
       supabase.rpc("resumo_implantacao", { p_entidade: id }).maybeSingle(),
       todasAsLinhas<UnidadeFunil>((de, ate) =>
@@ -116,10 +118,18 @@ export async function carregarImplantacao(id: string) {
       todasAsLinhas<TemaConfig>((de, ate) =>
         supabase.from("tema_acompanhamento").select("unidade_id, especialidade_id, area_id").eq("entidade_id", id).order("id").range(de, ate),
       ),
+      // 2.5i: importações em andamento (as aplicadas e descartadas ficam no registro).
+      supabase
+        .from("importacao")
+        .select("id, unidade_id, criar_unidade, situacao, criado_em")
+        .eq("entidade_id", id)
+        .in("situacao", ["enviando", "enviado", "lendo", "proposta", "erro"])
+        .order("criado_em", { ascending: false })
+        .limit(20),
     ]).catch(() => {
       throw new Error("Não foi possível carregar a implantação.");
     });
-  if (entidade.error || painel.error || resumo.error || padroes.error) {
+  if (entidade.error || painel.error || resumo.error || padroes.error || importacoes.error) {
     throw new Error("Não foi possível carregar a implantação.");
   }
   if (!entidade.data) return null;
@@ -145,6 +155,7 @@ export async function carregarImplantacao(id: string) {
     acompanham,
     // Preenchido pela página só para a unidade em tela (I3 da auditoria do PR #11).
     sugeridos: [] as DestinoSugerido[],
+    importacoes: (importacoes.data ?? []) as ImportacaoFunil[],
   };
 }
 

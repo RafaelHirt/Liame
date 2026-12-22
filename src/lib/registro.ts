@@ -20,6 +20,19 @@ const ESPECIFICAS: Record<string, string> = {
   "mfa.fator_cadastrado": "Segundo fator · cadastro",
   "mfa.fator_removido": "Segundo fator · remoção",
   "mfa.autoria_confirmada": "Segundo fator · autoria confirmada pelo titular",
+  "entidade.portal": "Entidade · portal da transparência",
+  // 2.5i · importação com IA
+  "importacao.criar": "Importação · início",
+  "importacao.arquivo": "Importação · arquivo registrado",
+  "importacao.enviar": "Importação · envio concluído",
+  "importacao.ler": "Importação · leitura pedida",
+  "importacao.leitura": "Importação · resultado da leitura",
+  "importacao.reaproveitar": "Importação · leitura reaproveitada",
+  "importacao.conferir": "Importação · conferência",
+  "importacao.ver_documento": "Importação · documento aberto",
+  "importacao.aplicar": "Importação · aplicada",
+  "importacao.descartar": "Importação · descartada",
+  "importacao.arquivo_removido": "Importação · arquivo removido (retenção)",
 };
 
 export function rotuloOperacao(operacao: string): string {
@@ -42,7 +55,7 @@ export function rotuloAutoria(origem: string | null | undefined, autoria: string
   return null;
 }
 
-export const ROTULO_AUTOR: Record<string, string> = { equipe: "Equipe Liame", administracao: "Administração", sistema: "Sistema" };
+export const ROTULO_AUTOR: Record<string, string> = { equipe: "Equipe Liame", administracao: "Administração", sistema: "Sistema", ia: "Liame (IA)" };
 
 /** Campos que mudaram entre o antes e o depois (só os permitidos já vêm do banco). */
 export function camposAlterados(antes: Record<string, unknown> | null, depois: Record<string, unknown> | null): { campo: string; de: unknown; para: unknown }[] {

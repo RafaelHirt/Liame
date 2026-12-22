@@ -1,0 +1,36 @@
+# Publica as Edge Functions da importação com IA (2.5i) no Supabase hospedado.
+# Só manual (Actions → "Publicar Edge Functions" → Run workflow), só da main e só com aprovação
+# no ambiente "supabase" do GitHub. Nenhuma chave no repositório: o token de acesso fica no segredo
+# SUPABASE_ACCESS_TOKEN do ambiente e o projeto na variável SUPABASE_PROJECT_REF. A chave da
+# Anthropic fica só nos segredos das Edge Functions do Supabase (ANTHROPIC_API_KEY).
+name: Publicar Edge Functions
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publicar-funcoes
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: supabase
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Conferir configuração
+        run: |
+          [ -n "$SUPABASE_ACCESS_TOKEN" ] || { echo "Falta o segredo SUPABASE_ACCESS_TOKEN no ambiente supabase"; exit 1; }
+          [[ "$SUPABASE_PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "Falta a variável SUPABASE_PROJECT_REF (20 letras/números)"; exit 1; }
+      - name: Publicar ler-importacao e limpar-importacoes
+        run: supabase functions deploy ler-importacao limpar-importacoes --project-ref "$SUPABASE_PROJECT_REF" --use-api

@@ -12,7 +12,8 @@ prazo e responsável, na lógica do SEI: `ENTIDADE/UNIDADE/ÁREA`.
 |---|---|---|
 | 1 · Base | Next.js, Supabase, login, 5 perfis, cadastro de estrutura, RLS, seed | feita |
 | 2 · Tramitação (2.1 a 2.3) | autuar, tramitar, concluir, responder, prazos, ferramentas da área, usabilidade | feita |
-| 2.5a · Implantação | Ambiente Liame (equipe com segundo fator), estados da entidade, especialidades, organograma, registro administrativo | nesta branch |
+| 2.5a/2.5b1 · Implantação | Ambiente Liame (equipe com segundo fator), estados da entidade, especialidades, organograma, registro administrativo, funil de 7 etapas | feita |
+| 2.5i · Importação com IA | organograma e cargos lidos de PDF/imagem, conferência, aplicação | PR A (rascunho) |
 | 3 · IA | leitura de PDF, sugestão de área e resposta | a fazer |
 | 4 · Monitor e diretoria | huddle, cobranças, painel, PDF | a fazer |
 | 5 · ML | aprendizado por entidade | a fazer |
@@ -133,6 +134,42 @@ não é gravado em registro nenhum.
   Entidade com 0 ou mais de 1 candidata fica com "Diretoria Executiva" pendente no painel; a equipe
   escolhe a caixa com o Rafael (SQL guiado, com registro administrativo). O seed não é rodado de
   novo sobre dados existentes.
+
+#### Importar de documento com IA (Fase 2.5i, PR A)
+
+Na etapa Unidades, "Importar de documento": escolhe onde (Corporativo, unidade ou unidade nova) e
+envia o organograma e/ou o plano de cargos (PDF, PNG, JPG ou WEBP; até 5 arquivos, 20 MB cada,
+32 MB no total, PDF até 60 páginas). Plano completo: [docs/PLANO-importacao.md](docs/PLANO-importacao.md).
+
+- No navegador: tipo, tamanho, páginas e barreira de dados pessoais (CPF válido, muitos e-mails,
+  telefones, matrículas ou remuneração individual) antes de qualquer envio. O arquivo vai direto ao
+  armazenamento privado (bucket `importacao`), no caminho que o banco definiu.
+- No servidor do Liame, antes de qualquer envio à IA: a mesma verificação sobre os bytes
+  armazenados (tamanho, tipo, SHA-256, até 60 páginas por importação, texto e sinais). Com sinal, a
+  importação é descartada e o arquivo apagado. Imagem ou PDF sem texto só em homologação.
+- O original só abre pelo servidor, depois de o banco registrar o acesso; o armazenamento não tem
+  leitura direta para usuários. Precisa de `SUPABASE_SECRET_KEY` no servidor (ver `.env.example`).
+- A leitura roda na Edge Function `ler-importacao` (chave `ANTHROPIC_API_KEY` só nos segredos das
+  Edge Functions do Supabase). A tela acompanha sozinha; leitura parada além do prazo aparece como
+  interrompida, com "Ler de novo".
+- Conferência ao lado do documento original: incluir/excluir, nome, sigla, ligação, Diretoria,
+  "usar a existente" para sigla repetida, cargos com onde valem. Salva sozinha. Nada vira estrutura
+  até "Aplicar"; conflitos aparecem só nas linhas afetadas.
+- Registro: a leitura aparece como **Liame (IA)**, só com metadados (sem nomes lidos); abrir o
+  documento também fica registrado.
+- Local: `supabase start` sobe armazenamento e Edge Functions. Para ler sem chamar a IA, crie
+  `supabase/functions/.env` com `LIAME_IA_SIMULADA=1` (o CI faz isso; o modo simulado é recusado em
+  produção). Limites e modelo em `plataforma_config` (`ia_modelo`, `ia_leituras_dia`,
+  `ia_teto_mensal_usd`).
+- Publicação das funções (manual, ambiente `supabase` com aprovação) e limpeza diária (agendada,
+  ambiente `supabase-limpeza` com o token próprio `LIMPEZA_TOKEN`); passos do Rafael no plano.
+- **D20:** só documentos fictícios ou públicos até base legal, cláusula contratual, acordo com a
+  Anthropic e retenção conferidos. Em produção, a leitura fica desligada no banco
+  (`plataforma_config.ia_dados_reais`) até lá.
+- **Pendente (S3):** a importação pela administração do cliente entra com a área do cliente; hoje
+  fica só no Ambiente Liame.
+- **Antes de clientes reais:** OCR em segundo plano para imagens e PDFs digitalizados (hoje
+  recusados em produção, página a página). Depende de decisão do Rafael.
 
 #### CPF: antes de usar dados reais (pendente, sem tela nova)
 
