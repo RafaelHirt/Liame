@@ -7,6 +7,13 @@ seções seguintes continuam valendo onde não foram substituídas. A v4 registr
 (15660a7, PEDIR MUDANÇAS) e a reauditoria (bdeca8e, PEDIR MUDANÇAS) nas seções logo abaixo; onde
 elas divergem do resto do plano, elas valem.
 
+## Homologação: ajustes depois do PR #13
+
+| Pedido | O que mudou | Testes |
+|---|---|---|
+| Documento com página de assinaturas era recusado inteiro (organograma da OSSHMTJ: a última página é o protocolo de assinaturas, com nome, CPF e e-mail) | O **navegador** confere cada página do PDF e tira as que têm dados pessoais antes do envio (`src/lib/retirar-paginas.ts`, com pdf-lib); o resto segue. O original com os dados nunca sai da máquina. O arquivo enviado leva no nome as páginas retiradas ("… (sem pág. 6).pdf"), visível na conferência. Sem etapa nem confirmação nova. Recusa continua quando todas as páginas têm dados, ou quando o sinal só aparece somando páginas (5+ e-mails). O servidor confere de novo os bytes armazenados, como antes. | unidade com PDFs fictícios reais: assinatura na última página sai e o resto passa na verificação do servidor; arquivo limpo segue byte a byte; tudo com dados recusa; e-mails somando páginas recusa. E2E: organograma com protocolo de assinaturas na página 2, aplicado com "(sem pág. 2)". Conferido localmente com os dois PDFs públicos da homologação (sem versionar) |
+| Não ficava claro se a importação ia para o Corporativo ou para a unidade | Uma linha logo abaixo do "Onde" explica onde as caixas e os cargos entram (Corporativo, a unidade escolhida ou unidade nova), e a conferência mostra o destino abaixo do título. | E2E: texto do destino no envio e na conferência |
+
 ## Reauditoria do PR #13 (bdeca8e): o que mudou
 
 | Ponto | Correção | Testes |

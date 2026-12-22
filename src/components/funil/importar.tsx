@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { adicionarArquivo, confirmarEnvio, criarImportacao } from "@/app/liame/(painel)/entidades/[id]/importacao-acoes";
 import type { UnidadeFunil } from "@/lib/implantacao";
+import { nomeSemPaginas, retirarPaginasComDados } from "@/lib/retirar-paginas";
 import { clienteNavegador } from "@/lib/supabase/navegador";
 import {
   LIMITE_ARQUIVO,
@@ -11,7 +12,6 @@ import {
   LIMITE_PAGINAS,
   LIMITE_TOTAL,
   type Papel,
-  sinaisDeDadosPessoais,
   TIPOS_ACEITOS,
   type TipoArquivo,
 } from "../../../supabase/functions/_shared/importacao";
@@ -22,17 +22,17 @@ const NOVA = "nova";
 const CORP = "corp";
 const MB = 1024 * 1024;
 
-async function sha256(dados: ArrayBuffer) {
-  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", dados));
+async function sha256(dados: Uint8Array) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", dados as Uint8Array<ArrayBuffer>));
   return Array.from(h, (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-/** Texto e páginas do PDF, no navegador (o arquivo não sai da máquina se for recusado). */
-async function lerPdf(dados: ArrayBuffer): Promise<{ paginas: number; texto: string }> {
-  const { getDocumentProxy, extractText } = await import("unpdf");
-  const pdf = await getDocumentProxy(new Uint8Array(dados.slice(0)));
-  const { totalPages, text } = await extractText(pdf, { mergePages: true });
-  return { paginas: totalPages, texto: text };
+/** Texto do destino, logo abaixo do "Onde": deixa claro onde as caixas e os cargos lidos entram. */
+function explicarDestino(destino: string, unidades: UnidadeFunil[]): string {
+  if (destino === CORP) return "As caixas e os cargos lidos entram no Corporativo (a sede da entidade), não numa unidade.";
+  if (destino === NOVA) return "O Liame cria uma unidade nova com o nome lido no documento, e as caixas e os cargos entram nela.";
+  const u = unidades.find((x) => x.id === destino);
+  return `As caixas e os cargos lidos entram na unidade ${u ? `${u.sigla} · ${u.nome}` : "escolhida"}, não no Corporativo.`;
 }
 
 /**
@@ -77,25 +77,30 @@ export function ImportarDocumento({
     try {
       // 1. Conferência no navegador (aviso imediato; o servidor confere de novo os bytes armazenados).
       setEtapa("Conferindo os arquivos…");
-      const preparados: { item: Item; dados: ArrayBuffer; hash: string }[] = [];
+      const preparados: { item: Item; nome: string; dados: Uint8Array; hash: string }[] = [];
       for (const item of itens) {
-        const dados = await item.arquivo.arrayBuffer();
+        let dados: Uint8Array = new Uint8Array(await item.arquivo.arrayBuffer());
+        let nome = item.arquivo.name;
         if (item.arquivo.type === "application/pdf") {
-          let lido: { paginas: number; texto: string };
+          // Páginas com dados pessoais (ex.: protocolo de assinaturas com CPF) saem aqui, antes do
+          // envio; o resto do documento segue. O nome do arquivo diz quais páginas saíram.
+          let r: Awaited<ReturnType<typeof retirarPaginasComDados>>;
           try {
-            lido = await lerPdf(dados);
+            r = await retirarPaginasComDados(dados);
           } catch {
             return setErro(`${item.arquivo.name}: não consegui abrir este PDF (protegido por senha ou corrompido).`);
           }
-          if (lido.paginas > LIMITE_PAGINAS) {
-            return setErro(`${item.arquivo.name}: ${lido.paginas} páginas. Envie só as páginas do organograma ou do plano de cargos (até ${LIMITE_PAGINAS}).`);
+          if (!r.ok) {
+            return setErro(`${item.arquivo.name} parece ter dados pessoais (${r.sinal}). Envie a versão institucional, sem dados de pessoas.`);
           }
-          const sinal = sinaisDeDadosPessoais(lido.texto);
-          if (sinal) {
-            return setErro(`${item.arquivo.name} parece ter dados pessoais (${sinal}). Envie a versão institucional, sem dados de pessoas.`);
+          if (r.paginas > LIMITE_PAGINAS) {
+            return setErro(`${item.arquivo.name}: ${r.paginas} páginas. Envie só as páginas do organograma ou do plano de cargos (até ${LIMITE_PAGINAS}).`);
           }
+          dados = r.bytes;
+          nome = nomeSemPaginas(nome, r.retiradas);
         }
-        preparados.push({ item, dados, hash: await sha256(dados) });
+        if (dados.byteLength > LIMITE_ARQUIVO) return setErro(`${nome}: cada arquivo pode ter até 20 MB.`);
+        preparados.push({ item, nome, dados, hash: await sha256(dados) });
       }
       // 2. Registro no banco (que define os caminhos) e envio direto ao armazenamento privado.
       setEtapa("Enviando…");
@@ -110,9 +115,9 @@ export function ImportarDocumento({
         const reg = await adicionarArquivo({
           importacao_id: imp.id,
           papel: p.item.papel,
-          nome: p.item.arquivo.name,
+          nome: p.nome,
           tipo: p.item.arquivo.type,
-          bytes: p.item.arquivo.size,
+          bytes: p.dados.byteLength,
           sha256: p.hash,
         });
         if (!reg.ok || !reg.caminho) return setErro(reg.ok ? "Não foi possível registrar o arquivo." : reg.mensagem);
@@ -154,6 +159,9 @@ export function ImportarDocumento({
             ))}
           <option value={NOVA}>Unidade nova (criar a partir do documento)</option>
         </select>
+        <span className={dica} data-testid="explica-destino">
+          {explicarDestino(destino, unidades)}
+        </span>
       </label>
 
       <div className="flex flex-col gap-2">

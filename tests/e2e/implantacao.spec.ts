@@ -828,6 +828,32 @@ function pdfComTexto(linhas: string[]): Buffer {
 }
 
 /** PDF fictício com várias páginas iguais (para o limite de páginas por importação). */
+/** PDF de várias páginas, cada uma com as suas linhas (fictício). */
+function pdfComPaginasDe(paginas: string[][]): Buffer {
+  const objetos = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${paginas.map((_, i) => `${4 + 2 * i} 0 R`).join(" ")}] /Count ${paginas.length} >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ...paginas.flatMap((linhas, i) => {
+      const c = `BT /F1 12 Tf 50 750 Td ${linhas.map((l, k) => `${k ? "0 -16 Td " : ""}(${l.replace(/[()\\]/g, "")}) Tj`).join(" ")} ET`;
+      return [
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${5 + 2 * i} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
+        `<< /Length ${c.length} >>\nstream\n${c}\nendstream`,
+      ];
+    }),
+  ];
+  let s = "%PDF-1.4\n";
+  const pos: number[] = [];
+  objetos.forEach((o, i) => {
+    pos.push(s.length);
+    s += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = s.length;
+  s += `xref\n0 ${objetos.length + 1}\n0000000000 65535 f \n${pos.map((p) => `${String(p).padStart(10, "0")} 00000 n \n`).join("")}`;
+  s += `trailer\n<< /Size ${objetos.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(s, "latin1");
+}
+
 function pdfComPaginas(paginas: number, texto: string): Buffer {
   const conteudo = `BT /F1 12 Tf 50 750 Td (${texto}) Tj ET`;
   const kids = Array.from({ length: paginas }, (_, i) => `${i + 5} 0 R`).join(" ");
@@ -864,6 +890,7 @@ test("importação com IA (simulada): lê o organograma, confere e cria a unidad
   await page.goto(`/liame/entidades/${entidadeId}?etapa=2`);
   await page.getByRole("button", { name: "Importar de documento" }).click();
   await page.getByLabel("Onde importar").selectOption({ label: "Unidade nova (criar a partir do documento)" });
+  await expect(page.getByTestId("explica-destino")).toContainText("cria uma unidade nova");
 
   // B1: PDF com CPF é barrado no navegador, antes de qualquer envio.
   await page.getByLabel("Escolher arquivos para importar").setInputFiles({
@@ -891,16 +918,21 @@ test("importação com IA (simulada): lê o organograma, confere e cria a unidad
   await page.getByRole("button", { name: "Tirar parte-1.pdf" }).click();
   await page.getByRole("button", { name: "Tirar parte-2.pdf" }).click();
 
-  // Organograma institucional (fictício): envio direto ao armazenamento e leitura simulada.
+  // Organograma institucional (fictício) com protocolo de assinaturas (CPF) na página 2: a página
+  // sai no navegador e o resto segue; envio direto ao armazenamento e leitura simulada.
   await page.getByLabel("Escolher arquivos para importar").setInputFiles({
     name: "organograma.pdf",
     mimeType: "application/pdf",
-    buffer: pdfComTexto(["Organograma (ficticio)", "Diretoria Geral", "Gerencia Administrativa", "Coordenacao de Compras"]),
+    buffer: pdfComPaginasDe([
+      ["Organograma (ficticio)", "Diretoria Geral", "Gerencia Administrativa", "Coordenacao de Compras"],
+      ["Protocolo de assinaturas (ficticio)", "Nome: Fulano de Tal - CPF/CNPJ: 529.982.247-25"],
+    ]),
   });
   await tela(page, "70-importar-documento");
   await page.getByRole("button", { name: "Enviar e ler" }).click();
   await expect(page).toHaveURL(/\/importacao\/[0-9a-f-]{36}$/, { timeout: 30_000 });
   await expect(page.getByText("Confira antes de gravar")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("destino-importacao")).toContainText("Destino: unidade nova");
   await tela(page, "71-importacao-conferencia");
 
   // Conferência: unidade nova com outra sigla, Conselho fora, cargo só na unidade nova.
@@ -936,6 +968,11 @@ test("importação com IA (simulada): lê o organograma, confere e cria a unidad
     [entidadeId],
   );
   expect(verif).toEqual([{ ok: true, paginas: 1, sem_texto: false, sinal: null }]);
+  const [arq] = await banco<{ nome: string }>(
+    "select f.nome from importacao_arquivo f join importacao i on i.id = f.importacao_id where i.entidade_id = $1 and i.situacao = 'aplicada'",
+    [entidadeId],
+  );
+  expect(arq?.nome).toBe("organograma (sem pág. 2).pdf");
   expect(reg.find((r) => r.operacao === "importacao.leitura")?.depois).not.toContain("Gerência");
   await page.goto(`/liame/registro?entidade=${entidadeId}`);
   await expect(page.locator('[data-operacao="importacao.leitura"]').first()).toContainText("Liame (IA)");

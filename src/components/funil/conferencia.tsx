@@ -72,6 +72,13 @@ export function ConferenciaImportacao({ dados }: { dados: DadosConferencia }) {
       <div>
         <p className="font-mono text-xs uppercase tracking-wider text-apagado">Importar de documento · {dados.entidade.sigla}</p>
         <h1 className="text-2xl font-semibold tracking-tight">{titulo}</h1>
+        <p className="text-sm text-apagado" data-testid="destino-importacao">
+          {imp.destino.tipo === "corporativo"
+            ? "Destino: Corporativo. As caixas e os cargos entram na sede da entidade, não numa unidade."
+            : imp.destino.tipo === "nova_unidade"
+              ? "Destino: unidade nova, criada com o nome lido no documento."
+              : `Destino: unidade ${titulo}. As caixas e os cargos entram nela, não no Corporativo.`}
+        </p>
       </div>
       {imp.situacao === "proposta" && imp.proposta ? (
         <>
