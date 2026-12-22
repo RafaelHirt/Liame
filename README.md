@@ -12,7 +12,8 @@ prazo e responsável, na lógica do SEI: `ENTIDADE/UNIDADE/ÁREA`.
 |---|---|---|
 | 1 · Base | Next.js, Supabase, login, 5 perfis, cadastro de estrutura, RLS, seed | feita |
 | 2 · Tramitação (2.1 a 2.3) | autuar, tramitar, concluir, responder, prazos, ferramentas da área, usabilidade | feita |
-| 2.5a · Implantação | Ambiente Liame (equipe com segundo fator), estados da entidade, especialidades, organograma, registro administrativo | nesta branch |
+| 2.5a/2.5b1 · Implantação | Ambiente Liame (equipe com segundo fator), estados da entidade, especialidades, organograma, registro administrativo, funil de 7 etapas | feita |
+| 2.5i · Importação com IA | organograma e cargos lidos de PDF/imagem, conferência, aplicação | PR A (rascunho) |
 | 3 · IA | leitura de PDF, sugestão de área e resposta | a fazer |
 | 4 · Monitor e diretoria | huddle, cobranças, painel, PDF | a fazer |
 | 5 · ML | aprendizado por entidade | a fazer |
@@ -133,6 +134,32 @@ não é gravado em registro nenhum.
   Entidade com 0 ou mais de 1 candidata fica com "Diretoria Executiva" pendente no painel; a equipe
   escolhe a caixa com o Rafael (SQL guiado, com registro administrativo). O seed não é rodado de
   novo sobre dados existentes.
+
+#### Importar de documento com IA (Fase 2.5i, PR A)
+
+Na etapa Unidades, "Importar de documento": escolhe onde (Corporativo, unidade ou unidade nova) e
+envia o organograma e/ou o plano de cargos (PDF, PNG, JPG ou WEBP; até 5 arquivos, 20 MB cada,
+32 MB no total, PDF até 60 páginas). Plano completo: [docs/PLANO-importacao.md](docs/PLANO-importacao.md).
+
+- No navegador: tipo, tamanho, páginas e barreira de dados pessoais (CPF válido, muitos e-mails,
+  telefones ou matrículas) antes de qualquer envio. O arquivo vai direto ao armazenamento privado
+  (bucket `importacao`), no caminho que o banco definiu.
+- A leitura roda na Edge Function `ler-importacao` (chave `ANTHROPIC_API_KEY` só nos segredos das
+  Edge Functions do Supabase). A tela acompanha sozinha; leitura parada além do prazo aparece como
+  interrompida, com "Ler de novo".
+- Conferência ao lado do documento original: incluir/excluir, nome, sigla, ligação, Diretoria,
+  "usar a existente" para sigla repetida, cargos com onde valem. Salva sozinha. Nada vira estrutura
+  até "Aplicar"; conflitos aparecem só nas linhas afetadas.
+- Registro: a leitura aparece como **Liame (IA)**, só com metadados (sem nomes lidos); abrir o
+  documento também fica registrado.
+- Local: `supabase start` sobe armazenamento e Edge Functions. Para ler sem chamar a IA, crie
+  `supabase/functions/.env` com `LIAME_IA_SIMULADA=1` (o CI faz isso; o modo simulado é recusado em
+  produção). Limites e modelo em `plataforma_config` (`ia_modelo`, `ia_leituras_dia`,
+  `ia_teto_mensal_usd`).
+- Publicação das funções e limpeza diária: workflows manuais/agendados com o ambiente `supabase`
+  do GitHub (passos do Rafael no plano).
+- **D20:** só documentos fictícios ou públicos até base legal, cláusula contratual, acordo com a
+  Anthropic e retenção conferidos.
 
 #### CPF: antes de usar dados reais (pendente, sem tela nova)
 

@@ -543,6 +543,21 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
+-- LGPD: abrir o documento original fica registrado (quem, quando, qual importação). Chamada antes
+-- de gerar as URLs assinadas de leitura; sem permissão, recusa e registra a tentativa.
+create function public.registrar_acesso_importacao(p_importacao uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v public.importacao%rowtype := privado.importacao_pode(p_importacao);
+begin
+  if v.id is null then
+    return privado.recusar(null, 'importacao.ver_documento', 'sem_permissao');
+  end if;
+  perform privado.registrar_admin(v.entidade_id, 'importacao.ver_documento', 'importacao', v.id, null,
+    jsonb_build_object('arquivos', (select count(*) from public.importacao_arquivo f where f.importacao_id = v.id and f.removido_em is null)));
+  return jsonb_build_object('ok', true);
+end $$;
+
 create function public.descartar_importacao(p_importacao uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -867,6 +882,7 @@ revoke all on function
   public.reaproveitar_leitura(uuid, uuid),
   public.iniciar_leitura(uuid),
   public.salvar_conferencia(uuid, jsonb),
+  public.registrar_acesso_importacao(uuid),
   public.descartar_importacao(uuid),
   public.aplicar_importacao(uuid, jsonb),
   public.salvar_portal_transparencia(uuid, text)
@@ -878,6 +894,7 @@ grant execute on function
   public.reaproveitar_leitura(uuid, uuid),
   public.iniciar_leitura(uuid),
   public.salvar_conferencia(uuid, jsonb),
+  public.registrar_acesso_importacao(uuid),
   public.descartar_importacao(uuid),
   public.aplicar_importacao(uuid, jsonb),
   public.salvar_portal_transparencia(uuid, text)

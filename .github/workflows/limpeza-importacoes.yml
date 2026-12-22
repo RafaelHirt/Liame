@@ -1,0 +1,32 @@
+# Retenção da importação com IA (2.5i; I2 e I3 da reauditoria): uma vez por dia chama a Edge
+# Function limpar-importacoes, que descarta importações abandonadas, limpa proposta, conferência e
+# nomes de arquivo depois de 7 dias e apaga do armazenamento os arquivos de importações encerradas.
+# A função só aceita a chave de serviço; ela fica no segredo SUPABASE_SECRET_KEY do ambiente
+# "supabase" do GitHub (nunca no repositório).
+name: Limpeza das importações
+
+on:
+  schedule:
+    - cron: "17 6 * * *" # 03:17 em Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  limpar:
+    runs-on: ubuntu-latest
+    environment: supabase
+    env:
+      SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+    steps:
+      - name: Conferir configuração
+        run: |
+          [ -n "$SUPABASE_SECRET_KEY" ] || { echo "Falta o segredo SUPABASE_SECRET_KEY no ambiente supabase"; exit 1; }
+          [[ "$SUPABASE_PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "Falta a variável SUPABASE_PROJECT_REF"; exit 1; }
+      - name: Chamar limpar-importacoes
+        run: |
+          curl --fail-with-body -sS -X POST "https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/limpar-importacoes" \
+            -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}" -H "apikey: ${SUPABASE_SECRET_KEY}" \
+            -H "Content-Type: application/json" -d '{}'

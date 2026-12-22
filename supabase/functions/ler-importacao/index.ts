@@ -122,6 +122,7 @@ async function lerComIa(inicio: Inicio, arquivos: ArquivoLido[], chave: string):
       output_config: { effort: "high", format: { type: "json_schema", schema: ESQUEMA_PROPOSTA } },
       system: INSTRUCOES,
       // deno-lint-ignore no-explicit-any
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       messages: [{ role: "user", content: montarConteudo(arquivos, inicio.destino, inicio.siglas) as any }],
     });
     const m = await stream.finalMessage();

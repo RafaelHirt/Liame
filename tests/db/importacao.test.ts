@@ -206,6 +206,22 @@ describe("envio", () => {
   });
 });
 
+describe("acesso ao documento (LGPD)", () => {
+  it("abrir o documento fica registrado; sem permissão, recusado e registrado como recusa", async () => {
+    await cenario(async (quem) => {
+      const { ent, un } = await entidade(quem);
+      const { id } = await enviada(ent, un);
+      expect(await r("public.registrar_acesso_importacao($1)", [id])).toEqual({ ok: true });
+      const reg = await dono("select autor, depois from registro_administrativo where operacao = 'importacao.ver_documento' and alvo_id = $1", [id]);
+      expect(reg).toEqual([{ autor: EQUIPE, depois: { arquivos: 1 } }]);
+      await quem(OUTRO);
+      expect(await r("public.registrar_acesso_importacao($1)", [id])).toMatchObject({ ok: false, erro: "sem_permissao" });
+      const recusas = await dono("select count(*)::int as n from registro_administrativo where operacao = 'importacao.ver_documento' and resultado = 'recusa'");
+      expect(recusas[0].n).toBeGreaterThan(0);
+    });
+  });
+});
+
 describe("leitura", () => {
   it("iniciar devolve só os caminhos registrados; resultado grava a proposta e o registro 'Liame (IA)'", async () => {
     await cenario(async (quem) => {

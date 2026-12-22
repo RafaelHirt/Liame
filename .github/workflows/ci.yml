@@ -47,8 +47,13 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 3.7.0
+      # 2.5i: armazenamento e Edge Functions sobem junto (envio de arquivo e leitura). A leitura usa
+      # a IA SIMULADA (proposta fixa, nenhuma chamada externa); a função recusa o modo simulado em
+      # produção. O arquivo é criado aqui e nunca versionado.
+      - name: Leitura com IA simulada nas Edge Functions locais
+        run: echo "LIAME_IA_SIMULADA=1" > supabase/functions/.env
       - name: Subir Supabase local (aplica migrações e seed)
-        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,storage-api,supavisor
+        run: supabase start -x studio,imgproxy,logflare,vector,realtime,supavisor
       - name: Exportar variáveis do Supabase local
         run: |
           supabase status -o env \

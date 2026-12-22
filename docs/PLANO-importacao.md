@@ -1,7 +1,38 @@
-# Fase 2.5i · Importação do organograma e dos cargos com IA (PLANO v2)
+# Fase 2.5i · Importação do organograma e dos cargos com IA (PLANO v3, implementado no PR A)
 
-v1 auditado pelo Codex em 006c22f: PEDIR MUDANÇAS (B1–B3, I1–I6, S1–S3). Esta versão incorpora
-todos os pontos; a seção "Auditoria do Codex: onde cada ponto foi tratado" está no fim.
+v1 auditado pelo Codex em 006c22f: PEDIR MUDANÇAS (B1–B3, I1–I6, S1–S3). v2 (085629e) reauditada:
+APROVAR COM AJUSTES (I1–I4, S1–S2), com autorização para implementar o PR A. A v3 registra como os
+ajustes entraram no código (seção "Reauditoria da v2" logo abaixo) e os dois desvios da v2. As
+seções seguintes continuam valendo onde não foram substituídas.
+
+## Reauditoria da v2: o que mudou na implementação
+
+| Ponto | Como ficou | Teste de regressão |
+|---|---|---|
+| I1 versão da estrutura | `area` e `cargo` não têm `atualizado_em`: tabela `privado.estrutura_versao` (uma linha por entidade), somada por gatilhos em `area`, `unidade` e `cargo`. A importação guarda a versão da leitura e a tela avisa quando mudou. **A versão não bloqueia:** `aplicar_importacao` pega `privado.trava_estrutura`, revalida tudo linha a linha e só recusa as linhas afetadas | `importacao.test.ts` › "I3: caixa criada por outra pessoa…" (conflito só na linha; caixa sem relação não impede) |
+| I2 cota × reserva | Falha técnica **devolve a cota diária**, mas a **reserva financeira fica** enquanto a cobrança for incerta (`custo_incerto`). Reserva por tentativa: US$ 2,05 (250 mil tokens de entrada + 32 mil de saída na tabela mais cara, a do modelo de reserva). Custo real substitui a reserva quando a resposta chega, inclusive atrasada | "I2: teto mensal mantém a reserva…" (teto 4,10); "cota diária por entidade (falha técnica não conta)" |
+| I3 retenção | Proposta, conferência e nome dos arquivos são apagados 7 dias depois de encerrada (aplicada, descartada ou com erro); arquivo enviado sai do armazenamento 7 dias depois de descartada/erro. Ficam só metadados de auditoria (tamanho, tipo, SHA-256, datas, tokens, custo). Resposta bruta da IA e mensagens técnicas nunca são gravadas | "retenção" (2 testes) |
+| I4 ordem em `iniciar_leitura` | Uma transação: autoriza → trava a importação → encerra tentativa vencida → regulariza a situação → valida → reserva cota e orçamento (trava global de orçamento) → abre a tentativa | "I4: tentativa vencida…", "I4: leitura interrompida…", concorrência "duas leituras da mesma importação" e "última cota do dia" |
+| S1 reaproveitar | Pelo conjunto inteiro: SHA-256 de (papel:sha256 ordenados + destino), só na mesma entidade | "mesmo conjunto de arquivos e destino oferece a leitura anterior; outro conjunto, não" |
+| S2 Opus × Sonnet | Tabela abaixo, preenchida na homologação com os mesmos documentos fictícios/públicos | — |
+
+**Desvios da v2 (registrados para a auditoria):**
+1. A barreira de dados pessoais roda **no navegador, antes do envio** (texto do PDF via `unpdf`):
+   a Edge Function tem 2 s de CPU, pouco para extrair texto de PDF grande, e assim o arquivo
+   recusado nem sai da máquina. Imagens não têm texto: valem o aviso fixo na tela e a D20.
+2. A limpeza diária roda por um workflow agendado do GitHub que chama `limpar-importacoes` com a
+   chave de serviço (não por `pg_cron`, que exigiria guardar a chave no banco).
+3. Abrir o documento original na conferência grava `importacao.ver_documento` no registro
+   administrativo antes de gerar a URL assinada (5 minutos).
+
+### S2: comparação Opus 5.6 × Sonnet 5.6 (preencher na homologação)
+
+Mesmos documentos, mesma conferência. Muda o modelo em `plataforma_config.ia_modelo`.
+
+| Documento | Modelo | Caixas corretas | Ligações corretas | Cargos corretos | Caixas inventadas | Correções manuais | Tempo | Custo (US$) |
+|---|---|---|---|---|---|---|---|---|
+| | claude-opus-5-6 | | | | | | | |
+| | claude-sonnet-5-6 | | | | | | | |
 
 Pedido do Rafael (22/12/2026): "Vamos colocar a IA para ler. [...] Vamos fazer direto tudo correto,
 porque se não dá retrabalho depois. [...] Quero deixar pronta essa parte do fluxo do cadastro da
@@ -308,9 +339,11 @@ prazos são propostas para validação jurídica.
    mensal e uma chave de API ("Em outro lugar" → Criar chave). A chave vai direto para o Supabase,
    nunca para o chat.
 2. Supabase › Edge Functions › Secrets: `ANTHROPIC_API_KEY`.
-3. GitHub › Settings › Environments: ambiente `supabase` com aprovação do Rafael;
-   secrets `SUPABASE_ACCESS_TOKEN` e `SUPABASE_PROJECT_REF`.
-4. Migração no SQL Editor (arquivo com `begin`/`commit`) e "Publicar funções" no GitHub.
+3. GitHub › Settings › Environments: ambiente `supabase` com aprovação do Rafael (Required
+   reviewers) e só a branch `main`; segredos `SUPABASE_ACCESS_TOKEN` (token pessoal do Supabase,
+   para publicar) e `SUPABASE_SECRET_KEY` (chave secreta do projeto, para a limpeza diária);
+   variável `SUPABASE_PROJECT_REF`.
+4. Migração no SQL Editor (arquivo com `begin`/`commit`) e Actions › "Publicar Edge Functions".
 
 ## Auditoria do Codex: onde cada ponto foi tratado
 
