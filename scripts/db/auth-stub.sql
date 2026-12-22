@@ -85,3 +85,19 @@ create table if not exists auth.mfa_factors (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Vault (Fase 2.5b1): no Supabase a extensão supabase_vault já existe e cifra os segredos com uma
+-- chave fora do banco. Aqui, só o mínimo para as migrações rodarem no Postgres puro de teste.
+create schema if not exists vault;
+create table if not exists vault.secrets (
+  id uuid primary key default gen_random_uuid(),
+  name text unique,
+  description text,
+  secret text not null,
+  created_at timestamptz not null default now()
+);
+create or replace view vault.decrypted_secrets as select id, name, description, secret, secret as decrypted_secret from vault.secrets;
+create or replace function vault.create_secret(new_secret text, new_name text default null, new_description text default '')
+returns uuid language sql as $$
+  insert into vault.secrets (name, description, secret) values (new_name, new_description, new_secret) returning id
+$$;

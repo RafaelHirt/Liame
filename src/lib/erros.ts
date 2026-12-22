@@ -85,6 +85,24 @@ const POR_MOTIVO: Record<string, string> = {
   implantacao_incompleta: "A implantação ainda tem itens obrigatórios pendentes. Confira o painel antes de ativar.",
   pedido_respondido: "Este pedido já foi respondido.",
   nao_encontrado: "Registro não encontrado. Recarregue a página.",
+  // Fase 2.5b1 · funil de implantação
+  organograma_dex: "A Diretoria Executiva fica no topo do Corporativo: não fica abaixo de outra caixa.",
+  cnpj_invalido: "CNPJ inválido. Confira os 14 números.",
+  unidade_nao_vazia: "A unidade já tem caixas, pessoas, cargos, temas ou processos: não pode ser excluída, só desativada.",
+  email_invalido: "E-mail inválido.",
+  email_fora_do_teste: "Na homologação, use só e-mails de teste (ex.: nome@entidade.liame.test).",
+  cpf_invalido: "CPF inválido. Confira os 11 números.",
+  area_invalida: "Caixa inválida ou desativada.",
+  cargo_invalido: "Este cargo não vale para a unidade desta caixa. Escolha outro ou crie um cargo.",
+  pessoa_ativa: "Esta pessoa já entrou no Liame: e-mail, CPF, caixa e administração mudam pela administração da entidade.",
+  pessoa_duplicada: "Esta entidade já tem uma pessoa com este CPF ou e-mail.",
+  pessoa_com_acesso: "Esta pessoa já entrou no Liame: não pode ser excluída, só desligada pela administração.",
+  tema_outra_unidade: "A caixa precisa ser da mesma unidade (ou do Corporativo, para o tema do Corporativo).",
+  area_recebe_tema: "Esta caixa recebe temas: escolha a caixa que passa a recebê-los.",
+  convite_nao_pendente: "Este convite não está mais pendente. A tela foi atualizada.",
+  confirmacao_invalida: "A conta deste convite não pode ser confirmada como administradora.",
+  pedido_invalido: "Pedido inválido. Recarregue a página e tente de novo.",
+  chave_indisponivel: "A proteção do CPF não está configurada neste ambiente. Avise a equipe técnica do Liame.",
 };
 
 /** Recusa de "assumir" porque outra pessoa assumiu antes: a mensagem traz o nome (detail do banco). */

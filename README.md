@@ -88,6 +88,46 @@ cadastrados** (o principal e o de contingência); no primeiro acesso a tela pede
 - Homologação: a faixa "Ambiente de homologação · dados fictícios" aparece com
   `NEXT_PUBLIC_LIAME_AMBIENTE=homologacao` (só visual; nenhuma proteção depende dela).
 
+### Implantação em 7 etapas (Fase 2.5b1)
+
+Em `/liame/entidades/<id>`: Entidade → Unidades → Cargos → Organograma e pessoas → Temas → Testar →
+Liberar acesso. Na última etapa a equipe gera **links de convite** (D8: em homologação não há e-mail;
+o link é copiado e entregue à mão). O token vai no fragmento (`/convite#…`), aparece uma única vez e
+não é gravado em registro nenhum.
+
+- Aceitar convite cria a conta da pessoa e precisa de `SUPABASE_SECRET_KEY` **só no servidor**
+  (nunca `NEXT_PUBLIC_`). Local: copie a *Secret key* do `supabase status` para `.env.local`.
+  Netlify: variável só no contexto de produção da homologação (passo do Rafael).
+- Em homologação, o banco só aceita e-mails de domínios de teste (`plataforma_config`, padrão
+  `liame.test`).
+- Quem emite: em implantação, só a equipe Liame (com justificativa); depois da ativação, só a
+  administração da entidade. Ninguém convida a própria conta. Desligar a pessoa, tirar a
+  administração de quem emitiu ou desativar caixa/unidade revoga sozinho os convites afetados
+  (motivo no registro administrativo); convite antigo nunca devolve acesso retirado.
+- **Diretoria Executiva nas entidades que já existiam.** A migração marca a DEX só quando há
+  exatamente uma caixa ativa no topo do Corporativo (`privado.reconhecer_dex`). Antes de aplicar no
+  hospedado, conferir só com leitura:
+  ```sql
+  select e.sigla, count(a.id) as candidatas
+  from entidade e left join area a on a.entidade_id = e.id and a.unidade_id is null and a.ativa
+    and a.ligada_a_id is null and not a.e_diretoria
+  group by e.sigla order by e.sigla;
+  ```
+  Entidade com 0 ou mais de 1 candidata fica com "Diretoria Executiva" pendente no painel; a equipe
+  escolhe a caixa com o Rafael (SQL guiado, com registro administrativo). O seed não é rodado de
+  novo sobre dados existentes.
+
+#### CPF: antes de usar dados reais (pendente, sem tela nova)
+
+Hoje o CPF é cifrado (AES-256, chave `liame_cpf_cifra_v1` no Vault), com HMAC por entidade para a
+unicidade, e todas as gravações usam a versão 1 da chave. Antes do primeiro CPF real, documentar e
+testar:
+1. rotação da chave de cifragem (versão nova, recifrar, manter a anterior só para leitura);
+2. unicidade continuando a valer durante e depois da rotação (o HMAC usa chave própria);
+3. recuperação depois de restaurar backup (o Vault precisa voltar junto com o banco);
+4. descarte conforme a política de retenção (base legal e prazo vêm da D13, jurídico);
+5. registro de cada descarte no registro administrativo.
+
 ## Testes
 
 ```bash

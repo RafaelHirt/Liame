@@ -54,11 +54,12 @@ describe("RLS ligado em todas as tabelas", () => {
 
   it("toda tabela de negócio (exceto entidade e as de plataforma) tem entidade_id", async () => {
     // Plataforma (Fase 2.5a), acima das entidades e sem dado de cliente: a equipe Liame e o
-    // catálogo único de especialidades. Qualquer tabela nova fora desta lista precisa de entidade_id.
+    // catálogo único de especialidades; na 2.5b1, o catálogo padrão de cargos e a configuração da
+    // plataforma. Qualquer tabela nova fora desta lista precisa de entidade_id.
     const { rows } = await c.query(`
       select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind = 'r'
-        and c.relname not in ('entidade', 'equipe_liame', 'especialidade')
+        and c.relname not in ('entidade', 'equipe_liame', 'especialidade', 'cargo_padrao', 'plataforma_config')
         and not exists (select 1 from pg_attribute a
                         where a.attrelid = c.oid and a.attname = 'entidade_id' and not a.attisdropped)`);
     expect(rows).toEqual([]);
@@ -251,7 +252,7 @@ describe("integridade da estrutura", () => {
   it("diretoria de unidade exige unidade", async () => {
     await cenario(async () => {
       await expect(
-        tenta("update area set e_diretoria = true where id = $1", [ID.area.DIREX]),
+        tenta("update area set e_diretoria = true, e_diretoria_executiva = false where id = $1", [ID.area.DIREX]),
       ).rejects.toThrow(/area_diretoria_exige_unidade/);
     });
   });

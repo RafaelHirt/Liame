@@ -1,8 +1,8 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { Client } from "pg";
 import { codigoTotp, proximoPasso } from "./totp";
 
-// Fase 2.5a · Implantação (precisa do Supabase local, com TOTP ligado no config). Roda depois de
+// Fases 2.5a e 2.5b1 · Implantação (precisa do Supabase local, com TOTP ligado no config). Roda depois de
 // estrutura.spec.ts e antes de tramitacao.spec.ts (ordem alfabética). A entidade criada aqui é
 // nova; as mudanças na HMTJ (ligação da GEMOD no organograma) não alteram nenhum fluxo dos testes seguintes, e os
 // perfis extras da Helena são desativados no fim.
@@ -29,8 +29,9 @@ const PROCESSO_FAUR = "70000000-0000-4000-8000-000000000010";
 const AAIM = "1a000000-0000-4000-8000-000000000001";
 const HELENA_AAIM = "6a000000-0000-4000-8000-000000000003";
 
-async function tela(page: Page, nome: string) {
-  await page.screenshot({ path: `test-results/telas/${nome}.png`, fullPage: true });
+/** Captura de tela para o artefato do CI. `ocultar`: o que nunca pode aparecer (links de convite, I2). */
+async function tela(page: Page, nome: string, ocultar: Locator[] = []) {
+  await page.screenshot({ path: `test-results/telas/${nome}.png`, fullPage: true, mask: ocultar, maskColor: "#1f2937" });
 }
 
 async function login(page: Page, email: string) {
@@ -120,7 +121,7 @@ test("administração do cliente edita área, liga no organograma e pede especia
   await tela(page, "51-estrutura-organograma");
 });
 
-test("equipe entra só com segundo fator e monta uma entidade até faltar só o administrador", async ({ page }) => {
+test("equipe entra só com segundo fator", async ({ page }) => {
   // Sem segundo fator, a conta da equipe não chega ao /liame nem ao app do cliente.
   await login(page, EQUIPE);
   await expect(page).toHaveURL(/\/liame\/segundo-fator$/);
@@ -128,79 +129,292 @@ test("equipe entra só com segundo fator e monta uma entidade até faltar só o 
   await expect(page).toHaveURL(/\/liame\/segundo-fator$/);
   await page.goto("/");
   await expect(page).toHaveURL(/\/liame\/segundo-fator$/);
-
   await entrarEquipe(page);
   await expect(page.getByTestId("ind-total")).not.toHaveText("0");
   await tela(page, "52-liame-painel");
+});
 
-  // Nova entidade: nasce em implantação e abre a tela dela.
+// ------------------------------------------------------------------ Fase 2.5b1 · jornada do zero
+// Critério de conclusão da 2.5b1: numa entidade criada do zero (sem os cadastros do seed), a equipe
+// percorre as 7 etapas, gera os links (D8: copiados, sem e-mail), as pessoas aceitam, a equipe
+// confirma o administrador e ativa, e a funcionária inicia o primeiro processo.
+const dominio = `${SIGLA.toLowerCase()}.liame.test`;
+const ANA = { nome: "Ana Jornada Teste", email: `ana@${dominio}`, cpf: "526.018.159-06" };
+const CARLA = { nome: "Carla Jornada Teste", email: `carla@${dominio}`, cpf: "083.016.613-05" };
+const SENHA_NOVA = "SenhaFicticia2026";
+const TEMA = `Contratos ${sufixo}`;
+const CODIGO_TEMA = `C${sufixo.replace(/\d/g, (d) => "ABCDEFGHIJ"[Number(d)]!)}`.slice(0, 6);
+// Segundo tema, criado no próprio teste e sem caixa: o Testar mostra a ida à diretoria (I7).
+const TEMA_SEM_CAIXA = `Sem caixa ${sufixo}`;
+const CODIGO_SEM_CAIXA = `S${CODIGO_TEMA.slice(1)}`;
+const links: Record<string, string> = {};
+let entidadeId = "";
+
+test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convite", async ({ page }) => {
+  test.setTimeout(240_000);
+  await entrarEquipe(page);
+
+  // Nova entidade: nasce em implantação, já com a Diretoria Executiva, e abre o passo a passo.
   await page.getByLabel("Sigla da entidade").fill(SIGLA);
-  await page.getByLabel("Nome da entidade").fill(`Entidade de implantação ${sufixo} (fictícia)`);
-  await page.getByLabel("Justificativa").fill("Contrato fictício assinado para o teste de implantação.");
+  await page.getByLabel("Nome da entidade").fill(`Entidade da jornada ${sufixo} (fictícia)`);
+  await page.getByLabel("Justificativa").fill("Contrato fictício assinado para o teste da jornada de implantação.");
   await page.getByRole("button", { name: "Criar entidade" }).click();
   await expect(page).toHaveURL(/\/liame\/entidades\/[0-9a-f-]{36}$/);
+  entidadeId = page.url().match(/entidades\/([0-9a-f-]{36})/)![1]!;
   await expect(page.getByTestId("situacao-entidade")).toContainText("Em implantação");
-  await expect(page.locator('[data-etapa="unidades"]')).toHaveAttribute("data-ok", "nao");
 
-  await page.getByLabel("Sigla da nova unidade").fill("HOSP");
-  await page.getByLabel("Nome da nova unidade").fill("Hospital fictício");
+  // 1 · Entidade: CNPJ (fictício, com dígitos válidos).
+  await expect(page.locator('[aria-current="step"]')).toContainText("Entidade");
+  await page.getByLabel("CNPJ").fill("11222333000181");
+  await expect(page.getByLabel("CNPJ")).toHaveValue("11.222.333/0001-81");
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect(page.getByTestId("aviso-funil")).toContainText("Entidade salva.");
+  await tela(page, "60-funil-1-entidade");
+
+  // 2 · Unidades: nasce com a Diretoria.
+  await page.getByTestId("continuar").click();
+  await expect(page.locator('[aria-current="step"]')).toContainText("Unidades");
+  await page.getByLabel("Sigla", { exact: true }).fill("HJ");
+  await page.getByLabel("Nome", { exact: true }).fill("Hospital da Jornada (fictício)");
   await page.getByRole("button", { name: "Criar unidade" }).click();
-  await expect(page.getByRole("navigation", { name: "Unidade em exibição" }).getByRole("link", { name: "HOSP" })).toBeVisible();
+  await expect(page.locator('[data-unidade="HJ"]')).toContainText("1 caixa");
+  await tela(page, "61-funil-2-unidades");
 
-  const novaArea = async (
-    sigla: string,
-    nome: string,
-    especialidade: string,
-    opcoes: { diretoria?: boolean; ligadaA?: string; unidade?: string } = {},
-  ) => {
-    const resumo = page.getByText("Nova área", { exact: true });
-    if (!(await page.getByLabel("Sigla da nova área").isVisible())) await resumo.click();
-    // Já vem na unidade em exibição (a recém-criada nesta mesma tela).
-    await expect(page.getByLabel("Onde fica a área").locator("option:checked")).toHaveText(`Unidade ${opcoes.unidade ?? "HOSP"}`);
-    await page.getByLabel("Sigla da nova área").fill(sigla);
-    await page.getByLabel("Nome da nova área").fill(nome);
-    await page.getByLabel("Especialidade da nova área").selectOption({ label: especialidade });
-    if (opcoes.ligadaA) await page.getByLabel("Nova área ligada a").selectOption({ label: `Ligada a ${opcoes.ligadaA}` });
-    if (opcoes.diretoria) await page.getByLabel("Diretoria da unidade").check();
-    await page.getByRole("button", { name: "Criar área" }).click();
-    await expect(page.locator(`[data-area="${sigla}"]`)).toBeVisible();
-  };
-  await novaArea("DIR", "Diretoria Geral", "GER · Gestão", { diretoria: true });
-  await novaArea("GEFIN", "Gerência Financeira", "FIN · Financeiro", { ligadaA: "DIR" });
+  // 3 · Cargos: importa o catálogo padrão.
+  await page.getByTestId("continuar").click();
+  await expect(page.locator('[aria-current="step"]')).toContainText("Cargos");
+  await page.getByRole("button", { name: /Importar todos que faltam/ }).click();
+  await expect(page.locator('[data-cargo="Analista"]')).toBeVisible();
+  await expect(page.getByRole("button", { name: /Importar todos que faltam/ })).toBeDisabled();
+  await tela(page, "62-funil-3-cargos");
 
-  // Painel: tudo pronto, menos o administrador (convites só na 2.5b).
-  await expect(page.getByTestId("so-falta-administrador")).toBeVisible();
+  // 4 · Organograma e pessoas: caixa nova entra solta; arrastar para a Diretoria.
+  await page.getByTestId("continuar").click();
+  await expect(page.locator('[aria-current="step"]')).toContainText("Organograma");
+  await expect(page.getByRole("button", { name: "HJ", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "+ Nova caixa" }).click();
+  const caixa = page.getByRole("dialog", { name: "Nova caixa" });
+  await caixa.getByLabel("Nome da caixa").fill("Gerência Financeira");
+  await expect(caixa.getByLabel(/^Sigla/)).toHaveValue("GF");
+  await caixa.getByLabel(/^Sigla/).fill("GEFIN");
+  await caixa.getByRole("button", { name: "Criar caixa" }).click();
+  const solta = page.getByTestId("caixas-soltas").locator('[data-caixa="GEFIN"]');
+  await expect(solta).toBeVisible();
+  await solta.dragTo(page.getByTestId("organograma-visual").locator('[data-caixa="DIR"] button').first());
+  await expect(page.getByTestId("aviso-funil")).toContainText("GEFIN agora fica abaixo de DIR");
+  await expect(page.getByTestId("organograma-visual").locator('[data-caixa="GEFIN"]')).toBeVisible();
+  const [ligacao] = await banco<{ sigla: string }>(
+    `select s.sigla from area a join area s on s.id = a.ligada_a_id where a.entidade_id = $1 and a.sigla = 'GEFIN'`,
+    [entidadeId],
+  );
+  expect(ligacao?.sigla).toBe("DIR");
+
+  // Pessoa pela caixa (passar o mouse → "+ Pessoa"): completa fica "A convidar".
+  const gefin = page.getByTestId("organograma-visual").locator('[data-caixa="GEFIN"]');
+  await gefin.hover();
+  await gefin.getByRole("button", { name: "Adicionar pessoa em GEFIN" }).click();
+  let pessoa = page.getByRole("dialog", { name: "Adicionar pessoa" });
+  await pessoa.getByLabel("Nome completo").fill(ANA.nome);
+  await pessoa.getByLabel("E-mail (é o login)").fill(ANA.email);
+  await pessoa.getByLabel("CPF").fill(ANA.cpf);
+  await pessoa.getByLabel("Cargo").selectOption({ label: "Analista" });
+  await pessoa.getByRole("button", { name: "Salvar pessoa" }).click();
+  await expect(page.getByTestId("painel-caixa").locator(`[data-pessoa="${ANA.nome}"]`)).toContainText("A convidar");
+  await expect(page.getByTestId("painel-caixa")).toContainText("***.018.159-**");
+
+  // Cadastro incompleto (D10): salva como rascunho e fica fora dos convites.
+  await page.getByTestId("painel-caixa").getByRole("button", { name: "+ Pessoa" }).click();
+  pessoa = page.getByRole("dialog", { name: "Adicionar pessoa" });
+  await pessoa.getByLabel("Nome completo").fill("Bruno Incompleto Teste");
+  await expect(pessoa).toContainText("Falta e-mail, CPF, cargo");
+  await pessoa.getByRole("button", { name: "Salvar pessoa" }).click();
+  await expect(page.getByTestId("painel-caixa").locator('[data-pessoa="Bruno Incompleto Teste"]')).toContainText("Incompleto");
+  await tela(page, "63-funil-4-organograma");
+
+  // Corporativo: a administradora fica lotada na Diretoria Executiva (I2: os dois vínculos).
+  await page.getByRole("button", { name: "CORP", exact: true }).click();
+  await expect(page.getByRole("button", { name: "CORP", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const dex = page.getByTestId("organograma-visual").locator('[data-caixa="DEX"]');
+  await dex.hover();
+  await dex.getByRole("button", { name: "Adicionar pessoa em DEX" }).click();
+  pessoa = page.getByRole("dialog", { name: "Adicionar pessoa" });
+  await pessoa.getByLabel("Nome completo").fill(CARLA.nome);
+  await pessoa.getByLabel("E-mail (é o login)").fill(CARLA.email);
+  await pessoa.getByLabel("CPF").fill(CARLA.cpf);
+  await pessoa.getByLabel("Cargo").selectOption({ label: "Diretor(a) Executivo(a)" });
+  await pessoa.getByLabel("Administrador da entidade").check();
+  await pessoa.getByRole("button", { name: "Salvar pessoa" }).click();
+  await expect(page.getByTestId("painel-caixa").locator(`[data-pessoa="${CARLA.nome}"]`)).toContainText("Administrador");
+
+  // 5 · Temas: tema novo no catálogo e a caixa que recebe na unidade.
+  await page.getByTestId("continuar").click();
+  await expect(page.locator('[aria-current="step"]')).toContainText("Temas");
+  await page.getByRole("button", { name: "HJ", exact: true }).click();
+  await expect(page.getByRole("button", { name: "HJ", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("painel-temas").getByLabel("Novo tema").fill(TEMA);
+  await page.getByTestId("painel-temas").getByLabel("Código").fill(CODIGO_TEMA);
+  await page.getByRole("button", { name: "Criar", exact: true }).click();
+  await page.getByLabel(`Caixa que recebe ${TEMA}`).selectOption({ label: "GEFIN · Gerência Financeira" });
+  await expect(page.getByTestId("organograma-visual").locator('[data-caixa="GEFIN"]')).toContainText(TEMA);
+  await page.getByTestId("painel-temas").getByLabel("Novo tema").fill(TEMA_SEM_CAIXA);
+  await page.getByTestId("painel-temas").getByLabel("Código").fill(CODIGO_SEM_CAIXA);
+  await page.getByRole("button", { name: "Criar", exact: true }).click();
+  await expect(page.getByLabel(`Caixa que recebe ${TEMA_SEM_CAIXA}`)).toBeVisible();
+  await tela(page, "64-funil-5-temas");
+
+  // 6 · Testar: unidade + tema → caixa e motivo; quem está lotado nela.
+  await page.getByTestId("continuar").click();
+  await expect(page.locator('[aria-current="step"]')).toContainText("Testar");
+  await page.getByTestId("painel-testar").getByLabel("Tema", { exact: true }).selectOption({ label: TEMA });
+  await expect(page.getByTestId("resultado-teste")).toContainText("HJ · Gerência Financeira");
+  await expect(page.getByTestId("resultado-teste")).toContainText("É a caixa que recebe este tema na unidade.");
+  await expect(page.getByTestId("painel-testar")).toContainText(ANA.nome);
+  await page.getByTestId("painel-testar").getByLabel("Tema", { exact: true }).selectOption({ label: TEMA_SEM_CAIXA });
+  await expect(page.getByTestId("resultado-teste")).toContainText("HJ · Diretoria");
+  await tela(page, "65-funil-6-testar");
+
+  // 7 · Liberar acesso: avisos não travam; incompleto fica fora; links aparecem uma vez.
+  await page.getByTestId("continuar").click();
+  await expect(page.locator('[aria-current="step"]')).toContainText("Liberar acesso");
+  await expect(page.getByTestId("resumo-implantacao")).toBeVisible();
   await expect(page.locator('[data-etapa="administrador"]')).toHaveAttribute("data-ok", "nao");
-  for (const etapa of ["unidades", "areas", "diretorias", "especialidades"]) {
+  for (const etapa of ["entidade", "dex", "diretorias"]) {
     await expect(page.locator(`[data-etapa="${etapa}"]`)).toHaveAttribute("data-ok", "sim");
   }
   await expect(page.getByTestId("ativar-entidade")).toHaveCount(0);
-  await expect(page.locator('[data-org="DIR"] [data-org="GEFIN"]')).toBeVisible();
-  await tela(page, "53-liame-entidade-implantacao");
+  await expect(page.getByLabel("Convidar Bruno Incompleto Teste")).toHaveCount(0);
+  await expect(page.getByLabel(`Convidar ${ANA.nome}`)).toBeChecked();
+  await page.getByTestId("gerar-convites").click();
+  await page.getByLabel("Justificativa (vai para o registro administrativo)").fill("Convites da primeira turma da entidade fictícia.");
+  await tela(page, "66-funil-7-confirmar-convites");
+  await page.getByTestId("confirmar-convites").click();
+  await expect(page.getByTestId("links-gerados")).toContainText("2 links gerados");
+  for (const p of [ANA, CARLA]) {
+    links[p.email] = await page.getByLabel(`Link de convite de ${p.nome}`).inputValue();
+    expect(links[p.email]).toMatch(/\/convite#[A-Za-z0-9_-]{43}$/);
+  }
+  await expect(page.locator(`[data-pessoa="${CARLA.nome}"]`).getByTestId("andamento-administrador")).toContainText("Aguardando aceite");
+  // I2: os links nunca aparecem nas capturas; e saem da tela assim que copiados.
+  await tela(page, "67-funil-7-links", [page.getByTestId("links-gerados").locator("input")]);
+  await page.getByTestId("links-gerados").getByRole("button", { name: "Fechar" }).click();
+  await expect(page.getByTestId("links-gerados")).toHaveCount(0);
 
-  // Organograma: a tela nem oferece a ligação que formaria ciclo (o banco também recusa).
-  const dir = page.locator('[data-area="DIR"]');
-  await expect(dir.getByLabel("DIR ligada a").locator("option", { hasText: "Ligada a GEFIN" })).toHaveCount(0);
+  // O link não fica guardado: no banco só o SHA-256; nada do token no registro.
+  const token = links[ANA.email]!.split("#")[1]!;
+  const [vazou] = await banco<{ n: number }>("select count(*)::int as n from registro_administrativo where concat(antes::text, depois::text, justificativa) like '%' || $1 || '%'", [token]);
+  expect(vazou?.n).toBe(0);
 
-  // Segunda unidade (auditoria do PR #9): a tela passa para ela, e a área criada em seguida fica nela.
-  await page.getByText("Nova unidade", { exact: true }).click();
-  await page.getByLabel("Sigla da nova unidade").fill("UPA2");
-  await page.getByLabel("Nome da nova unidade").fill("UPA fictícia");
-  await page.getByRole("button", { name: "Criar unidade" }).click();
-  await expect(page).toHaveURL(/\?unidade=[0-9a-f-]{36}&criada=1$/);
-  await expect(page.getByRole("navigation", { name: "Unidade em exibição" }).getByRole("link", { name: "UPA2" })).toHaveAttribute("aria-current", "true");
-  await expect(page.getByRole("status").filter({ hasText: "Unidade criada" })).toBeVisible();
-  await novaArea("DIRU", "Diretoria da UPA", "GER · Gestão", { diretoria: true, unidade: "UPA2" });
-  const [lotacao] = await banco<{ sigla: string }>(
-    `select u.sigla from area a join unidade u on u.id = a.unidade_id join entidade e on e.id = a.entidade_id
-      where e.sigla = $1 and a.sigla = 'DIRU'`,
-    [SIGLA],
-  );
-  expect(lotacao?.sigla).toBe("UPA2");
+  // Retomar (S1): voltar à entidade abre na última etapa usada.
+  await page.goto(`/liame/entidades/${entidadeId}`);
+  await expect(page.locator('[aria-current="step"]')).toContainText("Liberar acesso");
 
-  // Busca no painel encontra a entidade nova; indicador de implantação conta ela.
   await page.goto(`/liame?q=${SIGLA}`);
   await expect(page.locator(`[data-entidade="${SIGLA}"]`)).toContainText("Em implantação");
+});
+
+test("pessoas convidadas aceitam o convite e criam a própria senha", async ({ page }) => {
+  await page.context().clearCookies();
+  await page.goto(links[ANA.email]!);
+  await expect(page.getByText(`Entidade da jornada ${sufixo} (fictícia)`)).toBeVisible();
+  // O link sai da barra de endereço depois de lido.
+  await expect(page).toHaveURL(/\/convite$/);
+  await page.getByLabel("Seu e-mail").fill(`outra@${dominio}`);
+  await page.getByLabel(/Crie sua senha/).fill(SENHA_NOVA);
+  await page.getByLabel("Repita a senha").fill(SENHA_NOVA);
+  await page.getByRole("button", { name: "Aceitar convite" }).click();
+  await expect(page.locator("form").getByRole("alert")).toContainText("Este não é o e-mail do convite");
+  await page.getByLabel("Seu e-mail").fill(ANA.email);
+  await page.getByRole("button", { name: "Aceitar convite" }).click();
+  await expect(page.getByTestId("convite-aceito")).toContainText("assim que a implantação da entidade for concluída");
+  await tela(page, "68-convite-aceito");
+
+  // Uso único: o mesmo link não vale de novo.
+  await page.context().clearCookies();
+  await page.goto("/login");
+  await page.goto(links[ANA.email]!);
+  await expect(page.getByTestId("convite-invalido")).toBeVisible();
+
+  // Administradora: aceita, mas a administração espera a confirmação da equipe.
+  await page.context().clearCookies();
+  await page.goto("/login");
+  await page.goto(links[CARLA.email]!);
+  await page.getByLabel("Seu e-mail").fill(CARLA.email);
+  await page.getByLabel(/Crie sua senha/).fill(SENHA_NOVA);
+  await page.getByLabel("Repita a senha").fill(SENHA_NOVA);
+  await page.getByRole("button", { name: "Aceitar convite" }).click();
+  await expect(page.getByTestId("convite-aceito")).toContainText("depois da confirmação da equipe Liame");
+  const [admin] = await banco<{ n: number }>(
+    "select count(*)::int as n from perfil where entidade_id = $1 and papel = 'admin_entidade' and ativo",
+    [entidadeId],
+  );
+  expect(admin?.n).toBe(0);
+});
+
+test("equipe confirma a administradora e ativa a entidade", async ({ page }) => {
+  await entrarEquipe(page);
+  await page.goto(`/liame/entidades/${entidadeId}?etapa=7`);
+  const linha = page.locator(`[data-pessoa="${CARLA.nome}"]`);
+  await expect(linha.getByTestId("andamento-administrador")).toContainText("Aguardando confirmação da equipe Liame");
+  await linha.getByTestId("confirmar-administrador").click();
+  const dialogo = page.getByRole("dialog", { name: "Confirmar o administrador da entidade" });
+  await dialogo.getByLabel("Justificativa (vai para o registro administrativo)").fill("Conta conferida com a entidade fictícia por telefone.");
+  await dialogo.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await expect(linha.getByTestId("andamento-administrador")).toContainText("Administrador confirmado");
+  await expect(page.locator('[data-etapa="administrador"]')).toHaveAttribute("data-ok", "sim");
+
+  await page.getByTestId("ativar-entidade").click();
+  const ativar = page.getByRole("dialog", { name: "Ativar a entidade" });
+  await ativar.getByLabel("Justificativa (vai para o registro administrativo)").fill("Implantação conferida; entidade fictícia liberada.");
+  await ativar.getByRole("button", { name: "Ativar entidade" }).click();
+  await expect(page.getByTestId("situacao-entidade")).toContainText("Ativa");
+  // Depois da ativação, a equipe não gera mais convites (D9).
+  await expect(page.getByTestId("gerar-convites")).toHaveCount(0);
+  await tela(page, "69-funil-ativada");
+});
+
+test("administradora cadastra o órgão e a funcionária inicia o primeiro processo", async ({ page }) => {
+  await page.context().clearCookies();
+  await page.goto("/login");
+  await page.getByLabel("E-mail").fill(CARLA.email);
+  await page.getByLabel("Senha").fill(SENHA_NOVA);
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await page.waitForURL((url) => url.pathname !== "/login");
+  await page.goto("/estrutura");
+  await page.getByText("Novo órgão", { exact: true }).click();
+  await page.getByLabel("Sigla do órgão").fill("SESJ");
+  await page.getByLabel("Nome do órgão").fill("Secretaria de Saúde da Jornada (fictícia)");
+  await page.getByRole("button", { name: "Cadastrar órgão" }).click();
+  await expect(page.getByText("Secretaria de Saúde da Jornada (fictícia)")).toBeVisible();
+
+  await page.context().clearCookies();
+  await page.goto("/login");
+  await page.getByLabel("E-mail").fill(ANA.email);
+  await page.getByLabel("Senha").fill(SENHA_NOVA);
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await page.waitForURL((url) => url.pathname !== "/login");
+  await page.goto("/processos/novo");
+  await page.getByLabel("Órgão de origem").selectOption({ label: "SESJ · Secretaria de Saúde da Jornada (fictícia)" });
+  await page.getByLabel("Assunto").fill("Solicitação de documentos de contrato (teste da jornada)");
+  await page.getByLabel("Texto do documento").fill("Ofício fictício do teste da jornada de implantação.");
+  await page.getByLabel("Prazo em dias").fill("10");
+  // O tema sugere a caixa pela mesma regra do Testar.
+  await page.getByLabel("Tema (opcional)").selectOption({ label: TEMA });
+  await expect(page.getByTestId("destino-sugerido")).toContainText("GEFIN");
+  await expect(page.getByRole("checkbox", { name: /Providências: .*GEFIN/ })).toBeChecked();
+  await tela(page, "70-primeiro-processo");
+  await page.getByRole("button", { name: "Iniciar processo" }).click();
+  await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}\?.*novo=1/);
+  // O primeiro processo no banco: entidade, unidade, autora e a caixa sugerida aberta (I7).
+  const processoId = new URL(page.url()).pathname.split("/").pop()!;
+  const [proc] = await banco<{ entidade_id: string; unidade: string; autora: string; gefin_aberta: boolean }>(
+    `select p.entidade_id, u.sigla as unidade, au.email as autora,
+            exists (select 1 from processo_area pa join area a on a.id = pa.area_id
+                    where pa.processo_id = p.id and a.sigla = 'GEFIN' and pa.aberta) as gefin_aberta
+       from processo p join unidade u on u.id = p.unidade_id join auth.users au on au.id = p.criado_por
+      where p.id = $1`,
+    [processoId],
+  );
+  expect(proc).toEqual({ entidade_id: entidadeId, unidade: "HJ", autora: ANA.email, gefin_aberta: true });
 });
 
 test("equipe aprova o pedido de especialidade e confere o registro administrativo", async ({ page }) => {
@@ -423,4 +637,147 @@ test.describe("menu no nome e regra de recebimento", () => {
     await expect(page.getByTestId("aviso-implantacao")).toBeVisible();
     await aba2.close();
   });
+});
+
+test("I3 (2ª auditoria do PR #11): resposta atrasada de outra unidade não troca a caixa sugerida", async ({ page }) => {
+  const FIN = "80000000-0000-4000-8000-000000000001";
+  const [HMTJ, HEAL, HCRI] = ["10000000-0000-4000-8000-000000000001", "20000000-0000-4000-8000-000000000001", "20000000-0000-4000-8000-000000000002"];
+  // Uma caixa ativa (não diretoria) em cada unidade: outros testes desativam caixas do seed.
+  const caixa = async (unidade: string) =>
+    (await banco<{ id: string; sigla: string }>(
+      "select id, sigla from area where unidade_id = $1 and ativa and not e_diretoria order by sigla <> 'GEFIN', sigla limit 1",
+      [unidade],
+    ))[0]!;
+  const [cxHeal, cxHcri] = [await caixa(HEAL), await caixa(HCRI)];
+  const [HEAL_GEFIN, HCRI_GEFIN] = [cxHeal.id, cxHcri.id];
+  await banco(
+    "insert into tema_destino (entidade_id, unidade_id, especialidade_id, area_id) values ($1, $2, $4, $5), ($1, $3, $4, $6) on conflict do nothing",
+    [HMTJ, HEAL, HCRI, FIN, HEAL_GEFIN, HCRI_GEFIN],
+  );
+  try {
+    await login(page, "marta@hmtj.liame.test");
+    await page.goto("/processos/novo?como=60000000-0000-4000-8000-000000000008"); // Marta na DIREX: todas as unidades
+    // A primeira consulta de rotas (a da HEAL) demora; as outras respondem na hora.
+    let atrasada: Promise<void> | null = null;
+    await page.route("**/processos/novo**", async (route) => {
+      const req = route.request();
+      if (req.method() === "POST" && req.headers()["next-action"] && !atrasada) {
+        atrasada = new Promise((ok) => setTimeout(ok, 2500));
+        await atrasada;
+      }
+      await route.continue();
+    });
+    const unidade = page.locator('select[name="unidade_id"]');
+    await unidade.selectOption(HEAL);
+    await unidade.selectOption(HCRI); // muda antes da HEAL responder
+    await page.getByLabel("Tema (opcional)").selectOption({ label: "Financeiro" }); // e escolhe o tema enquanto carrega
+    const hcri = page.getByRole("checkbox", { name: new RegExp(`Providências: .*HCRI/${cxHcri.sigla}$`) });
+    await expect(hcri).toBeChecked();
+    await expect.poll(() => atrasada !== null).toBe(true);
+    await atrasada;
+    await page.waitForTimeout(500); // a resposta atrasada chegou e foi descartada
+    await expect(hcri).toBeChecked();
+    await expect(page.getByTestId("destino-sugerido")).toContainText(cxHcri.sigla);
+
+    const assunto = `Destino sugerido sem corrida (teste ${sufixo})`;
+    await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
+    await page.getByLabel("Assunto").fill(assunto);
+    await page.getByLabel("Texto do documento").fill("Ofício fictício do teste de corrida.");
+    await page.getByLabel("Prazo em dias").fill("10");
+    await page.getByRole("button", { name: "Iniciar processo" }).click();
+    await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}/);
+    const processoId = new URL(page.url()).pathname.split("/").pop()!;
+    const areas = await banco<{ area_id: string }>("select area_id from processo_area where processo_id = $1 and papel = 'providencias' order by area_id", [processoId]);
+    expect(areas.map((a) => a.area_id)).toContain(HCRI_GEFIN);
+    expect(areas.map((a) => a.area_id)).not.toContain(HEAL_GEFIN);
+  } finally {
+    await banco("delete from tema_destino where entidade_id = $1 and especialidade_id = $2 and unidade_id in ($3, $4)", [HMTJ, FIN, HEAL, HCRI]);
+  }
+});
+
+test("I3 (3ª auditoria do PR #11): escolhas à mão durante o carregamento e na troca de tema ficam como a pessoa deixou", async ({ page }) => {
+  const FIN = "80000000-0000-4000-8000-000000000001";
+  const [HMTJ, HCRI] = ["10000000-0000-4000-8000-000000000001", "20000000-0000-4000-8000-000000000002"];
+  // Duas caixas ativas (não diretoria) da HCRI: a primeira é o destino do tema Financeiro.
+  const cx = await banco<{ id: string; sigla: string }>(
+    "select id, sigla from area where unidade_id = $1 and ativa and not e_diretoria order by sigla <> 'GEFIN', sigla limit 2",
+    [HCRI],
+  );
+  const [sug, outra] = [cx[0]!, cx[1]!];
+  await banco("insert into tema_destino (entidade_id, unidade_id, especialidade_id, area_id) values ($1, $2, $3, $4) on conflict do nothing", [HMTJ, HCRI, FIN, sug.id]);
+  const caixa = (sigla: string) => page.getByRole("checkbox", { name: new RegExp(`Providências: .*HCRI/${sigla}$`) });
+
+  /** Abre a nova demanda como Marta (DIREX) com a consulta de rotas presa até `soltar()`. */
+  async function abrirComRotasPresas() {
+    await page.goto("/processos/novo?como=60000000-0000-4000-8000-000000000008");
+    let soltar!: () => void;
+    const portao = new Promise<void>((ok) => (soltar = ok));
+    let chegou = false;
+    let respondida = false;
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await page.route("**/processos/novo**", async (route) => {
+      const req = route.request();
+      if (req.method() === "POST" && req.headers()["next-action"] && !chegou) {
+        chegou = true;
+        await portao;
+        const resp = await route.fetch();
+        await route.fulfill({ response: resp });
+        respondida = true;
+        return;
+      }
+      await route.continue();
+    });
+    return { soltar, chegou: () => chegou, respondida: () => respondida };
+  }
+
+  async function iniciar(assunto: string) {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
+    await page.getByLabel("Assunto").fill(assunto);
+    await page.getByLabel("Texto do documento").fill("Ofício fictício do teste de escolhas à mão.");
+    await page.getByLabel("Prazo em dias").fill("10");
+    await page.getByRole("button", { name: "Iniciar processo" }).click();
+    await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}/);
+    const id = new URL(page.url()).pathname.split("/").pop()!;
+    return (await banco<{ area_id: string }>("select area_id from processo_area where processo_id = $1 and papel = 'providencias'", [id])).map((a) => a.area_id);
+  }
+
+  try {
+    await login(page, "marta@hmtj.liame.test");
+    const unidade = page.locator('select[name="unidade_id"]');
+    const tema = page.getByLabel("Tema (opcional)");
+
+    // 1) Desmarcada à mão antes da resposta: continua desmarcada; a outra, marcada à mão, fica.
+    let r = await abrirComRotasPresas();
+    await unidade.selectOption(HCRI);
+    await tema.selectOption({ label: "Financeiro" });
+    await expect.poll(r.chegou).toBe(true);
+    await caixa(sug.sigla).check();
+    await caixa(sug.sigla).uncheck();
+    await caixa(outra.sigla).check();
+    r.soltar();
+    await expect.poll(r.respondida).toBe(true);
+    await expect(page.getByTestId("destino-sugerido")).toContainText(sug.sigla); // a resposta chegou
+    await expect(caixa(sug.sigla)).not.toBeChecked();
+    await expect(caixa(outra.sigla)).toBeChecked();
+    let gravadas = await iniciar(`Escolha à mão: desmarcada (teste ${sufixo})`);
+    expect(gravadas).toContain(outra.id);
+    expect(gravadas).not.toContain(sug.id);
+
+    // 2) Marcada à mão antes da resposta, coincidindo com a sugestão: a troca de tema não a tira.
+    r = await abrirComRotasPresas();
+    await unidade.selectOption(HCRI);
+    await tema.selectOption({ label: "Financeiro" });
+    await expect.poll(r.chegou).toBe(true);
+    await caixa(sug.sigla).check();
+    r.soltar();
+    await expect.poll(r.respondida).toBe(true);
+    await expect(page.getByTestId("destino-sugerido")).toContainText(sug.sigla);
+    await tema.selectOption({ label: "Sem tema" });
+    await expect(caixa(sug.sigla)).toBeChecked();
+    gravadas = await iniciar(`Escolha à mão: marcada (teste ${sufixo})`);
+    expect(gravadas).toContain(sug.id);
+  } finally {
+    await banco("delete from tema_destino where entidade_id = $1 and especialidade_id = $2 and unidade_id = $3", [HMTJ, FIN, HCRI]);
+  }
 });

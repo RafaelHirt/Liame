@@ -259,7 +259,8 @@ describe("estados da entidade: regra central em cada operação", () => {
       await quem(adm);
       expect((await q("select situacao from entidade")).map((r) => r.situacao)).toEqual(["implantacao"]);
       expect((await c.query("update area set nome = 'Gerência renomeada' where id = $1", [ger])).rowCount).toBe(1);
-      expect((await q("select id from area where entidade_id = $1", [ent])).length).toBe(2);
+      // A gerência e a Diretoria Executiva, que nasce com a entidade (2.5b1).
+      expect((await q("select id from area where entidade_id = $1", [ent])).length).toBe(3);
 
       await quem(area);
       expect(await q("select id from entidade")).toEqual([]);
@@ -611,7 +612,7 @@ describe("registro administrativo", () => {
       expect(r.antes.nome).toBe("Gerência Financeira");
       expect(r.depois.nome).toBe("Gerência Financeira (renomeada)");
       expect(Object.keys(r.depois).sort()).toEqual(
-        ["ativa", "e_diretoria", "especialidade_id", "ligada_a_id", "nome", "recebe_ciencia", "sigla", "unidade_id"].sort(),
+        ["ativa", "e_diretoria", "e_diretoria_executiva", "especialidade_id", "ligada_a_id", "nome", "recebe_ciencia", "sigla", "unidade_id"].sort(),
       );
       // Perfil: nunca o nome nem o e-mail.
       await banco("update perfil set nome_exibicao = 'Outro nome' where id = $1", [PF.juliana]);
@@ -699,7 +700,13 @@ describe("organograma", () => {
   it("corporativa só se liga a corporativa; área de unidade liga à própria unidade ou à corporativa", async () => {
     await cenario(async (quem) => {
       await quem(U.marta);
-      await recusa("update area set ligada_a_id = $1 where id = $2", [A.HEAL_DIR, A.DIREX], "organograma_corporativa");
+      // A DIREX agora é a Diretoria Executiva (fica no topo, 2.5b1): o teste usa outra corporativa.
+      const corp = (await um(
+        "insert into area (entidade_id, unidade_id, sigla, nome) values ($1, null, 'ASCOM', 'Assessoria (fictícia)') returning id",
+        [HMTJ],
+      )).id as string;
+      await recusa("update area set ligada_a_id = $1 where id = $2", [A.HEAL_DIR, corp], "organograma_corporativa");
+      await recusa("update area set ligada_a_id = $1 where id = $2", [A.HEAL_DIR, A.DIREX], "organograma_dex");
       await recusa("update area set ligada_a_id = $1 where id = $2", [A.HCRI_DIR, A.HEAL_GEFIN], "organograma_outra_unidade");
       await c.query("update area set ligada_a_id = $1 where id = $2", [A.DIREX, A.HEAL_DIR]);
       await c.query("update area set ligada_a_id = $1 where id = $2", [A.HEAL_DIR, A.HEAL_GEFIN]);
@@ -774,7 +781,8 @@ describe("teste de catálogo (proteção complementar dos testes funcionais)", (
     const funcoesAnon = await q(`
       select p.oid::regprocedure::text as f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute') order by 1`);
-    expect(funcoesAnon.map((r) => r.f)).toEqual([]);
+    // Única exceção (2.5b1): a página do convite, antes de entrar, protegida pelo link de 256 bits.
+    expect(funcoesAnon.map((r) => r.f)).toEqual(["consultar_convite(text,text)"]);
     // As funções de privado ficam fora do alcance: sem USAGE no schema, nada ali é chamável pela API.
     const usoPrivado = await um(
       "select has_schema_privilege('anon', 'privado', 'usage') as anon, has_schema_privilege('authenticated', 'privado', 'usage') as autenticado",
@@ -803,6 +811,9 @@ describe("teste de catálogo (proteção complementar dos testes funcionais)", (
       mudar_situacao_entidade: "requisito de ativação (administrador ativo)",
       pessoas_por_area: "contagem para equipe ou administração já autorizadas",
       pessoas_da_area: "lista de pessoas da área do perfil já validado pela regra central",
+      resumo_implantacao: "contagem do resumo, para equipe ou administração já autorizadas",
+      confirmar_administrador: "cria o perfil de administração confirmado pela equipe (não decide acesso de quem chama)",
+      aceitar_convite: "cria os perfis do convite (não decide acesso de quem chama)",
     };
     const funcoes = await q(`
       select p.proname as nome from pg_proc p join pg_namespace n on n.oid = p.pronamespace

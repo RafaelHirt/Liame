@@ -11,6 +11,11 @@ const nextConfig: NextConfig = {
       { source: "/demandas/:caminho*", destination: "/processos/:caminho*", permanent: true },
     ];
   },
+  // Fase 2.5b1: a página do convite não manda o endereço para outros sites (o link fica no fragmento
+  // "#", que o navegador já não envia; isto cobre o resto da página).
+  async headers() {
+    return [{ source: "/convite", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] }];
+  },
   turbopack: {
     rules: {
       "*.css": {
