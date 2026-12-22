@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useRef, useState, useTransition } from "react";
+import { aplicarSugestao } from "@/lib/sugestao-destino";
 import type { EstadoForm } from "@/components/formulario";
 import { estiloBotao, estiloCampo } from "@/components/ui";
 import { TIPOS_DEMANDA } from "@/lib/demanda";
@@ -39,6 +40,8 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
   // quando as rotas de uma unidade chegam (I3 da 2ª auditoria do PR #11): resposta atrasada de uma
   // unidade que já não está escolhida é descartada, e a sugestão usa o tema do momento.
   const sugerida = useRef<string | null>(null);
+  // Caixas mexidas à mão na unidade escolhida (true = marcou, false = desmarcou): a sugestão não as muda.
+  const manuais = useRef(new Map<string, boolean>());
   const escolha = useRef({ unidade: unidades.length === 1 ? unidades[0]!.id : "", tema: "" });
   // Rotas carregadas por unidade (I3 da auditoria do PR #11): a da unidade única já vem da página.
   const [rotasPor, setRotasPor] = useState<Record<string, Rota[]>>(() => (unidades.length === 1 ? { [unidades[0]!.id]: rotas } : {}));
@@ -51,13 +54,10 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
   const sugerir = (novoTema: string, novaUnidade: string, lista = rotasPor[novaUnidade] ?? []) => {
     const r = novoTema && novaUnidade ? lista.find((x) => x.especialidade_id === novoTema) : undefined;
     const anterior = sugerida.current;
-    setMarcadas((m) => {
-      const n = new Set(m);
-      if (anterior) n.delete(anterior);
-      if (r?.area_id) n.add(r.area_id);
-      return n;
-    });
-    sugerida.current = r?.area_id ?? null;
+    const nova = r?.area_id ?? null;
+    const mexidas = new Map(manuais.current);
+    setMarcadas((m) => aplicarSugestao(m, anterior, nova, mexidas).marcadas);
+    sugerida.current = nova && !mexidas.has(nova) ? nova : null;
   };
 
   return (
@@ -137,6 +137,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
               setUnidade(nova);
               setMarcadas(new Set());
               sugerida.current = null;
+              manuais.current = new Map();
               if (rotasPor[nova]) {
                 sugerir(escolha.current.tema, nova);
               } else {
@@ -231,9 +232,10 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
                     value={a.id}
                     checked={marcadas.has(a.id)}
                     onChange={(e) => {
-                      // Mexer na caixa sugerida a torna escolha da pessoa: a próxima sugestão não a tira.
-                      if (sugerida.current === a.id) sugerida.current = null;
+                      // Mexer numa caixa a torna escolha da pessoa: nenhuma sugestão a muda depois.
                       const marcar = e.target.checked;
+                      manuais.current.set(a.id, marcar);
+                      if (sugerida.current === a.id) sugerida.current = null;
                       setMarcadas((m) => {
                         const n = new Set(m);
                         if (marcar) n.add(a.id);

@@ -694,3 +694,90 @@ test("I3 (2ª auditoria do PR #11): resposta atrasada de outra unidade não troc
     await banco("delete from tema_destino where entidade_id = $1 and especialidade_id = $2 and unidade_id in ($3, $4)", [HMTJ, FIN, HEAL, HCRI]);
   }
 });
+
+test("I3 (3ª auditoria do PR #11): escolhas à mão durante o carregamento e na troca de tema ficam como a pessoa deixou", async ({ page }) => {
+  const FIN = "80000000-0000-4000-8000-000000000001";
+  const [HMTJ, HCRI] = ["10000000-0000-4000-8000-000000000001", "20000000-0000-4000-8000-000000000002"];
+  // Duas caixas ativas (não diretoria) da HCRI: a primeira é o destino do tema Financeiro.
+  const cx = await banco<{ id: string; sigla: string }>(
+    "select id, sigla from area where unidade_id = $1 and ativa and not e_diretoria order by sigla <> 'GEFIN', sigla limit 2",
+    [HCRI],
+  );
+  const [sug, outra] = [cx[0]!, cx[1]!];
+  await banco("insert into tema_destino (entidade_id, unidade_id, especialidade_id, area_id) values ($1, $2, $3, $4) on conflict do nothing", [HMTJ, HCRI, FIN, sug.id]);
+  const caixa = (sigla: string) => page.getByRole("checkbox", { name: new RegExp(`Providências: .*HCRI/${sigla}$`) });
+
+  /** Abre a nova demanda como Marta (DIREX) com a consulta de rotas presa até `soltar()`. */
+  async function abrirComRotasPresas() {
+    await page.goto("/processos/novo?como=60000000-0000-4000-8000-000000000008");
+    let soltar!: () => void;
+    const portao = new Promise<void>((ok) => (soltar = ok));
+    let chegou = false;
+    let respondida = false;
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await page.route("**/processos/novo**", async (route) => {
+      const req = route.request();
+      if (req.method() === "POST" && req.headers()["next-action"] && !chegou) {
+        chegou = true;
+        await portao;
+        const resp = await route.fetch();
+        await route.fulfill({ response: resp });
+        respondida = true;
+        return;
+      }
+      await route.continue();
+    });
+    return { soltar, chegou: () => chegou, respondida: () => respondida };
+  }
+
+  async function iniciar(assunto: string) {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
+    await page.getByLabel("Assunto").fill(assunto);
+    await page.getByLabel("Texto do documento").fill("Ofício fictício do teste de escolhas à mão.");
+    await page.getByLabel("Prazo em dias").fill("10");
+    await page.getByRole("button", { name: "Iniciar processo" }).click();
+    await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}/);
+    const id = new URL(page.url()).pathname.split("/").pop()!;
+    return (await banco<{ area_id: string }>("select area_id from processo_area where processo_id = $1 and papel = 'providencias'", [id])).map((a) => a.area_id);
+  }
+
+  try {
+    await login(page, "marta@hmtj.liame.test");
+    const unidade = page.locator('select[name="unidade_id"]');
+    const tema = page.getByLabel("Tema (opcional)");
+
+    // 1) Desmarcada à mão antes da resposta: continua desmarcada; a outra, marcada à mão, fica.
+    let r = await abrirComRotasPresas();
+    await unidade.selectOption(HCRI);
+    await tema.selectOption({ label: "Financeiro" });
+    await expect.poll(r.chegou).toBe(true);
+    await caixa(sug.sigla).check();
+    await caixa(sug.sigla).uncheck();
+    await caixa(outra.sigla).check();
+    r.soltar();
+    await expect.poll(r.respondida).toBe(true);
+    await expect(page.getByTestId("destino-sugerido")).toContainText(sug.sigla); // a resposta chegou
+    await expect(caixa(sug.sigla)).not.toBeChecked();
+    await expect(caixa(outra.sigla)).toBeChecked();
+    let gravadas = await iniciar(`Escolha à mão: desmarcada (teste ${sufixo})`);
+    expect(gravadas).toContain(outra.id);
+    expect(gravadas).not.toContain(sug.id);
+
+    // 2) Marcada à mão antes da resposta, coincidindo com a sugestão: a troca de tema não a tira.
+    r = await abrirComRotasPresas();
+    await unidade.selectOption(HCRI);
+    await tema.selectOption({ label: "Financeiro" });
+    await expect.poll(r.chegou).toBe(true);
+    await caixa(sug.sigla).check();
+    r.soltar();
+    await expect.poll(r.respondida).toBe(true);
+    await expect(page.getByTestId("destino-sugerido")).toContainText(sug.sigla);
+    await tema.selectOption({ label: "Sem tema" });
+    await expect(caixa(sug.sigla)).toBeChecked();
+    gravadas = await iniciar(`Escolha à mão: marcada (teste ${sufixo})`);
+    expect(gravadas).toContain(sug.id);
+  } finally {
+    await banco("delete from tema_destino where entidade_id = $1 and especialidade_id = $2 and unidade_id = $3", [HMTJ, FIN, HCRI]);
+  }
+});
