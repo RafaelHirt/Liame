@@ -37,18 +37,25 @@ export function FormNovaUnidade({ entidadeId, aoCriar, compacto = false }: { ent
         Nome
         <input value={nome} onChange={(e) => setNome(e.target.value)} maxLength={200} placeholder="Ex.: Hospital Regional do Cerrado" autoComplete="off" className={campo} />
       </label>
-      <label className={rotuloCampo}>
-        Sigla
-        <input
-          value={sigla}
-          onChange={(e) => setSigla(e.target.value.toUpperCase())}
-          maxLength={12}
-          placeholder="Ex.: HRC"
-          autoComplete="off"
-          className={`${campo} max-w-40 font-mono uppercase`}
-        />
-        {!compacto && <span className="text-xs font-normal text-apagado">Aparece no caminho das caixas (ex.: {sigla.trim() || "HRC"}/GEFIN).</span>}
-      </label>
+      <div className="flex flex-col gap-1.5">
+        <label className={rotuloCampo}>
+          Sigla
+          <input
+            value={sigla}
+            onChange={(e) => setSigla(e.target.value.toUpperCase())}
+            maxLength={12}
+            placeholder="Ex.: HRC"
+            autoComplete="off"
+            aria-describedby={compacto ? undefined : "sigla-unidade-dica"}
+            className={`${campo} max-w-40 font-mono uppercase`}
+          />
+        </label>
+        {!compacto && (
+          <span id="sigla-unidade-dica" className="text-xs text-apagado">
+            Aparece no caminho das caixas (ex.: {sigla.trim() || "HRC"}/GEFIN).
+          </span>
+        )}
+      </div>
       <Erro texto={erro} />
       <button type="submit" className={`${botaoPrimario} w-full`} disabled={pendente}>
         {pendente ? "Criando…" : "Criar unidade"}
