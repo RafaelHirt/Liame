@@ -57,8 +57,14 @@ describe("análise do PDF no servidor", () => {
     expect((await analisarPdf(pdf([{ linhas: ["RELACAO (FICTICIA)", "ANA PAULA COSTA   3.900,00"] }]))).sinal).toBe("remuneração individual");
   });
 
+  it("I1 da conferência final: cargo antes do nome não esconde a remuneração individual", async () => {
+    expect((await analisarPdf(pdf([{ linhas: ["Relacao (ficticia)", "Gerente Administrativo Maria da Silva R$ 5.432,10"] }]))).sinal).toBe("remuneração individual");
+    expect((await analisarPdf(pdf([{ linhas: ["Relacao (ficticia)", "Enfermeira Ana Paula Costa R$ 3.900,00"] }]))).sinal).toBe("remuneração individual");
+    expect((await analisarPdf(pdf([{ umaLinha: ["EQUIPE (FICTICIA)", "TECNICO DE ENFERMAGEM", "JOAO PEREIRA", "R$ 3.200,00"] }]))).sinal).toBe("remuneração individual");
+  });
+
   it("salário por cargo (plano de cargos) passa, em linhas ou numa linha só", async () => {
-    const cargos = ["Gerente Administrativo R$ 9.000,00", "Enfermeiro Supervisor R$ 6.500,00", "Tecnico de Enfermagem R$ 3.200,00", "Copeiro Hospitalar R$ 1.900,00", "Nivel I 2.000,00"];
+    const cargos = ["Gerente Administrativo R$ 9.000,00", "Enfermeiro Supervisor R$ 6.500,00", "Tecnico de Enfermagem R$ 3.200,00", "Copeiro Hospitalar R$ 1.900,00", "Nivel I 2.000,00", "Tecnico de Enfermagem Plantao Noturno R$ 3.400,00", "Coordenador de Unidade Assistencial R$ 8.100,00"];
     expect((await analisarPdf(pdf([{ linhas: ["Plano de cargos (ficticio)", ...cargos] }]))).sinal).toBeNull();
     expect((await analisarPdf(pdf([{ umaLinha: ["PLANO DE CARGOS (FICTICIO)", "GERENTE ADMINISTRATIVO", "R$ 9.000,00", "ENFERMEIRO SUPERVISOR", "R$ 6.500,00"] }]))).sinal).toBeNull();
   });

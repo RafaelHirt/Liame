@@ -310,7 +310,10 @@ const NAO_E_NOME = new Set(
     "copeiro copeira cozinheiro cozinheira porteiro porteira vigilante maqueiro maqueira almoxarife faturista contador contadora " +
     "advogado advogada engenheiro engenheira biomédico biomédica dentista odontólogo fonoaudiólogo terapeuta instrutor instrutora " +
     "ouvidor ouvidora auditor auditora controlador controladora tesoureiro tesoureira comprador compradora líder lider " +
-    "administrativo administrativa assistencial operacional geral executivo executiva junior júnior pleno sênior senior"
+    "administrativo administrativa assistencial operacional geral executivo executiva junior júnior pleno sênior senior " +
+    "enfermagem plantão plantao plantonista noturno noturna diurno diurna hospitalar clínico clínica clinico clinica " +
+    "financeiro financeira jurídico jurídica juridico juridica compras pessoal qualidade manutenção manutencao higienização " +
+    "higienizacao limpeza laboratório laboratorio radiologia farmácia farmacia nutrição nutricao recepção recepcao"
   ).split(" "),
 );
 // Prenomes frequentes no Brasil (sem acento, em minúsculas): só reforçam a confiança de nomes de
@@ -331,7 +334,7 @@ const PRENOMES = new Set(
 const CONECTIVOS = new Set(["da", "de", "do", "das", "dos", "e"]);
 const DINHEIRO = /R\$\s?\d{1,3}(\.\d{3})*(,\d{2})?|\b\d{1,3}(\.\d{3})*,\d{2}\b/g;
 const PALAVRA_NOME = "[A-ZÁÂÃÉÊÍÓÔÕÚÇ][a-záâãéêíóôõúç]+";
-const NOME = new RegExp(`(?:${PALAVRA_NOME}(?:\\s+(?:d[aeo]s?|e)\\s+|\\s+)){1,5}${PALAVRA_NOME}`, "g");
+const NOME = new RegExp(`(?:${PALAVRA_NOME}(?:\\s+(?:d[aeo]s?|e)\\s+|\\s+)){1,11}${PALAVRA_NOME}`, "g");
 
 const semAcento = (p: string) => p.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 /** "MARIA DA SILVA" → "Maria da Silva" (palavras inteiras em maiúsculas, 2+ letras). */
@@ -340,10 +343,19 @@ const capitalizar = (t: string) =>
 
 function pareceNome(trecho: string): boolean {
   for (const m of capitalizar(trecho).matchAll(NOME)) {
-    const todas = m[0].split(/\s+/);
+    // Cargo, caixa ou tabela no começo ("Gerente Administrativo Maria da Silva", "Enfermeira Ana
+    // Paula Costa"): pula essas palavras e continua procurando o nome no resto da sequência
+    // (I1 da conferência final). Só cargo ("Enfermeiro Supervisor") não sobra nada e passa.
+    let todas = m[0].split(/\s+/);
+    let i = 0;
+    while (i < todas.length && (NAO_E_NOME.has(todas[i]!.toLowerCase()) || CONECTIVOS.has(todas[i]!))) i++;
+    todas = todas.slice(i);
     const palavras = todas.filter((p) => !CONECTIVOS.has(p));
-    if (palavras.length < 2 || palavras.length > 6 || NAO_E_NOME.has(palavras[0]!.toLowerCase())) continue;
-    if (palavras.length >= 3 || todas.length > palavras.length || PRENOMES.has(semAcento(palavras[0]!))) return true;
+    if (palavras.length < 2) continue;
+    // Nome de pessoa tem até 6 palavras: o que vem antes disso é contexto (fica com as últimas).
+    const ultimas = palavras.slice(-6);
+    const temConectivo = todas.slice(todas.indexOf(ultimas[0]!)).some((p) => CONECTIVOS.has(p));
+    if (ultimas.length >= 3 || temConectivo || PRENOMES.has(semAcento(ultimas[0]!))) return true;
   }
   return false;
 }

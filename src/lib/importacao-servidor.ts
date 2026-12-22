@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { clienteAdministrativo } from "@/lib/supabase/admin";
 import { analisarPdf } from "@/lib/verificacao-pdf";
 import { tipoPelosBytes } from "../../supabase/functions/_shared/importacao";
+import { armazenamento, removerConfirmado } from "../../supabase/functions/_shared/limpeza";
 
 // Fase 2.5i · operações da importação que só o servidor do Liame faz, com a chave de serviço
 // (auditoria do PR #13). Nada de conteúdo do documento em log, resposta ou registro: só o tipo do
@@ -53,9 +54,11 @@ export async function verificarArquivos(arquivos: ArquivoRegistrado[]): Promise<
     });
     if (e) return "falha";
     if (sinal) {
-      // O original recusado sai do armazenamento já; se falhar, a limpeza diária tenta de novo.
-      const { error: r } = await admin.storage.from("importacao").remove([a.caminho]);
-      if (!r) await admin.rpc("arquivos_removidos", { p_ids: [a.id] });
+      // O original recusado sai do armazenamento já. Só é marcado como removido com ausência
+      // comprovada (I2 da conferência final, mesma garantia da limpeza diária); senão continua
+      // pendente, e a limpeza diária o pega (descartada com sinal).
+      const saiu = await removerConfirmado(armazenamento(admin.storage.from("importacao")), [a.caminho]);
+      if (Array.isArray(saiu) && saiu.includes(a.caminho)) await admin.rpc("arquivos_removidos", { p_ids: [a.id] });
       return "importacao_dados_pessoais";
     }
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type ArquivoVencido, limparOriginais } from "../../supabase/functions/_shared/limpeza";
+import { type ArquivoVencido, armazenamento, type Balde, limparOriginais, removerConfirmado } from "../../supabase/functions/_shared/limpeza";
 
 // I2 da auditoria do PR #13: o laço da Edge Function limpar-importacoes, com dublês do banco e do
 // Storage (arquivos fictícios).
@@ -72,5 +72,34 @@ describe("limpeza dos originais", () => {
     expect(r.ok).toBe(false);
     expect(r.completa).toBe(false);
     expect(r.removidos).toBeLessThan(1000);
+  });
+});
+
+describe("remoção confirmada sobre o Storage (I2 da conferência final: arquivo recusado)", () => {
+  // Bucket fictício: `presentes` é o que existe; remove devolve o que a resposta simula.
+  function balde(presentes: Set<string>, opcoes: { devolveVazio?: boolean; listaFalha?: boolean; apagaDeVerdade?: boolean } = {}): Balde {
+    return {
+      async remove(caminhos) {
+        const saiu = caminhos.filter((c) => presentes.has(c));
+        if (opcoes.apagaDeVerdade !== false) saiu.forEach((c) => presentes.delete(c));
+        return { data: opcoes.devolveVazio ? [] : saiu.map((name) => ({ name })), error: null };
+      },
+      async list(pasta, { search }) {
+        if (opcoes.listaFalha) return { data: null, error: { message: "falha" } };
+        return { data: [...presentes].filter((c) => c === `${pasta}/${search}`).map((c) => ({ name: c.slice(pasta.length + 1) })), error: null };
+      },
+    };
+  }
+  const C = "e/i/recusado.pdf";
+
+  it("resposta vazia sem erro com o arquivo ainda lá: não confirma (fica pendente para a limpeza diária)", async () => {
+    expect(await removerConfirmado(armazenamento(balde(new Set([C]), { devolveVazio: true, apagaDeVerdade: false })), [C])).toEqual([]);
+  });
+  it("resposta vazia sem erro, mas o arquivo de fato saiu: confirma pela conferência", async () => {
+    expect(await removerConfirmado(armazenamento(balde(new Set([C]), { devolveVazio: true })), [C])).toEqual([C]);
+  });
+  it("devolvido pelo Storage: confirma; conferência com erro: na dúvida, não confirma", async () => {
+    expect(await removerConfirmado(armazenamento(balde(new Set([C]))), [C])).toEqual([C]);
+    expect(await removerConfirmado(armazenamento(balde(new Set([C]), { devolveVazio: true, listaFalha: true })), [C])).toEqual([]);
   });
 });

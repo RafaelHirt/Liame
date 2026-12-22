@@ -6,7 +6,7 @@
 // seguro. Arquivos saem pela API do Storage (nunca por SQL).
 
 import { createClient } from "npm:@supabase/supabase-js@2.121.0";
-import { type ArquivoVencido, limparOriginais } from "../_shared/limpeza.ts";
+import { armazenamento, type ArquivoVencido, limparOriginais } from "../_shared/limpeza.ts";
 
 /**
  * Credencial própria da limpeza (I1 da auditoria do PR #13): um token aleatório que só serve para
@@ -50,22 +50,8 @@ Deno.serve(async (req) => {
         if (e) throw new Error(e.code);
         return (l ?? []) as ArquivoVencido[];
       },
-      async remover(caminhos) {
-        const { data: d, error: e } = await servico.storage.from("importacao").remove(caminhos);
-        if (e) return { erro: e.name };
-        // O Storage devolve os objetos efetivamente removidos (I2 da reauditoria).
-        return { removidos: (d ?? []).map((o: { name: string }) => o.name) };
-      },
-      async ausentes(caminhos) {
-        // Confere um a um, listando a pasta da importação pelo nome do arquivo.
-        const fora: string[] = [];
-        for (const c of caminhos) {
-          const i = c.lastIndexOf("/");
-          const { data: l, error: e } = await servico.storage.from("importacao").list(c.slice(0, i), { search: c.slice(i + 1), limit: 10 });
-          if (!e && !(l ?? []).some((o: { name: string }) => o.name === c.slice(i + 1))) fora.push(c);
-        }
-        return fora;
-      },
+      // I2 das reauditorias: só conta o que o Storage devolveu ou cuja ausência foi conferida.
+      ...armazenamento(servico.storage.from("importacao")),
       async marcar(ids) {
         const { data: n, error: e } = await servico.rpc("arquivos_removidos", { p_ids: ids });
         if (e) throw new Error(e.code);

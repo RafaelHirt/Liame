@@ -23,6 +23,51 @@ export type ResultadoLimpeza = { ok: boolean; removidos: number; falhas: number;
 
 export const LOTE_LIMPEZA = 100;
 
+/** O pedaço do cliente do Storage (um bucket) que a remoção confirmada usa. */
+export type Balde = {
+  remove(caminhos: string[]): PromiseLike<{ data: { name: string }[] | null; error: { name: string } | null }>;
+  list(pasta: string, opcoes: { search: string; limit: number }): PromiseLike<{ data: { name: string }[] | null; error: unknown }>;
+};
+
+/**
+ * remover/ausentes sobre um bucket do Storage. Usado pela limpeza diária (Edge Function) e pela
+ * remoção imediata do arquivo recusado no servidor do Liame (I2 das reauditorias do PR #13).
+ */
+export function armazenamento(b: Balde): Pick<DependenciasLimpeza, "remover" | "ausentes"> {
+  return {
+    async remover(caminhos) {
+      const { data, error } = await b.remove(caminhos);
+      if (error) return { erro: error.name };
+      // O Storage devolve os objetos efetivamente removidos, com o caminho completo.
+      return { removidos: (data ?? []).map((o) => o.name) };
+    },
+    async ausentes(caminhos) {
+      // Confere um a um, listando a pasta pelo nome do arquivo. Erro na consulta = dúvida = fica.
+      const fora: string[] = [];
+      for (const c of caminhos) {
+        const i = c.lastIndexOf("/");
+        const nome = c.slice(i + 1);
+        const { data, error } = await b.list(c.slice(0, i), { search: nome, limit: 10 });
+        if (!error && !(data ?? []).some((o) => o.name === nome)) fora.push(c);
+      }
+      return fora;
+    },
+  };
+}
+
+/**
+ * Remove e devolve só os caminhos com ausência comprovada: devolvidos pelo Storage como removidos,
+ * ou conferidos como inexistentes. Erro geral = nenhum confirmado.
+ */
+export async function removerConfirmado(d: Pick<DependenciasLimpeza, "remover" | "ausentes">, caminhos: string[]): Promise<{ erro: string } | string[]> {
+  const r = await d.remover(caminhos);
+  if ("erro" in r) return r;
+  const devolvidos = new Set(r.removidos);
+  const faltando = caminhos.filter((c) => !devolvidos.has(c));
+  const confirmados = new Set(faltando.length ? await d.ausentes(faltando) : []);
+  return caminhos.filter((c) => devolvidos.has(c) || confirmados.has(c));
+}
+
 export async function limparOriginais(d: DependenciasLimpeza, prazoMs: number): Promise<ResultadoLimpeza> {
   const inicio = d.agora();
   let cursor: string | null = null;
@@ -35,17 +80,14 @@ export async function limparOriginais(d: DependenciasLimpeza, prazoMs: number): 
     if (lote.length === 0) break;
     lotes++;
     cursor = lote[lote.length - 1]!.id;
-    const r = await d.remover(lote.map((a) => a.caminho));
+    const r = await removerConfirmado(d, lote.map((a) => a.caminho));
     if ("erro" in r) {
       falhas += lote.length;
       continue; // o lote fica para a próxima execução; os seguintes ainda são tentados
     }
-    // Só sai do banco o que tem ausência comprovada: devolvido como removido, ou conferido como
-    // inexistente. O resto continua pendente e volta na próxima execução.
-    const devolvidos = new Set(r.removidos);
-    const faltando = lote.filter((a) => !devolvidos.has(a.caminho)).map((a) => a.caminho);
-    const confirmados = new Set(faltando.length ? await d.ausentes(faltando) : []);
-    const saiu = lote.filter((a) => devolvidos.has(a.caminho) || confirmados.has(a.caminho));
+    // Só sai do banco o que tem ausência comprovada. O resto continua pendente e volta depois.
+    const confirmados = new Set(r);
+    const saiu = lote.filter((a) => confirmados.has(a.caminho));
     falhas += lote.length - saiu.length;
     if (saiu.length) removidos += await d.marcar(saiu.map((a) => a.id));
   }

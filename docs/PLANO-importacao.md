@@ -18,6 +18,13 @@ elas divergem do resto do plano, elas valem.
 | S1 acesso simultâneo | Trava por pessoa e arquivo antes da conferência dos 5 minutos. O registro representa uma **janela de acesso autorizado de 5 minutos**: aberturas dentro dela aparecem como um acesso. | concorrência: duas aberturas simultâneas, um registro |
 | S2 documentação | Máximo da reserva com imagens (US$ 2,17) e `count_tokens` transmitindo o documento, na migração, na Edge Function e aqui. | — |
 
+### Conferência final (251b52d, APROVAR COM AJUSTES): o que mudou
+
+| Ponto | Correção | Testes |
+|---|---|---|
+| I1 cargo antes do nome | Quando a sequência começa por cargo, caixa ou tabela, essas palavras são puladas e o nome é procurado no resto ("Gerente Administrativo Maria da Silva", "Enfermeira Ana Paula Costa"). Vocabulário de cargo ampliado (enfermagem, plantão, noturno…); só cargo continua passando. | unidade com PDFs fictícios reais: os dois casos do Codex e um em maiúsculas numa linha só; plano de cargos com "Tecnico de Enfermagem Plantao Noturno" e "Coordenador de Unidade Assistencial" passa |
+| I2 remoção imediata do recusado | A mesma garantia da limpeza diária, num código só (`armazenamento` + `removerConfirmado` em `_shared/limpeza.ts`): o arquivo recusado só é marcado como removido se o Storage o devolver ou se a ausência for conferida; senão fica pendente para a limpeza diária. | unidade: resposta vazia sem erro com o arquivo ainda lá não confirma; arquivo que saiu confirma pela conferência; conferência com erro não confirma. Conferido também contra o Storage do Supabase local |
+
 ### Requisito antes de clientes reais: OCR (decisão do Rafael)
 
 Organogramas costumam chegar como imagem. Hoje, em produção, imagem e PDF com página digitalizada
@@ -25,6 +32,10 @@ são recusados (a verificação de dados pessoais precisa do texto). **Antes de 
 para clientes reais**, entra uma verificação por OCR em segundo plano, sem etapa nova na tela. Não
 foi implementada nesta rodada: depende de decisão do Rafael (serviço, custo e onde o texto
 extraído passa).
+
+Caso para o teste do OCR (sugestão da conferência final): página digitalizada com cabeçalho ou
+rodapé em texto acima de 20 caracteres. Hoje ela conta como página com texto; o OCR deve conferir
+o conteúdo em imagem da página inteira.
 
 ### Medir na homologação (antes de produção)
 
