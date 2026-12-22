@@ -1060,6 +1060,23 @@ test("importação pela linha da unidade: destino fixo; a lista acompanha a leit
   await expect(linha).toHaveAttribute("data-importacao", "proposta", { timeout: 15_000 });
   await expect(linha).toContainText("Pronta para conferir");
 
+  // I1 da reauditoria em dd701f6: aba oculta, a leitura termina e o prazo vence; ao voltar, uma
+  // última consulta mostra o resultado (não "interrompida").
+  const aba = (oculta: boolean) =>
+    page.evaluate((o) => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => o });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, oculta);
+  await lendo(5);
+  await page.reload();
+  await expect(linha).toHaveAttribute("data-importacao", "lendo");
+  await aba(true);
+  await banco("update importacao set situacao = 'proposta' where id = $1", [importacao]);
+  await page.waitForTimeout(7_000);
+  await expect(linha).toHaveAttribute("data-importacao", "lendo");
+  await aba(false);
+  await expect(linha).toHaveAttribute("data-importacao", "proposta", { timeout: 10_000 });
+
   // Prazo vencido com a lista aberta: mostra "Leitura interrompida" e as consultas param.
   await lendo(6);
   await page.reload();

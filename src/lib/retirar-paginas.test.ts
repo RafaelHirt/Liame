@@ -259,6 +259,37 @@ describe("reauditoria do PR #14: reconstrução segura", () => {
     expect(latin1(r.bytes)).not.toContain(protocolo); // o fluxo comprimido do protocolo não foi junto
     expect(await diferenca(r.bytes, original, 1)).toBe(0);
   });
+  it("B1 (reauditoria em dd701f6): XMP de formulário e de imagem mantidos, com o e-mail em UTF-16, não vai junto", async () => {
+    const xmp = (t: string) => `<?xpacket?><x:xmpmeta><dc:creator>${t}</dc:creator></x:xmpmeta>`;
+    const be = Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(xmp("fulano@exemplo.test"), "utf16le").swap16()]).toString("latin1");
+    const le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(xmp("Fulano de Tal fulano@exemplo.test"), "utf16le")]).toString("latin1");
+    const px = "\xff\x00\x00\x00\x00\xff".repeat(2);
+    const original = pdfLivre(
+      [
+        FONTE,
+        stream(be, "/Type /Metadata /Subtype /XML "),
+        stream(le, "/Type /Metadata /Subtype /XML "),
+        stream(px, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Metadata 5 0 R "),
+        stream("BT /F1 11 Tf 40 760 Td (Organograma ficticio - Diretoria Geral) Tj ET", "/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Metadata 4 0 R /PieceInfo << /App << /Private (fulano@exemplo.test) >> >> /Resources << /Font << /F1 3 0 R >> >> "),
+        stream("/Fa Do q 200 0 0 200 150 300 cm /Im1 Do Q"),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 8 0 R /Resources << /XObject << /Fa 7 0 R /Im1 6 0 R >> >> >>",
+        stream(`BT /F1 11 Tf 40 760 Td (${ASSINATURAS[0]}) Tj 0 -15 Td (${ASSINATURAS[1]}) Tj 0 -15 Td (${ASSINATURAS[2]}) Tj ET`),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 10 0 R /Resources << /Font << /F1 3 0 R >> >> >>",
+      ],
+      [9, 11],
+    );
+    const r = await retirarPaginasComDados(original);
+    expect(r).toMatchObject({ ok: true, paginas: 1, retiradas: [{ pagina: 2 }] });
+    if (!r.ok) return;
+    const b = Buffer.from(r.bytes);
+    for (const t of ["fulano@exemplo.test", "Fulano de Tal"]) {
+      expect(b.includes(Buffer.from(t, "latin1"))).toBe(false);
+      expect(b.includes(Buffer.from(t, "utf16le"))).toBe(false);
+      expect(b.includes(Buffer.from(t, "utf16le").swap16())).toBe(false);
+    }
+    expect(latin1(r.bytes)).not.toContain("/Metadata");
+    expect(await diferenca(r.bytes, original, 1)).toBe(0);
+  });
 });
 
 describe("analisador de conteúdo", () => {

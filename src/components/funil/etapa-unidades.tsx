@@ -203,34 +203,51 @@ export function EtapaUnidades({
   const [importar, setImportar] = useState<string | null>(null);
   const podeImportar = entidade.situacao !== "suspensa";
   // Leitura em andamento: a linha passa para "Pronta para conferir" sozinha, sem recarregar a página.
-  // I2 da reauditoria do PR #14: uma consulta para todas as leituras, nada com a aba oculta, e a
-  // consulta para quando o prazo da tentativa vence (a linha mostra "Leitura interrompida").
+  // I2 e I1 das reauditorias do PR #14: uma consulta para todas as leituras, nada com a aba oculta.
+  // "Leitura interrompida" só depois que o SERVIDOR confirma que a leitura segue pendente com o
+  // prazo vencido: ao chegar o prazo (ou ao voltar para a aba), faz uma última consulta, que usa o
+  // prazo atualizado devolvido; se já terminou, a página atualiza e mostra o resultado.
   const router = useRouter();
-  const [agora, setAgora] = useState(() => Date.now());
-  const vencida = (i: ImportacaoFunil) => i.situacao === "lendo" && !!i.prazo && new Date(i.prazo).getTime() <= agora;
-  const situacaoNaLista = (i: ImportacaoFunil) => (vencida(i) ? "interrompida" : i.situacao);
+  const [interrompidas, setInterrompidas] = useState<Set<string>>(
+    // Dados recém-carregados do banco: lendo com prazo já vencido está interrompida.
+    () => new Set(importacoes.filter((i) => i.situacao === "lendo" && !!i.prazo && new Date(i.prazo).getTime() <= Date.now()).map((i) => i.id)),
+  );
+  const situacaoNaLista = (i: ImportacaoFunil) => (i.situacao === "lendo" && interrompidas.has(i.id) ? "interrompida" : i.situacao);
   const lendo = importacoes
-    .filter((i) => i.situacao === "lendo" && !vencida(i))
+    .filter((i) => i.situacao === "lendo" && !interrompidas.has(i.id))
     .map((i) => `${i.id}|${i.prazo ?? ""}`)
     .join(",");
   useEffect(() => {
     if (!lendo) return;
-    const acompanhadas = lendo.split(",").map((x) => {
-      const [id, prazo] = x.split("|");
-      return { id: id!, prazo: prazo ? new Date(prazo).getTime() : Infinity };
-    });
+    const prazos = new Map(
+      lendo.split(",").map((x) => {
+        const [id, prazo] = x.split("|");
+        return [id!, prazo ? new Date(prazo).getTime() : Infinity] as const;
+      }),
+    );
     let ativo = true;
-    const consultar = async () => {
-      if (document.hidden) return;
-      const vivas = acompanhadas.filter((a) => a.prazo > Date.now());
-      if (vivas.length < acompanhadas.length) setAgora(Date.now()); // vencida: a linha muda e a consulta para
-      if (!vivas.length) return;
-      const r = await situacaoImportacoes({ ids: vivas.map((a) => a.id) });
-      if (ativo && r.some((x) => x.situacao !== "lendo")) router.refresh();
+    let vence: ReturnType<typeof setTimeout> | undefined;
+    const agendarVencimento = () => {
+      if (vence) clearTimeout(vence);
+      const fim = Math.min(...prazos.values());
+      if (Number.isFinite(fim)) vence = setTimeout(consultar, Math.max(0, fim - Date.now()) + 500);
     };
+    async function consultar() {
+      if (document.hidden || !ativo) return;
+      const r = await situacaoImportacoes({ ids: [...prazos.keys()] });
+      if (!ativo) return;
+      if (r.some((x) => x.situacao !== "lendo")) return router.refresh();
+      const vencidas: string[] = [];
+      for (const x of r) {
+        const prazo = x.prazo ? new Date(x.prazo).getTime() : Infinity;
+        prazos.set(x.id, prazo);
+        if (prazo <= Date.now()) vencidas.push(x.id);
+      }
+      if (vencidas.length) setInterrompidas((s) => new Set([...s, ...vencidas]));
+      else agendarVencimento();
+    }
     const t = setInterval(consultar, 4000);
-    const fim = Math.min(...acompanhadas.map((a) => a.prazo));
-    const vence = Number.isFinite(fim) ? setTimeout(() => setAgora(Date.now()), Math.max(0, fim - Date.now()) + 500) : undefined;
+    agendarVencimento();
     const voltou = () => !document.hidden && consultar();
     document.addEventListener("visibilitychange", voltou);
     return () => {

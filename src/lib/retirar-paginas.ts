@@ -37,6 +37,10 @@ const CHAVES_DA_PAGINA = new Set(["Type", "Parent", "MediaBox", "CropBox", "Blee
 const TIPOS_DE_RECURSO = ["Font", "XObject", "ExtGState", "Pattern", "Shading", "ColorSpace", "Properties"] as const;
 type TipoRecurso = (typeof TIPOS_DE_RECURSO)[number];
 const latin1 = (b: Uint8Array) => new TextDecoder("latin1").decode(b);
+// B1 da reauditoria em dd701f6: metadados presos a recursos mantidos (XMP de formulário ou imagem,
+// dados privados de aplicativo, arquivos associados, ligações com a estrutura do documento) podem
+// carregar dados pessoais e não mudam o desenho: saem de todos os objetos antes da montagem.
+const CHAVES_DE_METADADOS = new Set(["Metadata", "PieceInfo", "LastModified", "AF", "OPI", "StructParent", "StructParents"]);
 
 export async function retirarPaginasComDados(original: Uint8Array): Promise<ResultadoRetirada> {
   const textos = await textosPorPagina(original);
@@ -387,6 +391,7 @@ async function montarSo(original: Uint8Array, manter: number[]): Promise<Uint8Ar
   const lib = await import("pdf-lib");
   const { PDFDocument, PDFName } = lib;
   const fonte = await PDFDocument.load(original, { updateMetadata: false });
+  tirarMetadados(lib, fonte.context);
   const estado = { visitados: new Set<unknown>(), alcancados: new Set<unknown>(), removeu: false };
   for (const i of manter) {
     const node = fonte.getPage(i).node;
@@ -397,6 +402,22 @@ async function montarSo(original: Uint8Array, manter: number[]): Promise<Uint8Ar
   const novo = await PDFDocument.create({ updateMetadata: false });
   for (const p of await novo.copyPages(fonte, manter)) novo.addPage(p);
   return novo.save({ useObjectStreams: false });
+}
+
+/** Tira as chaves de metadados de todo dicionário (também os embutidos em outros e os de fluxos). */
+function tirarMetadados(lib: PdfLib, ctx: PDFContext): void {
+  for (const [, obj] of ctx.enumerateIndirectObjects()) percorrerDicionarios(lib, obj, (d) => {
+    for (const k of d.keys()) if (CHAVES_DE_METADADOS.has(k.decodeText())) d.delete(k);
+  });
+}
+
+function percorrerDicionarios(lib: PdfLib, obj: unknown, fazer: (d: TPDFDict) => void): void {
+  const { PDFDict, PDFArray, PDFRawStream } = lib;
+  const d = obj instanceof PDFRawStream ? obj.dict : obj;
+  if (d instanceof PDFDict) {
+    fazer(d);
+    for (const [, v] of d.entries()) if (v instanceof PDFDict || v instanceof PDFArray) percorrerDicionarios(lib, v, fazer);
+  } else if (d instanceof PDFArray) for (const v of d.asArray()) if (v instanceof PDFDict || v instanceof PDFArray) percorrerDicionarios(lib, v, fazer);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -411,6 +432,14 @@ async function estruturaEnxuta(bytes: Uint8Array, paginas: number): Promise<bool
   const estado = { visitados: new Set<unknown>(), alcancados: new Set<unknown>(), removeu: false };
   for (const p of doc.getPages()) podar(lib, doc.context, p.node.Resources(), conteudoDaPagina(lib, doc.context, p.node), estado);
   if (estado.removeu) return false;
+  let comMetadados = false;
+  for (const [, obj] of doc.context.enumerateIndirectObjects())
+    percorrerDicionarios(lib, obj, (d) => {
+      if (d.keys().some((k) => CHAVES_DE_METADADOS.has(k.decodeText()))) comMetadados = true;
+      const tipo = d.lookup(PDFName.of("Type"));
+      if (tipo === PDFName.of("Metadata") || tipo === PDFName.of("EmbeddedFile") || tipo === PDFName.of("Filespec")) comMetadados = true;
+    });
+  if (comMetadados) return false;
   for (const [, obj] of doc.context.enumerateIndirectObjects()) {
     if (!(obj instanceof PDFRawStream)) continue;
     const sub = obj.dict.lookup(PDFName.of("Subtype"));
@@ -463,7 +492,7 @@ async function semTextoExclusivo(bytes: Uint8Array, exclusivos: string[]): Promi
       } catch {
         continue; // imagem (DCT/JPX): os bytes crus já entram na conferência
       }
-      partes.push(latin1(dados));
+      partes.push(latin1(dados), ...utf16TodasAsFormas(dados));
       try {
         analisarConteudo(dados).strings.forEach(strings);
       } catch {
@@ -473,6 +502,13 @@ async function semTextoExclusivo(bytes: Uint8Array, exclusivos: string[]): Promi
   }
   const tudo = partes.join("\n").toLowerCase();
   return !exclusivos.some((f) => tudo.includes(f.toLowerCase()));
+}
+
+/** O fluxo lido como UTF-16 nas duas ordens de bytes e nos dois alinhamentos (XMP, textos soltos). */
+function utf16TodasAsFormas(b: Uint8Array): string[] {
+  const out: string[] = [];
+  for (const rotulo of ["utf-16be", "utf-16le"]) for (const ini of [0, 1]) out.push(new TextDecoder(rotulo).decode(b.subarray(ini, ini + ((b.length - ini) & ~1))));
+  return out;
 }
 
 /** c) e d) Cada página mantida desenha exatamente o que desenhava e tem o mesmo texto, sem sinal. */
