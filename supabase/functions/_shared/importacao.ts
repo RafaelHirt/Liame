@@ -291,6 +291,37 @@ function cpfValido(digitos: string): boolean {
  * Procura sinais de dados pessoais no texto extraído do PDF, antes do envio. Devolve o motivo ou
  * null. É uma proteção contra engano (o aviso na tela vale para imagens, que não têm texto).
  */
+// Remuneração individual (B2 da auditoria do PR #13): linha com valor em dinheiro e algo que
+// parece nome de pessoa (2 a 6 palavras com inicial maiúscula, sem começar por palavra de cargo,
+// caixa ou tabela). Tabela de cargos com salário por cargo não é dado pessoal e passa.
+const NAO_E_NOME = new Set(
+  (
+    "gerente gerência gerencia diretor diretora diretoria coordenador coordenadora coordenação coordenacao núcleo nucleo setor " +
+    "serviço servico unidade hospital total subtotal salário salario piso nível nivel classe cargo cargos função funcao faixa " +
+    "referência referencia jornada carga enfermeiro enfermeira técnico técnica tecnico tecnica auxiliar assistente analista " +
+    "médico médica medico medica supervisor supervisora chefe encarregado encarregada agente operador operadora motorista " +
+    "recepcionista farmacêutico farmacêutica farmaceutico fisioterapeuta nutricionista psicólogo psicóloga psicologo assessor " +
+    "assessora secretário secretária secretario secretaria presidente conselheiro conselho superintendente superintendência " +
+    "plano tabela anexo valor valores remuneração remuneracao vencimento vencimentos adicional gratificação gratificacao " +
+    "insalubridade periculosidade benefício beneficio auxílio auxilio vale ajuda bolsa residente residência residencia mês mes"
+  ).split(" "),
+);
+const CONECTIVOS = new Set(["da", "de", "do", "das", "dos", "e"]);
+const DINHEIRO = /R\$\s?\d{1,3}(\.\d{3})*(,\d{2})?|\b\d{1,3}(\.\d{3})+,\d{2}\b/;
+
+function pareceNome(trecho: string): boolean {
+  for (const m of trecho.matchAll(/(?:[A-ZÁÂÃÉÊÍÓÔÕÚÇ][a-záâãéêíóôõúç]+(?:\s+(?:d[aeo]s?|e)\s+|\s+)){1,5}[A-ZÁÂÃÉÊÍÓÔÕÚÇ][a-záâãéêíóôõúç]+/g)) {
+    const palavras = m[0].split(/\s+/).filter((p) => !CONECTIVOS.has(p));
+    if (palavras.length >= 2 && !NAO_E_NOME.has(palavras[0]!.toLowerCase())) return true;
+  }
+  return false;
+}
+
+/**
+ * Sinais fortes de dados pessoais no texto de um PDF. Roda no navegador (aviso imediato, o arquivo
+ * nem sobe) e de novo no servidor do Liame sobre os bytes armazenados, antes de qualquer envio à
+ * IA (B2 da auditoria do PR #13). Devolve o tipo do sinal (nunca o trecho encontrado).
+ */
 export function sinaisDeDadosPessoais(textoPdf: string): string | null {
   const t = textoPdf.replace(/\s+/g, " ");
   for (const m of t.matchAll(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g)) {
@@ -301,5 +332,10 @@ export function sinaisDeDadosPessoais(textoPdf: string): string | null {
   const telefones = new Set([...t.matchAll(/\(?\b\d{2}\)?\s?9?\d{4}-?\d{4}\b/g)].map((m) => m[0].replace(/\D/g, "")));
   if (telefones.size >= 5) return "telefones";
   if ([...t.matchAll(/matr[íi]cula\s*:?\s*\d{4,}/gi)].length >= 3) return "matrículas";
+  if (/\b(contracheque|holerite|folha de pagamento|proventos)\b/i.test(t) && (t.match(new RegExp(DINHEIRO, "g")) ?? []).length >= 3) {
+    return "remuneração individual";
+  }
+  const linhas = textoPdf.split(/\r?\n/).filter((l) => DINHEIRO.test(l) && pareceNome(l));
+  if (linhas.length >= 3) return "remuneração individual";
   return null;
 }

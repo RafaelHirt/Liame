@@ -4,17 +4,19 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { mensagemDeErro } from "@/lib/erros";
 import { MENSAGEM_INICIO, type Pendencia } from "@/lib/importacao";
+import { verificarArquivos } from "@/lib/importacao-servidor";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import { LIMITE_ARQUIVO, TIPOS_ACEITOS } from "../../../../../../supabase/functions/_shared/importacao";
 
 // Ações da importação com IA (Fase 2.5i). O banco confere permissão, entidade e situação em cada
-// função; aqui só a forma dos dados. Nenhum conteúdo de documento passa por estas ações: os
-// arquivos vão do navegador direto ao Storage privado, no caminho que o banco definiu.
+// função; aqui só a forma dos dados. Os arquivos vão do navegador direto ao Storage privado, no
+// caminho que o banco definiu; antes de fechar o envio, o servidor do Liame verifica os bytes
+// armazenados (B2 da auditoria do PR #13). Nenhum conteúdo de documento volta nas respostas.
 
 export type ResultadoImportacao =
   | { ok: true; mensagem?: string; id?: string; caminho?: string; anterior?: string | null; conflitos?: undefined }
-  | { ok: false; mensagem: string; conflitos?: Pendencia[] };
+  | { ok: false; mensagem: string; conflitos?: Pendencia[]; motivo?: string; seguir?: boolean };
 
 const uuid = z.uuid();
 const falha = (mensagem: string, conflitos?: Pendencia[]): ResultadoImportacao => ({ ok: false, mensagem, conflitos });
@@ -87,12 +89,24 @@ export async function confirmarEnvio(entrada: { importacao_id: string }): Promis
   const r = uuid.safeParse(entrada.importacao_id);
   if (!r.success) return falha("Pedido inválido.");
   const supabase = await cliente();
+  // Verificação independente do navegador, sobre o que ficou no armazenamento (B2).
+  const { data: arquivos, error: e } = await supabase
+    .from("importacao_arquivo")
+    .select("id, caminho, tipo, bytes, sha256")
+    .eq("importacao_id", r.data)
+    .is("removido_em", null)
+    .is("verificado_em", null);
+  if (e) return falha("Não foi possível conferir os arquivos. Tente de novo.");
+  const problema = await verificarArquivos(arquivos ?? []);
+  if (problema) return falha(MENSAGEM_INICIO[problema] ?? "Não foi possível conferir os arquivos. Tente de novo.");
   const { data, error } = await supabase.rpc("confirmar_envio", { p_importacao: r.data });
   const x = recusa(error, data);
   if (x) return x;
   const anterior = ((data as { anterior?: string | null }).anterior ?? null) as string | null;
   if (anterior) return { ok: true, anterior };
-  return lerImportacao({ importacao_id: r.data });
+  // Envio fechado: se a leitura não começar, a tela da importação mostra o motivo e oferece ler de novo.
+  const leitura = await lerImportacao({ importacao_id: r.data });
+  return leitura.ok ? leitura : { ...leitura, seguir: true };
 }
 
 /** Pede a leitura à Edge Function com o token desta sessão (ela confere tudo de novo no banco). */
@@ -110,7 +124,11 @@ export async function lerImportacao(entrada: { importacao_id: string }): Promise
       // resposta sem JSON
     }
     refresh();
-    return falha(MENSAGEM_INICIO[erro] ?? "O serviço de leitura não respondeu. Tente de novo em instantes.");
+    return {
+      ok: false,
+      mensagem: MENSAGEM_INICIO[erro] ?? "O serviço de leitura não respondeu. Tente de novo em instantes.",
+      motivo: MENSAGEM_INICIO[erro] ? erro : "servico",
+    };
   }
   void data;
   refresh();

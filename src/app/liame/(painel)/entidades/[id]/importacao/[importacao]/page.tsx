@@ -6,6 +6,7 @@ import { ProvedorAviso } from "@/components/funil/comum";
 import { ConferenciaImportacao, type DadosConferencia } from "@/components/funil/conferencia";
 import { Carregando } from "@/components/ui";
 import type { AreaRef, Conferencia, FalhaLeitura, SituacaoImportacao } from "@/lib/importacao";
+import { caixasDoDestino, unidadesAtivas } from "@/lib/importacao-dados";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import type { Proposta } from "../../../../../../../../supabase/functions/_shared/importacao";
@@ -14,9 +15,16 @@ export const metadata: Metadata = { title: "Importação · Ambiente Liame" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function Conteudo({ params }: { params: Promise<{ id: string; importacao: string }> }) {
+async function Conteudo({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string; importacao: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   await obterSessaoLiame();
   const { id, importacao } = await params;
+  const { motivo } = await searchParams;
   if (!UUID.test(id) || !UUID.test(importacao)) notFound();
   const supabase = await criarClienteServidor();
   // RLS: só quem configura a entidade vê a importação e os arquivos.
@@ -30,9 +38,9 @@ async function Conteudo({ params }: { params: Promise<{ id: string; importacao: 
 
   const [entidade, unidades, areas, arquivos, tentativa, versao, anterior] = await Promise.all([
     supabase.from("entidade").select("id, sigla, nome, situacao").eq("id", id).single(),
-    supabase.from("unidade").select("id, sigla, nome, ativa").eq("entidade_id", id).order("sigla"),
-    supabase.from("area").select("id, sigla, nome, unidade_id, ativa, e_diretoria, e_diretoria_executiva").eq("entidade_id", id).eq("ativa", true).order("sigla").limit(2000),
-    supabase.from("importacao_arquivo").select("id, papel, nome, tipo, caminho, removido_em").eq("importacao_id", importacao).order("enviado_em"),
+    unidadesAtivas(supabase, id),
+    caixasDoDestino(supabase, id, imp.criar_unidade ? { tipo: "nova_unidade", unidade_id: null } : { tipo: imp.unidade_id ? "unidade" : "corporativo", unidade_id: imp.unidade_id }),
+    supabase.from("importacao_arquivo").select("id, papel, nome, tipo, removido_em").eq("importacao_id", importacao).order("enviado_em"),
     imp.tentativa_atual
       ? supabase.from("importacao_tentativa").select("situacao, prazo, falha_tipo").eq("id", imp.tentativa_atual).maybeSingle()
       : Promise.resolve({ data: null }),
@@ -51,27 +59,18 @@ async function Conteudo({ params }: { params: Promise<{ id: string; importacao: 
           .maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
-  if (entidade.error || unidades.error || areas.error || arquivos.error) throw new Error("Não foi possível carregar a importação.");
+  if (entidade.error || arquivos.error) throw new Error("Não foi possível carregar a importação.");
 
-  // Documento original ao lado da conferência: URL assinada de 5 minutos, com o acesso registrado
-  // antes (LGPD). Sem registro, sem URL.
-  let visiveis = (arquivos.data ?? []).filter((a) => !a.removido_em);
-  if (visiveis.length) {
-    const acesso = await supabase.rpc("registrar_acesso_importacao", { p_importacao: importacao });
-    if (acesso.error || (acesso.data as { ok?: boolean } | null)?.ok !== true) visiveis = [];
-  }
-  const urls = visiveis.length
-    ? await supabase.storage.from("importacao").createSignedUrls(
-        visiveis.map((a) => a.caminho as string),
-        300,
-      )
-    : { data: [] };
+  // Documento original (B1 e I6 da auditoria do PR #13): a página não abre nada nem registra nada.
+  // O endereço abaixo é do servidor do Liame, que registra o acesso e só então entrega os bytes;
+  // a tela só o carrega quando a conferência aparece.
+  const visiveis = (arquivos.data ?? []).filter((a) => !a.removido_em);
 
-  const destinoAreas: AreaRef[] = (areas.data ?? [])
-    .filter((a) => (imp.criar_unidade ? false : a.unidade_id === imp.unidade_id))
+  const destinoAreas: AreaRef[] = areas
     .map((a) => ({ id: a.id, sigla: a.sigla, nome: a.nome, unidade_id: a.unidade_id, diretoria: a.e_diretoria || a.e_diretoria_executiva }));
 
   const dados: DadosConferencia = {
+    motivo: typeof motivo === "string" && /^[a-z_]{1,40}$/.test(motivo) ? motivo : null,
     entidade: entidade.data as DadosConferencia["entidade"],
     importacao: {
       id: imp.id,
@@ -84,14 +83,14 @@ async function Conteudo({ params }: { params: Promise<{ id: string; importacao: 
       anterior: (anterior.data as { id: string } | null)?.id ?? null,
     },
     tentativa: (tentativa.data as { situacao: string; prazo: string; falha_tipo: FalhaLeitura | null } | null) ?? null,
-    unidades: (unidades.data ?? []).filter((u) => u.ativa).map((u) => ({ id: u.id, sigla: u.sigla, nome: u.nome })),
+    unidades,
     areas: destinoAreas,
-    arquivos: visiveis.map((a, n) => ({
+    arquivos: visiveis.map((a) => ({
       id: a.id,
       papel: a.papel as "organograma" | "cargos",
       nome: (a.nome as string | null) ?? (a.papel === "cargos" ? "Plano de cargos" : "Organograma"),
       tipo: a.tipo as string,
-      url: urls.data?.[n]?.signedUrl ?? null,
+      url: `/liame/entidades/${id}/importacao/${importacao}/arquivo/${a.id}`,
     })),
   };
 
@@ -109,10 +108,10 @@ async function Conteudo({ params }: { params: Promise<{ id: string; importacao: 
   );
 }
 
-export default function PaginaImportacao({ params }: PageProps<"/liame/entidades/[id]/importacao/[importacao]">) {
+export default function PaginaImportacao({ params, searchParams }: PageProps<"/liame/entidades/[id]/importacao/[importacao]">) {
   return (
     <Suspense fallback={<Carregando />}>
-      <Conteudo params={params} />
+      <Conteudo params={params} searchParams={searchParams} />
     </Suspense>
   );
 }

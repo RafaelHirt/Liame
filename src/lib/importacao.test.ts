@@ -89,6 +89,15 @@ describe("barreira de dados pessoais (B1)", () => {
     expect(sinaisDeDadosPessoais("Matrícula 12345, matrícula: 23456, Matricula 34567")).toBe("matrículas");
     expect(sinaisDeDadosPessoais("Diretoria Geral → Gerência Administrativa → Compras")).toBeNull();
   });
+
+  it("B2 da auditoria do PR #13: remuneração individual barra; salário por cargo passa", () => {
+    const individual = ["Maria da Silva Souza R$ 5.432,10", "Joana Pereira Lima 4.100,00", "Ana Costa R$ 3.900,00"].join("\n");
+    expect(sinaisDeDadosPessoais(individual)).toBe("remuneração individual");
+    const porCargo = ["Gerente Administrativo R$ 9.000,00", "Enfermeiro Supervisor R$ 6.500,00", "Técnico de Enfermagem R$ 3.200,00", "Auxiliar Administrativo R$ 2.100,00"].join("\n");
+    expect(sinaisDeDadosPessoais(porCargo)).toBeNull();
+    expect(sinaisDeDadosPessoais("Folha de pagamento: 1.000,00; 2.000,00; 3.000,00")).toBe("remuneração individual");
+    expect(sinaisDeDadosPessoais("Tabela salarial: Nível I 2.000,00 Nível II 2.500,00 Nível III 3.000,00")).toBeNull();
+  });
 });
 
 describe("arquivo e custo", () => {

@@ -42,6 +42,7 @@ type Inicio = {
   tentativa: string;
   modelo: string;
   max_tokens: number;
+  reserva_usd: number;
   ambiente: string;
   destino: Destino;
   arquivos: Arquivo[];
@@ -112,6 +113,21 @@ function propostaSimulada(destino: Destino): Proposta {
 async function lerComIa(inicio: Inicio, arquivos: ArquivoLido[], chave: string): Promise<Resultado> {
   // Sem retentativa automática: uma falha de rede depois do envio pode já ter sido cobrada (I2).
   const cliente = new Anthropic({ apiKey: chave, maxRetries: 0, timeout: 6 * 60 * 1000 });
+  // deno-lint-ignore no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const messages = [{ role: "user" as const, content: montarConteudo(arquivos, inicio.destino, inicio.siglas) as any }];
+  const output_config = { effort: "high" as const, format: { type: "json_schema" as const, schema: ESQUEMA_PROPOSTA } };
+  // I3 da auditoria do PR #13: conta os tokens exatos (sem custo) e não envia se a leitura puder
+  // passar da reserva feita para este conjunto de arquivos, ao maior preço por token (US$ 5 / 25).
+  try {
+    // O esquema da resposta entra na margem de 10% e nos 10 mil tokens fixos da reserva.
+    const contagem = await cliente.messages.countTokens({ model: inicio.modelo, system: INSTRUCOES, messages });
+    const teto = (contagem.input_tokens * 1.1 * 5 + inicio.max_tokens * 25) / 1_000_000;
+    if (teto > inicio.reserva_usd) return { falha: "limite", custo: 0 };
+  } catch (e) {
+    if (e instanceof Anthropic.APIError && e.status === 413) return { falha: "limite", custo: 0 };
+    return { falha: "tecnica", custo: 0 };
+  }
   try {
     const stream = cliente.beta.messages.stream({
       model: inicio.modelo,
@@ -119,11 +135,9 @@ async function lerComIa(inicio: Inicio, arquivos: ArquivoLido[], chave: string):
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
       thinking: { type: "adaptive" },
-      output_config: { effort: "high", format: { type: "json_schema", schema: ESQUEMA_PROPOSTA } },
+      output_config,
       system: INSTRUCOES,
-      // deno-lint-ignore no-explicit-any
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      messages: [{ role: "user", content: montarConteudo(arquivos, inicio.destino, inicio.siglas) as any }],
+      messages,
     });
     const m = await stream.finalMessage();
     const usouReserva = (m.usage.iterations ?? []).some((i: { type: string }) => i.type === "fallback_message");

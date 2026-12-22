@@ -827,6 +827,29 @@ function pdfComTexto(linhas: string[]): Buffer {
   return Buffer.from(pdf, "latin1");
 }
 
+/** PDF fictício com várias páginas iguais (para o limite de páginas por importação). */
+function pdfComPaginas(paginas: number, texto: string): Buffer {
+  const conteudo = `BT /F1 12 Tf 50 750 Td (${texto}) Tj ET`;
+  const kids = Array.from({ length: paginas }, (_, i) => `${i + 5} 0 R`).join(" ");
+  const objetos = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${kids}] /Count ${paginas} >>`,
+    `<< /Length ${conteudo.length} >>\nstream\n${conteudo}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ...Array.from({ length: paginas }, () => "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 3 0 R /Resources << /Font << /F1 4 0 R >> >> >>"),
+  ];
+  let pdf = "%PDF-1.4\n";
+  const pos: number[] = [];
+  objetos.forEach((o, i) => {
+    pos.push(pdf.length);
+    pdf += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objetos.length + 1}\n0000000000 65535 f \n${pos.map((p) => `${String(p).padStart(10, "0")} 00000 n \n`).join("")}`;
+  pdf += `trailer\n<< /Size ${objetos.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf, "latin1");
+}
+
 // No fim do arquivo: cria muitas linhas no registro, e os testes acima conferem a primeira página dele.
 test("importação com IA (simulada): lê o organograma, confere e cria a unidade", async ({ page }) => {
   test.setTimeout(180_000);
@@ -852,7 +875,21 @@ test("importação com IA (simulada): lê o organograma, confere e cria a unidad
   await expect(page.getByText("parece ter dados pessoais (CPF)")).toBeVisible();
   const [antes] = await banco<{ n: number }>("select count(*)::int as n from importacao where entidade_id = $1", [entidadeId]);
   expect(antes?.n).toBe(0);
+  const [verificados] = await banco<{ n: number }>("select count(*)::int as n from importacao_arquivo where entidade_id = $1", [entidadeId]);
+  expect(verificados?.n).toBe(0);
   await page.getByRole("button", { name: "Tirar lista.pdf" }).click();
+
+  // S2 e I3 da auditoria do PR #13: o servidor recusa mais de 60 páginas somadas; o motivo aparece
+  // na hora, na própria janela, e os arquivos escolhidos continuam lá.
+  await page.getByLabel("Escolher arquivos para importar").setInputFiles([
+    { name: "parte-1.pdf", mimeType: "application/pdf", buffer: pdfComPaginas(31, "Organograma parte 1 (ficticio)") },
+    { name: "parte-2.pdf", mimeType: "application/pdf", buffer: pdfComPaginas(31, "Organograma parte 2 (ficticio)") },
+  ]);
+  await page.getByRole("button", { name: "Enviar e ler" }).click();
+  await expect(page.getByText("Até 60 páginas por importação")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Tirar parte-2.pdf" })).toBeVisible();
+  await page.getByRole("button", { name: "Tirar parte-1.pdf" }).click();
+  await page.getByRole("button", { name: "Tirar parte-2.pdf" }).click();
 
   // Organograma institucional (fictício): envio direto ao armazenamento e leitura simulada.
   await page.getByLabel("Escolher arquivos para importar").setInputFiles({
@@ -890,7 +927,15 @@ test("importação com IA (simulada): lê o organograma, confere e cria a unidad
     [entidadeId],
   );
   expect(reg.find((r) => r.operacao === "importacao.leitura")?.autor_tipo).toBe("ia");
-  expect(reg.some((r) => r.operacao === "importacao.ver_documento")).toBe(true);
+  // B1 e I6: um registro por documento efetivamente aberto, nenhum durante o acompanhamento da leitura.
+  expect(reg.filter((r) => r.operacao === "importacao.ver_documento")).toHaveLength(1);
+  // B2: o arquivo lido foi verificado no servidor (hash igual ao declarado, páginas, com texto, sem sinal).
+  const verif = await banco<{ ok: boolean; paginas: number; sem_texto: boolean; sinal: string | null }>(
+    `select f.sha256_verificado = f.sha256 as ok, f.paginas, f.sem_texto, f.sinal from importacao_arquivo f
+       join importacao i on i.id = f.importacao_id where i.entidade_id = $1 and i.situacao = 'aplicada'`,
+    [entidadeId],
+  );
+  expect(verif).toEqual([{ ok: true, paginas: 1, sem_texto: false, sinal: null }]);
   expect(reg.find((r) => r.operacao === "importacao.leitura")?.depois).not.toContain("Gerência");
   await page.goto(`/liame/registro?entidade=${entidadeId}`);
   await expect(page.locator('[data-operacao="importacao.leitura"]').first()).toContainText("Liame (IA)");

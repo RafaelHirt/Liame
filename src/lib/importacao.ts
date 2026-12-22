@@ -206,6 +206,14 @@ export const MENSAGEM_INICIO: Record<string, string> = {
   configuracao: "Configuração inválida do serviço de leitura.",
   sem_sessao: "Sua sessão expirou. Entre de novo.",
   sem_permissao: "Sem permissão para importar nesta entidade.",
+  importacao_d20:
+    "Em produção, a leitura com IA fica desligada até a base legal, o contrato e a retenção estarem conferidos (D20). Cadastre à mão.",
+  importacao_sem_texto:
+    "Imagem ou PDF digitalizado: em produção, só PDF com texto pode ir para a leitura (a verificação de dados pessoais precisa do texto).",
+  importacao_arquivo_alterado: "O arquivo armazenado não confere com o enviado. Envie de novo.",
+  importacao_dados_pessoais:
+    "O documento parece ter dados pessoais (por exemplo CPF, contatos, matrículas ou remuneração individual). A importação foi descartada e o arquivo, apagado. Envie só o organograma ou o plano de cargos, sem dados de pessoas.",
+  verificacao_indisponivel: "A verificação dos arquivos não está configurada neste ambiente. Cadastre à mão.",
 };
 
 /** Situação para a tela: uma leitura em andamento com prazo vencido aparece como interrompida. */

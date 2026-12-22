@@ -1,8 +1,11 @@
-# Retenção da importação com IA (2.5i; I2 e I3 da reauditoria): uma vez por dia chama a Edge
-# Function limpar-importacoes, que descarta importações abandonadas, limpa proposta, conferência e
-# nomes de arquivo depois de 7 dias e apaga do armazenamento os arquivos de importações encerradas.
-# A função só aceita a chave de serviço; ela fica no segredo SUPABASE_SECRET_KEY do ambiente
-# "supabase" do GitHub (nunca no repositório).
+# Retenção da importação com IA (2.5i; I2 e I3 da reauditoria; I1 e I2 da auditoria do PR #13): uma
+# vez por dia chama a Edge Function limpar-importacoes, que encerra leituras abandonadas, descarta
+# importações paradas, limpa proposta, conferência e nomes de arquivo depois de 7 dias e apaga do
+# armazenamento todos os originais vencidos. Falha em qualquer arquivo = execução com erro.
+#
+# Ambiente PRÓPRIO do GitHub, "supabase-limpeza" (sem aprovação manual, só a main), separado do
+# ambiente "supabase", que publica funções e exige aprovação do Rafael. A credencial é o token da
+# limpeza (segredo LIMPEZA_TOKEN): só chama esta função, sem acesso ao banco nem ao Storage.
 name: Limpeza das importações
 
 on:
@@ -13,20 +16,24 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: limpeza-importacoes
+  cancel-in-progress: false
+
 jobs:
   limpar:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: supabase
+    environment: supabase-limpeza
     env:
       SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
-      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      LIMPEZA_TOKEN: ${{ secrets.LIMPEZA_TOKEN }}
     steps:
       - name: Conferir configuração
         run: |
-          [ -n "$SUPABASE_SECRET_KEY" ] || { echo "Falta o segredo SUPABASE_SECRET_KEY no ambiente supabase"; exit 1; }
-          [[ "$SUPABASE_PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "Falta a variável SUPABASE_PROJECT_REF"; exit 1; }
+          [ ${#LIMPEZA_TOKEN} -ge 32 ] || { echo "Falta o segredo LIMPEZA_TOKEN (32+ caracteres) no ambiente supabase-limpeza"; exit 1; }
+          [[ "$SUPABASE_PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "Falta a variável SUPABASE_PROJECT_REF no ambiente supabase-limpeza"; exit 1; }
       - name: Chamar limpar-importacoes
         run: |
           curl --fail-with-body -sS -X POST "https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/limpar-importacoes" \
-            -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}" -H "apikey: ${SUPABASE_SECRET_KEY}" \
-            -H "Content-Type: application/json" -d '{}'
+            -H "Authorization: Bearer ${LIMPEZA_TOKEN}" -H "Content-Type: application/json" -d '{}'

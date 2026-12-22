@@ -1,9 +1,26 @@
-# Fase 2.5i · Importação do organograma e dos cargos com IA (PLANO v3, implementado no PR A)
+# Fase 2.5i · Importação do organograma e dos cargos com IA (PLANO v4, implementado no PR A)
 
 v1 auditado pelo Codex em 006c22f: PEDIR MUDANÇAS (B1–B3, I1–I6, S1–S3). v2 (085629e) reauditada:
 APROVAR COM AJUSTES (I1–I4, S1–S2), com autorização para implementar o PR A. A v3 registra como os
 ajustes entraram no código (seção "Reauditoria da v2" logo abaixo) e os dois desvios da v2. As
-seções seguintes continuam valendo onde não foram substituídas.
+seções seguintes continuam valendo onde não foram substituídas. A v4 registra a auditoria do PR #13
+(15660a7, PEDIR MUDANÇAS) na seção logo abaixo; onde ela diverge do resto do plano, ela vale.
+
+## Auditoria do PR #13 (15660a7): o que mudou
+
+| Ponto | Correção | Testes |
+|---|---|---|
+| B1 leitura direta do Storage | Sem política de leitura para usuários no bucket `importacao` (`pode_ler_arquivo` removida). Único caminho: a rota do servidor `…/importacao/[importacao]/arquivo/[arquivo]` chama `registrar_acesso_arquivo` com a sessão de quem pede (confere usuário, entidade e arquivo e grava o acesso) e só então busca os bytes com a chave de serviço. Sem registro, sem documento (403). Sem cache. | banco: administrador legítimo não lê `storage.objects`; função grava antes de devolver; recusa registrada; arquivo removido; E2E: um registro por documento aberto |
+| B2 barreira só no navegador | Verificação independente no **servidor do Liame** (ação do Next, Node, sem o limite de CPU da Edge Function) antes de fechar o envio: baixa os bytes armazenados, confere tamanho, tipo pelos bytes, SHA-256, páginas, texto e sinais de dados pessoais (agora com **remuneração individual**: linha com valor em dinheiro e nome de pessoa; contracheque/holerite/folha com valores). `registrar_verificacao` (só chave de serviço). Com sinal: importação descartada, arquivo apagado na hora, registro só com o tipo do sinal. `confirmar_envio` e `iniciar_leitura` exigem verificação sem sinal e com hash igual ao declarado. **Política de digitalizados:** imagem ou PDF sem texto verificável vai para a leitura só em homologação (documentos fictícios ou públicos, D20); em produção é recusado até existir verificação por OCR. **D20 no banco:** em produção nada vai para a IA enquanto `plataforma_config.ia_dados_reais` for falso (o Rafael liga por SQL depois de conferir base legal, contrato, acordo com a Anthropic e retenção). Texto do aviso corrigido: o original fica guardado, com acesso registrado, até os prazos de retenção. Sem caixa de confirmação. | unidade: remuneração individual barra, salário por cargo passa; banco: só serviço verifica, sinal descarta, hash diferente, D20 e sem texto em produção; E2E: arquivo lido verificado no servidor |
+| I1 ambientes | Limpeza no ambiente próprio `supabase-limpeza` (sem aprovação, só `main`), com credencial própria `LIMPEZA_TOKEN` (só chama a função; sem acesso ao banco nem ao Storage). Publicação continua no `supabase`, com aprovação do Rafael. | CI: limpeza recusa outra credencial (401) e roda com o token |
+| I2 limpeza | `retencao_importacoes` encerra leituras vencidas abandonadas. `arquivos_para_remover` em lotes por cursor, sem limite fixo; a função percorre tudo até acabar ou até o tempo; confere cada erro; lote que falha não é marcado e volta na próxima execução; resposta 500 e registro `importacao.limpeza` em qualquer falha (a execução do GitHub falha). `arquivos_removidos` só registra o que mudou agora (repetir é seguro). **Fim de contrato (D18):** `encerrar_retencao_entidade` (equipe, segundo fator, justificativa) marca os originais das importações aplicadas para sair na próxima limpeza; o registro fica. | banco: tentativa abandonada expira; 1.105 arquivos por cursor; fim de contrato; repetição; unidade: falha parcial do Storage, mais de 1.000 arquivos, tempo esgotado |
+| I3 reserva | Até **60 páginas por importação** (soma dos PDFs, conferida no servidor). Reserva calculada pelo conjunto: 10 mil tokens fixos + 4 mil por página + 6 mil por imagem + 32 mil de saída, a US$ 5/25 por milhão (máximo US$ 2,05). Antes de enviar, a Edge Function conta os tokens exatos (`count_tokens`, sem custo) e não envia se puder passar da reserva. | banco: reserva de 60 páginas = 2,05; concorrência: duas importações disputando o restante do teto, só uma reserva |
+| I4 autorização depois das travas | `aplicar_importacao` confere de novo permissão e suspensão depois das travas (importação, estrutura e linha da entidade em `for share`). | concorrência com duas sessões: suspensão gravada durante a espera; conta da equipe desativada durante a espera |
+| I5 caixas na conferência | Caixas só do destino, filtradas no banco, todas as páginas, ordem `sigla, id`; unidades também paginadas (`src/lib/importacao-dados.ts`). | unidade: 1.105 caixas com teto de 1.000 por pedido |
+| I6 registros na atualização | Enquanto lê, a tela consulta só a situação e recarrega uma vez no fim. O documento só carrega com a conferência visível; o acesso é registrado na entrega efetiva dos bytes, um por pessoa e arquivo a cada 5 minutos (o navegador pode buscar de novo na mesma visita). | banco: nova busca sem registro duplicado; E2E: exatamente um registro |
+| S1 reaproveitamento | O hash usado para oferecer a leitura anterior só vale depois de conferido no servidor (`sha256_verificado = sha256`, exigido em `confirmar_envio`). | banco: hash diferente não confirma |
+| S2 retorno de `confirmarEnvio` | Recusa na verificação ou no fechamento aparece na hora, na janela, com os arquivos mantidos. Se a leitura não começar depois do envio, a tela da importação mostra o motivo e oferece ler de novo. | E2E: mais de 60 páginas somadas mostra o motivo e mantém os arquivos |
+| S3 importação pela administração | Pendente, na ordem das fases: hoje a importação fica no Ambiente Liame (equipe, `obterSessaoLiame`). A tela para a administração do cliente entra com a área do cliente, sem mudar o banco (as funções já aceitam quem configura a entidade). | — |
 
 ## Reauditoria da v2: o que mudou na implementação
 
@@ -338,12 +355,19 @@ prazos são propostas para validação jurídica.
 1. Console da Anthropic: créditos (já tem US$ 5), recarga automática desligada, limite de gastos
    mensal e uma chave de API ("Em outro lugar" → Criar chave). A chave vai direto para o Supabase,
    nunca para o chat.
-2. Supabase › Edge Functions › Secrets: `ANTHROPIC_API_KEY`.
+2. Supabase › Edge Functions › Secrets: `ANTHROPIC_API_KEY` e `LIMPEZA_TOKEN` (texto aleatório de
+   32+ caracteres, gerado por você; o mesmo vai no passo 4).
 3. GitHub › Settings › Environments: ambiente `supabase` com aprovação do Rafael (Required
-   reviewers) e só a branch `main`; segredos `SUPABASE_ACCESS_TOKEN` (token pessoal do Supabase,
-   para publicar) e `SUPABASE_SECRET_KEY` (chave secreta do projeto, para a limpeza diária);
-   variável `SUPABASE_PROJECT_REF`.
-4. Migração no SQL Editor (arquivo com `begin`/`commit`) e Actions › "Publicar Edge Functions".
+   reviewers) e só a branch `main`; segredo `SUPABASE_ACCESS_TOKEN` (token pessoal do Supabase,
+   para publicar) e variável `SUPABASE_PROJECT_REF`. Se o segredo `SUPABASE_SECRET_KEY` foi criado
+   nele, pode apagar: a limpeza não usa mais.
+4. GitHub › Settings › Environments: ambiente **`supabase-limpeza`** sem aprovação, só a branch
+   `main`; segredo `LIMPEZA_TOKEN` (o mesmo do passo 2) e variável `SUPABASE_PROJECT_REF`.
+5. Netlify › variáveis do site: `SUPABASE_SECRET_KEY` (chave secreta do projeto, só servidor). A
+   verificação dos arquivos e a abertura do documento usam; sem ela, a importação avisa que a
+   verificação não está configurada.
+6. Migração no SQL Editor (arquivo com `begin`/`commit`) e Actions › "Publicar Edge Functions".
+7. Produção: a leitura fica desligada (`ia_dados_reais = false`) até a D20 ser conferida.
 
 ## Auditoria do Codex: onde cada ponto foi tratado
 

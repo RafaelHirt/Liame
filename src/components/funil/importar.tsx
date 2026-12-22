@@ -75,7 +75,7 @@ export function ImportarDocumento({
     setErro(null);
     if (!itens.length) return setErro("Escolha o organograma, o plano de cargos ou os dois.");
     try {
-      // 1. Conferência no navegador: páginas e sinais de dados pessoais (B1).
+      // 1. Conferência no navegador (aviso imediato; o servidor confere de novo os bytes armazenados).
       setEtapa("Conferindo os arquivos…");
       const preparados: { item: Item; dados: ArrayBuffer; hash: string }[] = [];
       for (const item of itens) {
@@ -121,12 +121,17 @@ export function ImportarDocumento({
       }
       // 3. Fecha o envio; a leitura começa sozinha (ou a tela oferece a leitura anterior).
       setEtapa("Começando a leitura…");
-      await confirmarEnvio({ importacao_id: imp.id });
+      const fim = await confirmarEnvio({ importacao_id: imp.id });
+      // S2 da auditoria do PR #13: recusa na verificação ou no fechamento do envio aparece aqui, na
+      // hora, com os arquivos escolhidos mantidos para corrigir e enviar de novo.
+      if (!fim.ok && !fim.seguir) return setErro(fim.mensagem);
       // Fecha a janela antes de sair: o Next guarda a tela anterior oculta, e um diálogo modal
-      // aberto nela bloquearia a próxima. Erros da leitura aparecem na tela da importação.
+      // aberto nela bloquearia a próxima. Se a leitura não começou, a tela da importação mostra o
+      // motivo e oferece ler de novo (os arquivos já estão salvos nela).
       setItens([]);
       aoFechar();
-      router.push(`/liame/entidades/${entidadeId}/importacao/${imp.id}`);
+      const motivo = !fim.ok && fim.motivo ? `?motivo=${encodeURIComponent(fim.motivo)}` : "";
+      router.push(`/liame/entidades/${entidadeId}/importacao/${imp.id}${motivo}`);
     } catch {
       setErro("Não foi possível enviar. Confira a conexão e tente de novo.");
     } finally {
@@ -191,7 +196,8 @@ export function ImportarDocumento({
 
       <p className={`${dica} rounded-lg bg-papel px-3 py-2`}>
         Envie só documentos institucionais (organograma, plano de cargos). Não envie documentos com dados de pacientes, CPF, telefones ou salários
-        individuais. O arquivo vai para a IA da Anthropic; nomes de pessoas não são guardados.
+        individuais. O servidor do Liame confere o arquivo antes de enviá-lo à IA da Anthropic. O original fica guardado no Liame, com acesso
+        registrado, e é apagado pelos prazos de retenção.
       </p>
       <Erro texto={erro} />
       <div className="flex justify-end gap-2">

@@ -1,5 +1,5 @@
 -- Fase 2.5i · Importação do organograma e dos cargos com IA (PR A).
--- Plano: docs/PLANO-importacao.md (v2, auditado pelo Codex; ajustes I1–I4 e S1 da reauditoria).
+-- Plano: docs/PLANO-importacao.md (v3; ajustes da reauditoria e da auditoria do PR #13).
 --
 -- Fluxo: criar_importacao → adicionar_arquivo (o banco define o caminho) → upload ao Storage
 -- privado → confirmar_envio → a Edge Function ler-importacao chama iniciar_leitura com o token de
@@ -18,6 +18,10 @@ comment on column public.plataforma_config.ia_modelo is
   'Modelo da leitura de documentos (D14: Opus 5.6 na homologação; comparar com Sonnet 5.6 antes de fixar).';
 comment on column public.plataforma_config.ia_leituras_dia is 'Cota operacional: leituras por entidade por dia (D19).';
 comment on column public.plataforma_config.ia_teto_mensal_usd is 'Orçamento: teto mensal global em US$ (D19). Reservado antes de cada leitura.';
+alter table public.plataforma_config
+  add column ia_dados_reais boolean not null default false;
+comment on column public.plataforma_config.ia_dados_reais is
+  'D20: em produção, a leitura com IA só roda depois de base legal, cláusula contratual, acordo com a Anthropic e retenção conferidos (o Rafael liga por SQL). Em homologação vale o uso só com documentos fictícios ou públicos.';
 
 alter table public.entidade add column portal_transparencia text
   check (portal_transparencia is null or (portal_transparencia ~ '^https://[^[:space:]]+$' and char_length(portal_transparencia) <= 300));
@@ -89,6 +93,7 @@ create table public.importacao (
   aplicado_em      timestamptz,
   descartado_em    timestamptz,
   dados_limpos_em  timestamptz,
+  arquivos_expiram_em timestamptz,                -- fim do contrato (D18): originais aplicados saem na limpeza
   foreign key (unidade_id, entidade_id) references public.unidade (id, entidade_id),
   unique (id, entidade_id)
 );
@@ -110,6 +115,13 @@ create table public.importacao_arquivo (
   criado_em     timestamptz not null default now(),
   enviado_em    timestamptz,
   removido_em   timestamptz,
+  -- Verificação feita no servidor do Liame (B2 da auditoria do PR #13), antes de qualquer envio à IA:
+  -- bytes baixados do armazenamento, SHA-256 e tipo recalculados, páginas e sinais de dados pessoais.
+  verificado_em     timestamptz,
+  sha256_verificado text check (sha256_verificado is null or sha256_verificado ~ '^[0-9a-f]{64}$'),
+  paginas           integer check (paginas is null or paginas between 1 and 1000),
+  sem_texto         boolean,
+  sinal             text check (sinal is null or sinal in ('CPF', 'e-mails', 'telefones', 'matrículas', 'remuneração individual')),
   foreign key (importacao_id, entidade_id) references public.importacao (id, entidade_id)
 );
 create index importacao_arquivo_importacao on public.importacao_arquivo (importacao_id);
@@ -167,15 +179,8 @@ language sql stable security definer set search_path = '' as $$
       and privado.pode_configurar(i.entidade_id)
   )
 $$;
-create function privado.pode_ler_arquivo(p_caminho text) returns boolean
-language sql stable security definer set search_path = '' as $$
-  select exists (
-    select 1 from public.importacao_arquivo f
-    where f.caminho = p_caminho and f.removido_em is null and privado.pode_configurar(f.entidade_id)
-  )
-$$;
-revoke all on function privado.pode_enviar_arquivo(text), privado.pode_ler_arquivo(text) from public;
-grant execute on function privado.pode_enviar_arquivo(text), privado.pode_ler_arquivo(text) to authenticated;
+revoke all on function privado.pode_enviar_arquivo(text) from public;
+grant execute on function privado.pode_enviar_arquivo(text) to authenticated;
 
 -- O Postgres puro dos testes locais não tem o schema storage (o Supabase tem).
 do $$
@@ -187,21 +192,29 @@ begin
     -- Envio: só no caminho registrado pelo banco, uma vez (sem update nem upsert), por quem criou.
     create policy importacao_enviar on storage.objects for insert to authenticated
       with check (bucket_id = 'importacao' and privado.pode_enviar_arquivo(name));
-    -- Leitura (URL assinada da conferência): quem configura a entidade.
-    create policy importacao_ler on storage.objects for select to authenticated
-      using (bucket_id = 'importacao' and privado.pode_ler_arquivo(name));
+    -- Leitura: NENHUMA política para authenticated (B1 da auditoria do PR #13). O original só é
+    -- aberto pelo servidor do Liame, com a chave de serviço, depois de registrar_acesso_arquivo
+    -- autorizar e gravar o acesso; sem registro, sem URL.
   end if;
 end $$;
 
 -- ================================================================ 5. funções de apoio
 
-create function privado.ia_reserva() returns numeric
-language sql immutable set search_path = '' as $$
-  -- Teto por leitura: 250 mil tokens de entrada e 32 mil de saída, ao maior preço por token que a
-  -- leitura pode usar (inclui o modelo reserva da recusa): US$ 5 / US$ 25 por milhão.
-  select 2.05::numeric
+-- Reserva por leitura (I3 da auditoria do PR #13), calculada pelo conjunto enviado: 10 mil tokens
+-- fixos (instruções e esquema) + 4 mil por página de PDF + 6 mil por imagem, e os 32 mil de saída,
+-- ao maior preço por token que a leitura pode usar (inclui o modelo reserva da recusa): US$ 5 / 25
+-- por milhão. Com o limite de 60 páginas por importação, no máximo 250 mil tokens (US$ 2,05). A
+-- Edge Function conta os tokens exatos antes de enviar e não envia se passar da reserva.
+create function privado.ia_tokens_entrada(p_importacao uuid) returns integer
+language sql stable security definer set search_path = '' as $$
+  select 10000 + coalesce(sum(case when f.tipo = 'application/pdf' then 4000 * coalesce(f.paginas, 60) else 6000 end), 0)::integer
+    from public.importacao_arquivo f where f.importacao_id = p_importacao and f.removido_em is null
 $$;
-revoke all on function privado.ia_reserva() from public;
+create function privado.ia_reserva(p_importacao uuid) returns numeric
+language sql stable security definer set search_path = '' as $$
+  select round((privado.ia_tokens_entrada(p_importacao) * 5 + 32000 * 25) / 1000000.0, 4)
+$$;
+revoke all on function privado.ia_tokens_entrada(uuid), privado.ia_reserva(uuid) from public;
 
 create function privado.importacao_pode(p_importacao uuid) returns public.importacao
 language plpgsql stable security definer set search_path = '' as $$
@@ -309,6 +322,37 @@ begin
   return jsonb_build_object('ok', true, 'id', v_id, 'caminho', v_caminho);
 end $$;
 
+-- Só a chave de serviço (servidor do Liame, B2 da auditoria do PR #13): grava o resultado da
+-- verificação feita sobre os bytes do armazenamento. Com sinal de dados pessoais, a importação é
+-- descartada na hora e o servidor apaga o arquivo; o registro guarda só o tipo do sinal.
+create function public.registrar_verificacao(
+  p_arquivo uuid, p_sha256 text, p_paginas integer, p_sem_texto boolean, p_sinal text
+) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  f public.importacao_arquivo%rowtype;
+begin
+  select * into f from public.importacao_arquivo where id = p_arquivo for update;
+  if not found or f.removido_em is not null then
+    return jsonb_build_object('ok', false, 'erro', 'arquivo_inexistente');
+  end if;
+  if coalesce(p_sha256, '') !~ '^[0-9a-f]{64}$' or coalesce(p_paginas, 0) not between 1 and 1000 then
+    raise exception 'Verificação inválida' using errcode = 'check_violation', hint = 'importacao_arquivo_invalido';
+  end if;
+  update public.importacao_arquivo
+     set verificado_em = now(), sha256_verificado = p_sha256, paginas = p_paginas,
+         sem_texto = coalesce(p_sem_texto, true), sinal = p_sinal
+   where id = f.id;
+  if p_sinal is not null then
+    update public.importacao set situacao = 'descartada', descartado_em = now()
+     where id = f.importacao_id and situacao in ('enviando', 'enviado');
+    insert into public.registro_administrativo (autor, autor_tipo, entidade_id, operacao, alvo_tabela, alvo_id, depois, resultado)
+    values (null, 'sistema', f.entidade_id, 'importacao.dados_pessoais', 'importacao', f.importacao_id,
+            jsonb_build_object('arquivo', f.id, 'sinal', p_sinal), 'recusa');
+  end if;
+  return jsonb_build_object('ok', true);
+end $$;
+
 -- Confere que cada arquivo registrado está no Storage com o tamanho declarado e fecha o envio.
 -- Devolve uma leitura anterior do mesmo conjunto de arquivos, se houver (S2; S1 da reauditoria).
 create function public.confirmar_envio(p_importacao uuid) returns jsonb
@@ -341,6 +385,20 @@ begin
     if v_faltando > 0 then
       raise exception 'Arquivo não chegou ao armazenamento' using errcode = 'check_violation', hint = 'importacao_arquivo_faltando';
     end if;
+  end if;
+  -- B2 da auditoria do PR #13: todos verificados no servidor, sem sinal, com o mesmo SHA-256 que o
+  -- navegador declarou (o reaproveitamento usa só hashes conferidos no servidor: S1) e até 60
+  -- páginas de PDF por importação (I3).
+  if exists (select 1 from public.importacao_arquivo f where f.importacao_id = v.id and f.verificado_em is null) then
+    raise exception 'Arquivo ainda não verificado' using errcode = 'check_violation', hint = 'importacao_nao_verificado';
+  end if;
+  if exists (select 1 from public.importacao_arquivo f where f.importacao_id = v.id
+              and (f.sinal is not null or f.sha256_verificado is distinct from f.sha256)) then
+    return jsonb_build_object('ok', false, 'erro', 'importacao_arquivo_alterado');
+  end if;
+  if (select coalesce(sum(f.paginas), 0) from public.importacao_arquivo f
+       where f.importacao_id = v.id and f.tipo = 'application/pdf') > 60 then
+    raise exception 'Até 60 páginas por importação' using errcode = 'check_violation', hint = 'importacao_paginas';
   end if;
   update public.importacao_arquivo set enviado_em = now() where importacao_id = v.id;
   -- Conjunto: papéis e hashes de todos os arquivos + o destino (S1 da reauditoria).
@@ -401,6 +459,7 @@ declare
   v_tentativa uuid;
   v_origem text;
   v_prazo timestamptz := now() + interval '7 minutes';
+  v_reserva numeric;
 begin
   if v.id is null then
     return privado.recusar(null, 'importacao.ler', 'sem_permissao');
@@ -418,10 +477,25 @@ begin
     return jsonb_build_object('ok', false, 'erro', 'importacao_situacao');
   end if;
   v_origem := case when exists (select 1 from public.importacao_tentativa t where t.importacao_id = v.id) then 'nova_leitura' else 'primeira' end;
+  select * into c from public.plataforma_config;
+  -- D20 e política de documentos sem texto verificável (B2 da auditoria do PR #13). Em produção,
+  -- nada vai para a IA antes da D20; e imagem ou PDF digitalizado (sem texto para a barreira
+  -- conferir) só em homologação, até existir verificação por OCR.
+  if c.ambiente = 'producao' and not c.ia_dados_reais then
+    return jsonb_build_object('ok', false, 'erro', 'importacao_d20');
+  end if;
+  if exists (select 1 from public.importacao_arquivo f where f.importacao_id = v.id and f.removido_em is null
+              and (f.verificado_em is null or f.sinal is not null or f.sha256_verificado is distinct from f.sha256)) then
+    return jsonb_build_object('ok', false, 'erro', 'importacao_arquivo_alterado');
+  end if;
+  if c.ambiente = 'producao' and exists (select 1 from public.importacao_arquivo f
+       where f.importacao_id = v.id and f.removido_em is null and f.sem_texto) then
+    return jsonb_build_object('ok', false, 'erro', 'importacao_sem_texto');
+  end if;
+  v_reserva := privado.ia_reserva(v.id);
 
   -- Cota e orçamento disputados por várias importações: uma de cada vez.
   perform pg_advisory_xact_lock(hashtextextended('liame:ia:orcamento', 0));
-  select * into c from public.plataforma_config;
   select count(*) into v_leituras from public.importacao_tentativa t
    where t.entidade_id = v.entidade_id and not t.cota_devolvida
      and (t.iniciada_em at time zone 'America/Sao_Paulo')::date = v_hoje;
@@ -430,12 +504,12 @@ begin
   end if;
   select coalesce(sum(coalesce(t.custo_usd, t.reserva_usd)), 0) into v_gasto from public.importacao_tentativa t
    where t.iniciada_em >= v_inicio_mes and (t.custo_usd is not null or t.situacao = 'lendo' or t.custo_incerto);
-  if v_gasto + privado.ia_reserva() > c.ia_teto_mensal_usd then
+  if v_gasto + v_reserva > c.ia_teto_mensal_usd then
     return jsonb_build_object('ok', false, 'erro', 'importacao_teto_mensal');
   end if;
 
   insert into public.importacao_tentativa (importacao_id, entidade_id, origem, iniciada_por, prazo, modelo, reserva_usd)
-  values (v.id, v.entidade_id, v_origem, (select auth.uid()), v_prazo, c.ia_modelo, privado.ia_reserva())
+  values (v.id, v.entidade_id, v_origem, (select auth.uid()), v_prazo, c.ia_modelo, v_reserva)
   returning id into v_tentativa;
   update public.importacao set situacao = 'lendo', tentativa_atual = v_tentativa where id = v.id;
   perform privado.registrar_admin(v.entidade_id, 'importacao.ler', 'importacao', v.id, null,
@@ -447,6 +521,7 @@ begin
     'prazo', v_prazo,
     'modelo', c.ia_modelo,
     'max_tokens', 32000,
+    'reserva_usd', v_reserva,
     'ambiente', c.ambiente,
     'destino', case when v.criar_unidade then 'nova_unidade' when v.unidade_id is null then 'corporativo' else 'unidade' end,
     'arquivos', (select coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'papel', f.papel, 'caminho', f.caminho,
@@ -543,19 +618,31 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
--- LGPD: abrir o documento original fica registrado (quem, quando, qual importação). Chamada antes
--- de gerar as URLs assinadas de leitura; sem permissão, recusa e registra a tentativa.
-create function public.registrar_acesso_importacao(p_importacao uuid) returns jsonb
+-- LGPD (B1 da auditoria do PR #13): ÚNICO caminho para abrir o documento original. Confere
+-- usuário, entidade e arquivo, grava o acesso e só então devolve o caminho para o servidor do Liame
+-- emitir a URL temporária com a chave de serviço (o Storage não tem política de leitura para
+-- usuários). Sem permissão: recusa registrada e nada devolvido.
+create function public.registrar_acesso_arquivo(p_arquivo uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
-  v public.importacao%rowtype := privado.importacao_pode(p_importacao);
+  f public.importacao_arquivo%rowtype;
 begin
-  if v.id is null then
-    return privado.recusar(null, 'importacao.ver_documento', 'sem_permissao');
+  select * into f from public.importacao_arquivo where id = p_arquivo;
+  if not found or not privado.pode_configurar(f.entidade_id) then
+    return privado.recusar(f.entidade_id, 'importacao.ver_documento', 'sem_permissao');
   end if;
-  perform privado.registrar_admin(v.entidade_id, 'importacao.ver_documento', 'importacao', v.id, null,
-    jsonb_build_object('arquivos', (select count(*) from public.importacao_arquivo f where f.importacao_id = v.id and f.removido_em is null)));
-  return jsonb_build_object('ok', true);
+  if f.removido_em is not null or f.enviado_em is null then
+    return jsonb_build_object('ok', false, 'erro', 'importacao_arquivo_removido');
+  end if;
+  -- I6: o navegador pode buscar o mesmo documento mais de uma vez na mesma visita (recarga do
+  -- quadro, troca de tela). Um registro por pessoa e arquivo a cada 5 minutos.
+  if not exists (select 1 from public.registro_administrativo r
+                  where r.operacao = 'importacao.ver_documento' and r.alvo_id = f.id and r.resultado = 'sucesso'
+                    and r.autor = (select auth.uid()) and r.em > now() - interval '5 minutes') then
+    perform privado.registrar_admin(f.entidade_id, 'importacao.ver_documento', 'importacao_arquivo', f.id, null,
+      jsonb_build_object('importacao', f.importacao_id, 'papel', f.papel));
+  end if;
+  return jsonb_build_object('ok', true, 'caminho', f.caminho, 'tipo', f.tipo);
 end $$;
 
 create function public.descartar_importacao(p_importacao uuid) returns jsonb
@@ -626,6 +713,16 @@ begin
     raise exception 'Itens inválidos' using errcode = 'check_violation', hint = 'importacao_itens_invalidos';
   end if;
   perform privado.trava_estrutura(v.entidade_id);
+  -- I4 da auditoria do PR #13: depois das travas (importação → estrutura → entidade), confere de
+  -- novo a autorização e a situação. A suspensão grava na linha da entidade: o "for share" espera
+  -- ela terminar, e a leitura seguinte já vê o que foi gravado.
+  perform 1 from public.entidade e where e.id = v.entidade_id for share;
+  if not privado.pode_configurar(v.entidade_id) then
+    return privado.recusar(v.entidade_id, 'importacao.aplicar', 'sem_permissao');
+  end if;
+  if privado.entidade_suspensa(v.entidade_id) then
+    return privado.recusar(v.entidade_id, 'importacao.aplicar', 'importacao_entidade_suspensa');
+  end if;
 
   -- Unidade de destino.
   if v.criar_unidade then
@@ -813,10 +910,21 @@ create function public.retencao_importacoes() returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   v_limpas integer;
+  v_expiradas integer := 0;
+  r record;
 begin
+  -- Leitura interrompida e abandonada (I2 da auditoria do PR #13): encerra a tentativa vencida
+  -- mesmo que ninguém volte à tela.
+  for r in select i.id from public.importacao i
+            join public.importacao_tentativa t on t.id = i.tentativa_atual
+           where i.situacao = 'lendo' and t.situacao = 'lendo' and t.prazo < now()
+           for update of i skip locked loop
+    perform privado.expirar_tentativa(r.id);
+    v_expiradas := v_expiradas + 1;
+  end loop;
   -- Abandonadas viram descartadas (o registro fica).
   update public.importacao i set situacao = 'descartada', descartado_em = now()
-   where (i.situacao in ('enviado', 'proposta') and privado.importacao_ultima_atividade(i) < now() - interval '30 days')
+   where (i.situacao in ('enviado', 'proposta', 'erro') and privado.importacao_ultima_atividade(i) < now() - interval '30 days')
       or (i.situacao = 'enviando' and i.criado_em < now() - interval '1 day');
   -- Dados que podem repetir conteúdo do documento: proposta, conferência e nomes de arquivo.
   with alvo as (
@@ -830,12 +938,55 @@ begin
     update public.importacao_arquivo f set nome = null from limpa where f.importacao_id = limpa.id returning 1
   )
   select count(*) into v_limpas from limpa;
-  return jsonb_build_object('limpas', v_limpas, 'arquivos', (
-    select coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'caminho', f.caminho)), '[]')
-    from public.importacao_arquivo f join public.importacao i on i.id = f.importacao_id
-    where f.removido_em is null and (
+  return jsonb_build_object('limpas', v_limpas, 'expiradas', v_expiradas);
+end $$;
+
+-- Arquivos que já podem sair do armazenamento, em lotes por ordem de id (cursor), para a limpeza
+-- percorrer todos sem limite fixo (I2 da auditoria do PR #13). Descartadas e com erro: 7 dias
+-- depois; envio nunca concluído: 1 dia; aplicadas: no fim do contrato (encerrar_retencao_entidade).
+create function public.arquivos_para_remover(p_depois uuid, p_limite integer) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'caminho', x.caminho) order by x.id), '[]')
+  from (
+    select f.id, f.caminho from public.importacao_arquivo f join public.importacao i on i.id = f.importacao_id
+    where f.removido_em is null and (p_depois is null or f.id > p_depois) and (
       (i.situacao in ('descartada', 'erro') and privado.importacao_ultima_atividade(i) < now() - interval '7 days')
-      or (i.situacao = 'descartada' and i.enviado_em is null and i.criado_em < now() - interval '1 day'))));
+      or (i.situacao = 'descartada' and i.enviado_em is null and i.criado_em < now() - interval '1 day')
+      or (i.situacao = 'descartada' and f.sinal is not null)
+      or (i.arquivos_expiram_em is not null and i.arquivos_expiram_em <= now()))
+    order by f.id
+    limit least(greatest(coalesce(p_limite, 100), 1), 1000)
+  ) x
+$$;
+
+-- Falhas da limpeza ficam no registro administrativo (a execução do GitHub também falha).
+create function public.registrar_limpeza(p_removidos integer, p_falhas integer) returns void
+language sql security definer set search_path = '' as $$
+  insert into public.registro_administrativo (autor, autor_tipo, entidade_id, operacao, alvo_tabela, alvo_id, depois, resultado)
+  select null, 'sistema', null, 'importacao.limpeza', 'importacao_arquivo', null,
+         jsonb_build_object('removidos', p_removidos, 'falhas', p_falhas), 'recusa'
+  where coalesce(p_falhas, 0) > 0
+$$;
+
+-- Fim do contrato (D18): a equipe Liame, com segundo fator e justificativa, marca os originais das
+-- importações aplicadas da entidade para sair na próxima limpeza. Dados de auditoria ficam.
+create function public.encerrar_retencao_entidade(p_entidade uuid, p_justificativa text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  n integer;
+begin
+  if not privado.e_equipe_liame() then
+    return privado.recusar(p_entidade, 'importacao.encerrar_retencao', 'sem_permissao');
+  end if;
+  if char_length(btrim(coalesce(p_justificativa, ''))) not between 10 and 500 then
+    raise exception 'Escreva uma justificativa de 10 a 500 caracteres' using errcode = 'check_violation', hint = 'justificativa_invalida';
+  end if;
+  update public.importacao set arquivos_expiram_em = now()
+   where entidade_id = p_entidade and arquivos_expiram_em is null;
+  get diagnostics n = row_count;
+  perform privado.registrar_admin(p_entidade, 'importacao.encerrar_retencao', 'entidade', p_entidade, null,
+    jsonb_build_object('importacoes', n), 'sucesso', btrim(p_justificativa));
+  return jsonb_build_object('ok', true, 'importacoes', n);
 end $$;
 
 create function public.arquivos_removidos(p_ids uuid[]) returns integer
@@ -843,14 +994,17 @@ language plpgsql security definer set search_path = '' as $$
 declare
   n integer;
 begin
-  update public.importacao_arquivo set removido_em = now() where id = any (p_ids) and removido_em is null;
-  get diagnostics n = row_count;
-  if n > 0 then
+  with feitos as (
+    update public.importacao_arquivo set removido_em = now() where id = any (p_ids) and removido_em is null
+    returning id, entidade_id, importacao_id, sha256
+  ), reg as (
     insert into public.registro_administrativo (autor, autor_tipo, entidade_id, operacao, alvo_tabela, alvo_id, depois)
     select null, 'sistema', f.entidade_id, 'importacao.arquivo_removido', 'importacao_arquivo', f.id,
            jsonb_build_object('importacao', f.importacao_id, 'sha256', f.sha256)
-      from public.importacao_arquivo f where f.id = any (p_ids);
-  end if;
+      from feitos f
+    returning 1
+  )
+  select count(*) into n from reg;
   return n;
 end $$;
 
@@ -882,10 +1036,11 @@ revoke all on function
   public.reaproveitar_leitura(uuid, uuid),
   public.iniciar_leitura(uuid),
   public.salvar_conferencia(uuid, jsonb),
-  public.registrar_acesso_importacao(uuid),
+  public.registrar_acesso_arquivo(uuid),
   public.descartar_importacao(uuid),
   public.aplicar_importacao(uuid, jsonb),
-  public.salvar_portal_transparencia(uuid, text)
+  public.salvar_portal_transparencia(uuid, text),
+  public.encerrar_retencao_entidade(uuid, text)
 from public, anon;
 grant execute on function
   public.criar_importacao(uuid, uuid, boolean),
@@ -894,20 +1049,27 @@ grant execute on function
   public.reaproveitar_leitura(uuid, uuid),
   public.iniciar_leitura(uuid),
   public.salvar_conferencia(uuid, jsonb),
-  public.registrar_acesso_importacao(uuid),
+  public.registrar_acesso_arquivo(uuid),
   public.descartar_importacao(uuid),
   public.aplicar_importacao(uuid, jsonb),
-  public.salvar_portal_transparencia(uuid, text)
+  public.salvar_portal_transparencia(uuid, text),
+  public.encerrar_retencao_entidade(uuid, text)
 to authenticated;
 
--- Só a chave de serviço (Edge Functions).
+-- Só a chave de serviço (Edge Functions e o servidor do Liame).
 revoke all on function
   public.registrar_resultado_leitura(uuid, jsonb, text, text, integer, integer, numeric, boolean),
+  public.registrar_verificacao(uuid, text, integer, boolean, text),
   public.retencao_importacoes(),
+  public.arquivos_para_remover(uuid, integer),
+  public.registrar_limpeza(integer, integer),
   public.arquivos_removidos(uuid[])
 from public, anon, authenticated;
 grant execute on function
   public.registrar_resultado_leitura(uuid, jsonb, text, text, integer, integer, numeric, boolean),
+  public.registrar_verificacao(uuid, text, integer, boolean, text),
   public.retencao_importacoes(),
+  public.arquivos_para_remover(uuid, integer),
+  public.registrar_limpeza(integer, integer),
   public.arquivos_removidos(uuid[])
 to service_role;

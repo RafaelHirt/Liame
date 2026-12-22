@@ -8,6 +8,7 @@ import {
   aplicarImportacao,
   descartarImportacao,
   lerImportacao,
+  situacaoImportacao,
   reaproveitarLeitura,
   salvarConferencia,
 } from "@/app/liame/(painel)/entidades/[id]/importacao-acoes";
@@ -21,6 +22,7 @@ import {
   type FalhaLeitura,
   itensParaAplicar,
   MOTIVO_CONFLITO,
+  MENSAGEM_INICIO,
   MOTIVO_FALHA,
   niveis,
   ordemDaArvore,
@@ -33,6 +35,8 @@ import type { Proposta } from "../../../supabase/functions/_shared/importacao";
 import { botaoMini, botaoMiniPerigo, botaoPrimario, botaoSecundario, campo, cartao, chip, dica, Erro, rotuloCampo, useAcao, useAvisar } from "./comum";
 
 export type DadosConferencia = {
+  /** Motivo de a leitura não ter começado logo depois do envio (S2), vindo da janela de envio. */
+  motivo?: string | null;
   entidade: { id: string; sigla: string; nome: string; situacao: string };
   importacao: {
     id: string;
@@ -47,7 +51,7 @@ export type DadosConferencia = {
   tentativa: { situacao: string; prazo: string; falha_tipo: FalhaLeitura | null } | null;
   unidades: { id: string; sigla: string; nome: string }[];
   areas: AreaRef[];
-  arquivos: { id: string; papel: "organograma" | "cargos"; nome: string; tipo: string; url: string | null }[];
+  arquivos: { id: string; papel: "organograma" | "cargos"; nome: string; tipo: string; url: string }[];
 };
 
 const CONSELHO = /conselho|assembleia|comit[eê]|ouvidoria|auditoria|consultori/i;
@@ -86,16 +90,23 @@ function Andamento({ dados, tipo, falha }: { dados: DadosConferencia; tipo: Situ
   const { executar, pendente } = useAcao();
   const imp = dados.importacao;
   // B3: enquanto lê, a tela acompanha sozinha; com o prazo vencido, aparece "interrompida".
+  // I6 da auditoria do PR #13: consulta só a situação; a página (e o documento) recarrega uma vez,
+  // quando a leitura termina.
   useEffect(() => {
     if (tipo !== "lendo") return;
-    const t = setInterval(() => router.refresh(), 3000);
+    let ativo = true;
+    const t = setInterval(async () => {
+      const { situacao } = await situacaoImportacao({ importacao_id: imp.id });
+      if (ativo && situacao && situacao !== "lendo") router.refresh();
+    }, 3000);
     const prazo = dados.tentativa ? new Date(dados.tentativa.prazo).getTime() - Date.now() : 0;
     const fim = prazo > 0 ? setTimeout(() => router.refresh(), prazo + 1000) : undefined;
     return () => {
+      ativo = false;
       clearInterval(t);
       if (fim) clearTimeout(fim);
     };
-  }, [tipo, router, dados.tentativa]);
+  }, [tipo, router, dados.tentativa, imp.id]);
 
   const ler = () => executar(() => lerImportacao({ importacao_id: imp.id }), { aoConcluir: () => router.refresh() });
   const descartar = () => executar(() => descartarImportacao({ importacao_id: imp.id }), { aoConcluir: () => router.push(`/liame/entidades/${dados.entidade.id}?etapa=2`) });
@@ -124,6 +135,9 @@ function Andamento({ dados, tipo, falha }: { dados: DadosConferencia; tipo: Situ
       {(tipo === "enviado" || tipo === "erro" || tipo === "interrompida") && (
         <>
           {falha && <Erro texto={MOTIVO_FALHA[falha]} />}
+          {!falha && tipo === "enviado" && dados.motivo && (
+            <Erro texto={MENSAGEM_INICIO[dados.motivo] ?? "O serviço de leitura não respondeu. Tente de novo em instantes."} />
+          )}
           {imp.anterior && !falha && (
             <p className="rounded-lg bg-marca-suave px-3 py-2 text-sm">Estes arquivos já foram lidos nesta entidade. Dá para usar a leitura anterior, sem nova cobrança.</p>
           )}
@@ -156,6 +170,17 @@ function Andamento({ dados, tipo, falha }: { dados: DadosConferencia; tipo: Situ
 function Documento({ arquivos }: { arquivos: DadosConferencia["arquivos"] }) {
   const [atual, setAtual] = useState(0);
   const [zoom, setZoom] = useState(1);
+  // I6 da auditoria do PR #13: cada carga do documento registra um acesso. O Next mantém a tela
+  // anterior montada e oculta; os efeitos dela param ao ocultar, e o documento sai junto, para não
+  // ser buscado de novo sem ninguém ver.
+  const [visivel, setVisivel] = useState(false);
+  useEffect(() => {
+    const quadro = requestAnimationFrame(() => setVisivel(true));
+    return () => {
+      cancelAnimationFrame(quadro);
+      setVisivel(false);
+    };
+  }, []);
   const a = arquivos[atual];
   if (!a) return <p className={dica}>O documento original não está mais disponível.</p>;
   return (
@@ -182,9 +207,7 @@ function Documento({ arquivos }: { arquivos: DadosConferencia["arquivos"] }) {
         )}
       </div>
       <div className="h-[70vh] overflow-auto rounded-lg border border-linha bg-papel">
-        {!a.url ? (
-          <p className={`${dica} p-4`}>Link do documento expirou. Recarregue a página.</p>
-        ) : a.tipo === "application/pdf" ? (
+        {!visivel ? null : a.tipo === "application/pdf" ? (
           <iframe src={a.url} title={a.nome} className="size-full" />
         ) : (
           // eslint-disable-next-line @next/next/no-img-element

@@ -135,14 +135,23 @@ async function armazenar(importacao: string) {
   return true;
 }
 
-/** Importação enviada (arquivos registrados e confirmados). */
-async function enviada(ent: string, un: string | null, criar = false, arquivos: [string, number][] = [["organograma", 1]]) {
+/** O servidor do Liame verificou os bytes (B2): mesmo SHA-256, páginas, sem sinal, com texto. */
+async function verificar(importacao: string, o: { paginas?: number; semTexto?: boolean; sinal?: string | null; sha?: string } = {}) {
+  const arquivos = await dono("select id, sha256 from importacao_arquivo where importacao_id = $1 order by criado_em", [importacao]);
+  for (const f of arquivos) {
+    await servico("public.registrar_verificacao($1, $2, $3, $4, $5)", [f.id, o.sha ?? f.sha256, o.paginas ?? 1, o.semTexto ?? false, o.sinal ?? null]);
+  }
+}
+
+/** Importação enviada (arquivos registrados, verificados no servidor e confirmados). */
+async function enviada(ent: string, un: string | null, criar = false, arquivos: [string, number][] = [["organograma", 1]], paginas = 1) {
   const id = (await r("public.criar_importacao($1, $2, $3)", [ent, un, criar])).id as string;
   for (const [papel, n] of arquivos) {
     const a = await r("public.adicionar_arquivo($1, $2, 'organograma.pdf', 'application/pdf', 1000, $3)", [id, papel, SHA(n)]);
     expect(a.ok).toBe(true);
   }
   await armazenar(id);
+  await verificar(id, { paginas });
   const conf = await r("public.confirmar_envio($1)", [id]);
   expect(conf.ok).toBe(true);
   return { id, anterior: conf.anterior as string | null };
@@ -195,6 +204,9 @@ describe("envio", () => {
         await recusa("select public.confirmar_envio($1)", [id], "importacao_arquivo_faltando");
       }
       await armazenar(id);
+      // B2: sem a verificação do servidor, não confirma.
+      await recusa("select public.confirmar_envio($1)", [id], "importacao_nao_verificado");
+      await verificar(id);
       // Depois de confirmado, nada mais entra.
       expect((await r("public.confirmar_envio($1)", [id])).ok).toBe(true);
       expect(await r("public.adicionar_arquivo($1, 'cargos', 'x', 'image/png', 10, $2)", [id, SHA(9)])).toMatchObject({ ok: false, erro: "importacao_situacao" });
@@ -229,18 +241,92 @@ describe("envio", () => {
   });
 });
 
-describe("acesso ao documento (LGPD)", () => {
-  it("abrir o documento fica registrado; sem permissão, recusado e registrado como recusa", async () => {
+describe("acesso ao documento (LGPD; B1 e I6 da auditoria do PR #13)", () => {
+  it("único caminho: registrar_acesso_arquivo grava antes de devolver o caminho; sem permissão, recusa registrada", async () => {
     await cenario(async (quem) => {
       const { ent, un } = await entidade(quem);
       const { id } = await enviada(ent, un);
-      expect(await r("public.registrar_acesso_importacao($1)", [id])).toEqual({ ok: true });
-      const reg = await dono("select autor, depois from registro_administrativo where operacao = 'importacao.ver_documento' and alvo_id = $1", [id]);
-      expect(reg).toEqual([{ autor: EQUIPE, depois: { arquivos: 1 } }]);
+      const arq = (await um("select id, caminho from importacao_arquivo where importacao_id = $1", [id])) as { id: string; caminho: string };
+      expect(await r("public.registrar_acesso_arquivo($1)", [arq.id])).toEqual({ ok: true, caminho: arq.caminho, tipo: "application/pdf" });
+      const reg = await dono("select autor, alvo_tabela, depois from registro_administrativo where operacao = 'importacao.ver_documento' and alvo_id = $1", [arq.id]);
+      expect(reg).toEqual([{ autor: EQUIPE, alvo_tabela: "importacao_arquivo", depois: { importacao: id, papel: "organograma" } }]);
+      // Nova busca do mesmo documento na mesma visita: devolve, sem registro duplicado.
+      expect((await r("public.registrar_acesso_arquivo($1)", [arq.id])).ok).toBe(true);
+      expect(await dono("select 1 from registro_administrativo where operacao = 'importacao.ver_documento' and alvo_id = $1", [arq.id])).toHaveLength(1);
       await quem(OUTRO);
-      expect(await r("public.registrar_acesso_importacao($1)", [id])).toMatchObject({ ok: false, erro: "sem_permissao" });
+      expect(await r("public.registrar_acesso_arquivo($1)", [arq.id])).toEqual({ ok: false, erro: "sem_permissao" });
       const recusas = await dono("select count(*)::int as n from registro_administrativo where operacao = 'importacao.ver_documento' and resultado = 'recusa'");
-      expect(recusas[0].n).toBeGreaterThan(0);
+      expect(recusas[0]!.n).toBeGreaterThan(0);
+      // Arquivo já removido pela retenção: nada a abrir.
+      await quem(EQUIPE, "aal2");
+      await servico("public.arquivos_removidos($1::uuid[])", [[arq.id]]);
+      expect(await r("public.registrar_acesso_arquivo($1)", [arq.id])).toEqual({ ok: false, erro: "importacao_arquivo_removido" });
+    });
+  });
+
+  it("o armazenamento não tem leitura direta: nem quem configura a entidade lê o original sem a função", async () => {
+    await cenario(async (quem) => {
+      const { ent, un } = await entidade(quem);
+      const { id } = await enviada(ent, un);
+      expect(await dono("select 1 from pg_proc where proname = 'pode_ler_arquivo'")).toEqual([]);
+      const temStorage = (await dono("select to_regclass('storage.objects') is not null as tem"))[0]!.tem;
+      if (!temStorage) return; // Postgres puro: sem schema storage (o CI roda no Supabase)
+      expect(await dono("select policyname from pg_policies where schemaname = 'storage' and tablename = 'objects' and cmd = 'SELECT' and qual like '%importacao%'")).toEqual([]);
+      // Administrador legítimo, com o objeto no armazenamento: a leitura direta não devolve nada.
+      expect((await dono("select count(*)::int as n from storage.objects where bucket_id = 'importacao' and name like $1", [`${ent}/${id}/%`]))[0]!.n).toBe(1);
+      expect(await q("select name from storage.objects where bucket_id = 'importacao'")).toEqual([]);
+      expect(await dono("select 1 from registro_administrativo where operacao = 'importacao.ver_documento' and depois->>'importacao' = $1", [id])).toEqual([]);
+    });
+  });
+});
+
+describe("verificação no servidor antes da IA (B2 da auditoria do PR #13)", () => {
+  it("só a chave de serviço verifica; sinal de dados pessoais descarta e registra só o tipo", async () => {
+    await cenario(async (quem) => {
+      const { ent, un } = await entidade(quem);
+      const id = (await r("public.criar_importacao($1, $2, false)", [ent, un])).id as string;
+      const a = await r("public.adicionar_arquivo($1, 'cargos', 'cargos.pdf', 'application/pdf', 1000, $2)", [id, SHA(1)]);
+      await expect(tenta("select public.registrar_verificacao($1, $2, 1, false, null)", [a.id, SHA(1)])).rejects.toThrow(/permission denied/);
+      await armazenar(id);
+      await verificar(id, { sinal: "remuneração individual" });
+      expect((await um("select situacao from importacao where id = $1", [id])).situacao).toBe("descartada");
+      const reg = await dono("select autor_tipo, resultado, depois from registro_administrativo where operacao = 'importacao.dados_pessoais' and alvo_id = $1", [id]);
+      expect(reg).toEqual([{ autor_tipo: "sistema", resultado: "recusa", depois: { arquivo: a.id, sinal: "remuneração individual" } }]);
+      expect(await r("public.confirmar_envio($1)", [id])).toEqual({ ok: false, erro: "importacao_situacao" });
+      // O arquivo recusado entra na próxima limpeza, sem esperar 7 dias.
+      const lista = await servico<{ id: string }[]>("public.arquivos_para_remover(null, 100)");
+      expect(lista.map((x) => x.id)).toContain(a.id);
+    });
+  });
+
+  it("SHA-256 diferente do declarado não confirma; mais de 60 páginas por importação não confirma", async () => {
+    await cenario(async (quem) => {
+      const { ent, un } = await entidade(quem);
+      const id = (await r("public.criar_importacao($1, $2, false)", [ent, un])).id as string;
+      await r("public.adicionar_arquivo($1, 'organograma', 'o.pdf', 'application/pdf', 1000, $2)", [id, SHA(1)]);
+      await armazenar(id);
+      await verificar(id, { sha: SHA(99) });
+      expect(await r("public.confirmar_envio($1)", [id])).toEqual({ ok: false, erro: "importacao_arquivo_alterado" });
+      const id2 = (await r("public.criar_importacao($1, $2, false)", [ent, un])).id as string;
+      await r("public.adicionar_arquivo($1, 'organograma', 'o.pdf', 'application/pdf', 1000, $2)", [id2, SHA(2)]);
+      await r("public.adicionar_arquivo($1, 'cargos', 'c.pdf', 'application/pdf', 1000, $2)", [id2, SHA(3)]);
+      await armazenar(id2);
+      await verificar(id2, { paginas: 31 });
+      await recusa("select public.confirmar_envio($1)", [id2], "importacao_paginas");
+    });
+  });
+
+  it("produção: nada vai para a IA antes da D20; depois, imagem ou PDF sem texto continua recusado", async () => {
+    await cenario(async (quem) => {
+      const { ent, un } = await entidade(quem);
+      const { id } = await enviada(ent, un);
+      await dono("update plataforma_config set ambiente = 'producao'");
+      expect(await iniciar(id)).toEqual({ ok: false, erro: "importacao_d20" });
+      await dono("update plataforma_config set ia_dados_reais = true");
+      await dono("update importacao_arquivo set sem_texto = true where importacao_id = $1", [id]);
+      expect(await iniciar(id)).toEqual({ ok: false, erro: "importacao_sem_texto" });
+      await dono("update importacao_arquivo set sem_texto = false where importacao_id = $1", [id]);
+      expect(await iniciar(id)).toMatchObject({ ok: true, ambiente: "producao" });
     });
   });
 });
@@ -356,8 +442,9 @@ describe("leitura", () => {
       await dono("update plataforma_config set ia_teto_mensal_usd = 4.10, ia_leituras_dia = 100");
       await dono("update importacao_tentativa set iniciada_em = iniciada_em - interval '40 days'"); // isola de testes anteriores
       const { ent, un } = await entidade(quem);
-      const { id } = await enviada(ent, un);
+      const { id } = await enviada(ent, un, false, [["organograma", 1]], 60); // 60 páginas: reserva máxima, 2,05
       const t1 = await iniciar(id);
+      expect(t1.reserva_usd).toBe(2.05);
       await registrar(t1.tentativa, null, "tecnica", 0, true); // sem resposta: reserva de 2,05 fica
       const t2 = await iniciar(id); // 2,05 + 2,05 = 4,10: cabe
       expect(t2.ok).toBe(true);
@@ -592,7 +679,8 @@ describe("retenção (I2; I3 da reauditoria)", () => {
         [[desc, apl]],
       );
       await dono("update importacao_tentativa set iniciada_em = now() - interval '9 days', terminada_em = now() - interval '9 days', prazo = now() - interval '9 days' where importacao_id = any($1)", [[desc, apl]]);
-      const ret = await servico<{ limpas: number; arquivos: { id: string; caminho: string }[] }>("public.retencao_importacoes()");
+      await servico("public.retencao_importacoes()");
+      const ret = { arquivos: await servico<{ id: string; caminho: string }[]>("public.arquivos_para_remover(null, 1000)") };
       const deDesc = (await q("select id from importacao_arquivo where importacao_id = $1", [desc])).map((x) => x.id);
       const ids = ret.arquivos.map((x) => x.id);
       expect(ids).toEqual(expect.arrayContaining(deDesc));
@@ -607,11 +695,73 @@ describe("retenção (I2; I3 da reauditoria)", () => {
       expect((await um("select proposta is null as sem from importacao where id = $1", [recente])).sem).toBe(false);
       expect((await um("select nome, sha256 from importacao_arquivo where importacao_id = $1", [desc]))).toEqual({ nome: null, sha256: SHA(1) });
       expect(await servico("public.arquivos_removidos($1::uuid[])", [deDesc])).toBe(deDesc.length);
-      const ret2 = await servico<{ arquivos: { id: string }[] }>("public.retencao_importacoes()");
-      expect(ret2.arquivos.map((x) => x.id)).not.toEqual(expect.arrayContaining(deDesc));
+      // Repetir é seguro: o que já saiu não volta à lista nem gera novo registro.
+      expect(await servico("public.arquivos_removidos($1::uuid[])", [deDesc])).toBe(0);
+      const ret2 = await servico<{ id: string }[]>("public.arquivos_para_remover(null, 1000)");
+      expect(ret2.map((x) => x.id)).not.toEqual(expect.arrayContaining(deDesc));
       // Só a chave de serviço chama a retenção.
       await quem(EQUIPE, "aal2");
       await expect(tenta("select public.retencao_importacoes()")).rejects.toThrow(/permission denied/);
+      await expect(tenta("select public.arquivos_para_remover(null, 10)")).rejects.toThrow(/permission denied/);
+    });
+  });
+
+  it("I2: leitura interrompida e abandonada é encerrada pela limpeza, sem ninguém voltar à tela", async () => {
+    await cenario(async (quem) => {
+      const { ent, un } = await entidade(quem);
+      const { id } = await enviada(ent, un);
+      const t = await iniciar(id);
+      await dono("update importacao_tentativa set prazo = now() - interval '1 minute' where id = $1", [t.tentativa]);
+      expect((await servico<{ expiradas: number }>("public.retencao_importacoes()")).expiradas).toBeGreaterThanOrEqual(1);
+      expect(await um("select situacao, cota_devolvida, custo_incerto from importacao_tentativa where id = $1", [t.tentativa])).toEqual({
+        situacao: "expirada",
+        cota_devolvida: true,
+        custo_incerto: true,
+      });
+      expect((await um("select situacao from importacao where id = $1", [id])).situacao).toBe("erro");
+    });
+  });
+
+  it("I2: a lista percorre mais de 1.000 arquivos em lotes, por cursor, sem repetir nem pular", async () => {
+    await cenario(async (quem) => {
+      const { ent, un } = await entidade(quem);
+      const { id } = await enviada(ent, un);
+      await r("public.descartar_importacao($1)", [id]);
+      // 1.105 arquivos fictícios na mesma importação descartada há 8 dias (só para o teste de volume).
+      await dono(
+        `insert into importacao_arquivo (importacao_id, entidade_id, papel, tipo, bytes, sha256, caminho)
+         select $1::uuid, $2::uuid, 'cargos', 'image/png', 10, lpad(to_hex(g), 64, '0'), $2::text || '/' || $1::text || '/volume-' || g
+           from generate_series(1, 1104) g`,
+        [id, ent],
+      );
+      await dono("update importacao set descartado_em = now() - interval '8 days', criado_em = now() - interval '9 days', enviado_em = now() - interval '9 days' where id = $1", [id]);
+      const vistos: string[] = [];
+      let cursor: string | null = null;
+      for (let lote = 0; lote < 5; lote++) {
+        const pagina: { id: string }[] = await servico<{ id: string }[]>("public.arquivos_para_remover($1::uuid, 1000)", [cursor]);
+        if (pagina.length === 0) break;
+        vistos.push(...pagina.map((x) => x.id));
+        cursor = pagina[pagina.length - 1]!.id;
+      }
+      const todos = (await dono("select id from importacao_arquivo where importacao_id = $1", [id])).map((x) => x.id as string);
+      expect(todos.length).toBe(1105);
+      expect(new Set(vistos).size).toBe(vistos.length);
+      expect(vistos).toEqual(expect.arrayContaining(todos));
+    });
+  });
+
+  it("D18: fim do contrato marca os originais aplicados para a limpeza; só a equipe, com justificativa", async () => {
+    await cenario(async (quem) => {
+      const { ent, un } = await entidade(quem);
+      const apl = await comProposta(ent, un);
+      await aplicar(apl, itensUnidade());
+      const arq = (await um("select id from importacao_arquivo where importacao_id = $1", [apl])).id as string;
+      expect((await servico<{ id: string }[]>("public.arquivos_para_remover(null, 1000)")).map((x) => x.id)).not.toContain(arq);
+      await recusa("select public.encerrar_retencao_entidade($1, 'curta')", [ent], "justificativa_invalida");
+      expect(await r("public.encerrar_retencao_entidade($1, 'Contrato encerrado (fictício)')", [ent])).toMatchObject({ ok: true });
+      expect((await servico<{ id: string }[]>("public.arquivos_para_remover(null, 1000)")).map((x) => x.id)).toContain(arq);
+      await quem(OUTRO);
+      expect(await r("public.encerrar_retencao_entidade($1, 'Contrato encerrado (fictício)')", [ent])).toMatchObject({ ok: false, erro: "sem_permissao" });
     });
   });
 

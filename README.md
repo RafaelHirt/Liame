@@ -142,8 +142,13 @@ envia o organograma e/ou o plano de cargos (PDF, PNG, JPG ou WEBP; até 5 arquiv
 32 MB no total, PDF até 60 páginas). Plano completo: [docs/PLANO-importacao.md](docs/PLANO-importacao.md).
 
 - No navegador: tipo, tamanho, páginas e barreira de dados pessoais (CPF válido, muitos e-mails,
-  telefones ou matrículas) antes de qualquer envio. O arquivo vai direto ao armazenamento privado
-  (bucket `importacao`), no caminho que o banco definiu.
+  telefones, matrículas ou remuneração individual) antes de qualquer envio. O arquivo vai direto ao
+  armazenamento privado (bucket `importacao`), no caminho que o banco definiu.
+- No servidor do Liame, antes de qualquer envio à IA: a mesma verificação sobre os bytes
+  armazenados (tamanho, tipo, SHA-256, até 60 páginas por importação, texto e sinais). Com sinal, a
+  importação é descartada e o arquivo apagado. Imagem ou PDF sem texto só em homologação.
+- O original só abre pelo servidor, depois de o banco registrar o acesso; o armazenamento não tem
+  leitura direta para usuários. Precisa de `SUPABASE_SECRET_KEY` no servidor (ver `.env.example`).
 - A leitura roda na Edge Function `ler-importacao` (chave `ANTHROPIC_API_KEY` só nos segredos das
   Edge Functions do Supabase). A tela acompanha sozinha; leitura parada além do prazo aparece como
   interrompida, com "Ler de novo".
@@ -156,10 +161,13 @@ envia o organograma e/ou o plano de cargos (PDF, PNG, JPG ou WEBP; até 5 arquiv
   `supabase/functions/.env` com `LIAME_IA_SIMULADA=1` (o CI faz isso; o modo simulado é recusado em
   produção). Limites e modelo em `plataforma_config` (`ia_modelo`, `ia_leituras_dia`,
   `ia_teto_mensal_usd`).
-- Publicação das funções e limpeza diária: workflows manuais/agendados com o ambiente `supabase`
-  do GitHub (passos do Rafael no plano).
+- Publicação das funções (manual, ambiente `supabase` com aprovação) e limpeza diária (agendada,
+  ambiente `supabase-limpeza` com o token próprio `LIMPEZA_TOKEN`); passos do Rafael no plano.
 - **D20:** só documentos fictícios ou públicos até base legal, cláusula contratual, acordo com a
-  Anthropic e retenção conferidos.
+  Anthropic e retenção conferidos. Em produção, a leitura fica desligada no banco
+  (`plataforma_config.ia_dados_reais`) até lá.
+- **Pendente (S3):** a importação pela administração do cliente entra com a área do cliente; hoje
+  fica só no Ambiente Liame.
 
 #### CPF: antes de usar dados reais (pendente, sem tela nova)
 
