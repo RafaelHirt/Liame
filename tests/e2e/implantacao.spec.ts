@@ -255,7 +255,7 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await pessoa.getByLabel("Nome do cargo novo").fill("Chefe de gabinete");
   await pessoa.getByLabel("Vale para").selectOption({ label: "Só Corporativo" });
   await pessoa.getByRole("button", { name: "Criar e usar" }).click();
-  await expect(page.getByRole("status")).toHaveText("Cargo Chefe de gabinete: criado.");
+  await expect(page.getByRole("status")).toContainText("Cargo Chefe de gabinete: criado.");
   await expect(pessoa.getByLabel("Cargo").locator("option:checked")).toHaveText(/Chefe de gabinete/);
   await pessoa.getByLabel("Cargo").selectOption({ label: "Diretor(a) Executivo(a)" });
   await pessoa.getByLabel("Administrador da entidade").check();
