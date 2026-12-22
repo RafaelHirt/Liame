@@ -1,7 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { clienteAdministrativo } from "@/lib/supabase/admin";
-import { sinaisDeDadosPessoais, tipoPelosBytes } from "../../supabase/functions/_shared/importacao";
+import { analisarPdf } from "@/lib/verificacao-pdf";
+import { tipoPelosBytes } from "../../supabase/functions/_shared/importacao";
 
 // Fase 2.5i · operações da importação que só o servidor do Liame faz, com a chave de serviço
 // (auditoria do PR #13). Nada de conteúdo do documento em log, resposta ou registro: só o tipo do
@@ -11,20 +12,9 @@ import { sinaisDeDadosPessoais, tipoPelosBytes } from "../../supabase/functions/
 // qualquer envio à IA. B1: o original só é aberto aqui, depois de registrar_acesso_arquivo
 // autorizar e gravar o acesso com a sessão de quem pede.
 
-/** Texto com menos que isto, em média por página, conta como digitalizado (sem texto verificável). */
-const TEXTO_MINIMO_POR_PAGINA = 20;
-
 export type FalhaVerificacao = "verificacao_indisponivel" | "importacao_arquivo_alterado" | "importacao_dados_pessoais" | "falha";
 
 type ArquivoRegistrado = { id: string; caminho: string; tipo: string; bytes: number; sha256: string };
-
-/** Lê um PDF no servidor: páginas e texto (linhas preservadas, para a regra de remuneração). */
-async function lerPdf(bytes: Uint8Array): Promise<{ paginas: number; texto: string }> {
-  const { getDocumentProxy, extractText } = await import("unpdf");
-  const pdf = await getDocumentProxy(bytes.slice(0));
-  const { totalPages, text } = await extractText(pdf, { mergePages: true });
-  return { paginas: totalPages, texto: text };
-}
 
 /**
  * Verifica cada arquivo da importação a partir do armazenamento: tamanho, tipo pelos bytes,
@@ -45,10 +35,11 @@ export async function verificarArquivos(arquivos: ArquivoRegistrado[]): Promise<
     let sinal: string | null = null;
     if (a.tipo === "application/pdf") {
       try {
-        const lido = await lerPdf(bytes);
-        paginas = Math.max(1, lido.paginas);
-        semTexto = lido.texto.replace(/\s+/g, "").length < TEXTO_MINIMO_POR_PAGINA * paginas;
-        sinal = sinaisDeDadosPessoais(lido.texto);
+        // Página a página (B1 da reauditoria): uma página digitalizada marca o arquivo inteiro.
+        const lido = await analisarPdf(bytes);
+        paginas = lido.paginas;
+        semTexto = lido.semTexto;
+        sinal = lido.sinal;
       } catch {
         return "importacao_arquivo_alterado"; // PDF que não abre não segue para a IA
       }

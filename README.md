@@ -168,6 +168,8 @@ envia o organograma e/ou o plano de cargos (PDF, PNG, JPG ou WEBP; até 5 arquiv
   (`plataforma_config.ia_dados_reais`) até lá.
 - **Pendente (S3):** a importação pela administração do cliente entra com a área do cliente; hoje
   fica só no Ambiente Liame.
+- **Antes de clientes reais:** OCR em segundo plano para imagens e PDFs digitalizados (hoje
+  recusados em produção, página a página). Depende de decisão do Rafael.
 
 #### CPF: antes de usar dados reais (pendente, sem tela nova)
 

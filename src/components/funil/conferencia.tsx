@@ -115,6 +115,7 @@ function Andamento({ dados, tipo, falha }: { dados: DadosConferencia; tipo: Situ
     return (
       <section className={`${cartao} p-[22px]`}>
         <p className="font-semibold">{tipo === "aplicada" ? "Importação aplicada." : "Importação descartada."}</p>
+        {tipo === "descartada" && dados.arquivos.length === 0 && <p className={dica}>{MENSAGEM_INICIO.importacao_expirada}</p>}
         <Link href={`/liame/entidades/${dados.entidade.id}?etapa=${tipo === "aplicada" ? 4 : 2}`} className="text-sm text-marca hover:underline">
           {tipo === "aplicada" ? "Ver o organograma" : "Voltar às unidades"}
         </Link>

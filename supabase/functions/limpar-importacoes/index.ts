@@ -53,9 +53,18 @@ Deno.serve(async (req) => {
       async remover(caminhos) {
         const { data: d, error: e } = await servico.storage.from("importacao").remove(caminhos);
         if (e) return { erro: e.name };
-        // O Storage devolve os objetos removidos; caminho que já não existia conta como removido.
-        void d;
-        return { falhas: [] };
+        // O Storage devolve os objetos efetivamente removidos (I2 da reauditoria).
+        return { removidos: (d ?? []).map((o: { name: string }) => o.name) };
+      },
+      async ausentes(caminhos) {
+        // Confere um a um, listando a pasta da importação pelo nome do arquivo.
+        const fora: string[] = [];
+        for (const c of caminhos) {
+          const i = c.lastIndexOf("/");
+          const { data: l, error: e } = await servico.storage.from("importacao").list(c.slice(0, i), { search: c.slice(i + 1), limit: 10 });
+          if (!e && !(l ?? []).some((o: { name: string }) => o.name === c.slice(i + 1))) fora.push(c);
+        }
+        return fora;
       },
       async marcar(ids) {
         const { data: n, error: e } = await servico.rpc("arquivos_removidos", { p_ids: ids });

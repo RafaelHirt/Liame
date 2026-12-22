@@ -203,8 +203,11 @@ end $$;
 -- Reserva por leitura (I3 da auditoria do PR #13), calculada pelo conjunto enviado: 10 mil tokens
 -- fixos (instruções e esquema) + 4 mil por página de PDF + 6 mil por imagem, e os 32 mil de saída,
 -- ao maior preço por token que a leitura pode usar (inclui o modelo reserva da recusa): US$ 5 / 25
--- por milhão. Com o limite de 60 páginas por importação, no máximo 250 mil tokens (US$ 2,05). A
--- Edge Function conta os tokens exatos antes de enviar e não envia se passar da reserva.
+-- por milhão. Só PDFs (até 60 páginas): no máximo 250 mil tokens, US$ 2,05. Com 60 páginas de PDF
+-- e 4 imagens (5 arquivos): 274 mil tokens, US$ 2,17, o maior valor possível (S2 da reauditoria).
+-- A Edge Function conta os tokens exatos antes de enviar e não envia se passar da reserva; a
+-- contagem não é cobrada, mas também transmite o documento à Anthropic, por isso vem DEPOIS da
+-- verificação de dados pessoais e da D20.
 create function privado.ia_tokens_entrada(p_importacao uuid) returns integer
 language sql stable security definer set search_path = '' as $$
   select 10000 + coalesce(sum(case when f.tipo = 'application/pdf' then 4000 * coalesce(f.paginas, 60) else 6000 end), 0)::integer
@@ -484,12 +487,18 @@ begin
   if c.ambiente = 'producao' and not c.ia_dados_reais then
     return jsonb_build_object('ok', false, 'erro', 'importacao_d20');
   end if;
-  if exists (select 1 from public.importacao_arquivo f where f.importacao_id = v.id and f.removido_em is null
+  -- I3 da reauditoria do PR #13: o conjunto precisa estar completo no armazenamento. Original já
+  -- apagado pela retenção = documento expirado (envie de novo), antes de reservar cota e orçamento.
+  if not exists (select 1 from public.importacao_arquivo f where f.importacao_id = v.id)
+     or exists (select 1 from public.importacao_arquivo f where f.importacao_id = v.id and f.removido_em is not null) then
+    return jsonb_build_object('ok', false, 'erro', 'importacao_expirada');
+  end if;
+  if exists (select 1 from public.importacao_arquivo f where f.importacao_id = v.id
               and (f.verificado_em is null or f.sinal is not null or f.sha256_verificado is distinct from f.sha256)) then
     return jsonb_build_object('ok', false, 'erro', 'importacao_arquivo_alterado');
   end if;
   if c.ambiente = 'producao' and exists (select 1 from public.importacao_arquivo f
-       where f.importacao_id = v.id and f.removido_em is null and f.sem_texto) then
+       where f.importacao_id = v.id and f.sem_texto) then
     return jsonb_build_object('ok', false, 'erro', 'importacao_sem_texto');
   end if;
   v_reserva := privado.ia_reserva(v.id);
@@ -635,7 +644,10 @@ begin
     return jsonb_build_object('ok', false, 'erro', 'importacao_arquivo_removido');
   end if;
   -- I6: o navegador pode buscar o mesmo documento mais de uma vez na mesma visita (recarga do
-  -- quadro, troca de tela). Um registro por pessoa e arquivo a cada 5 minutos.
+  -- quadro, troca de tela). O registro vale por uma JANELA de acesso autorizado de 5 minutos por
+  -- pessoa e arquivo: aberturas dentro da janela aparecem como um acesso só. A trava por pessoa e
+  -- arquivo serializa pedidos simultâneos (S1 da reauditoria), para a conferência abaixo valer.
+  perform pg_advisory_xact_lock(hashtextextended('liame:acesso:' || (select auth.uid())::text || ':' || f.id::text, 0));
   if not exists (select 1 from public.registro_administrativo r
                   where r.operacao = 'importacao.ver_documento' and r.alvo_id = f.id and r.resultado = 'sucesso'
                     and r.autor = (select auth.uid()) and r.em > now() - interval '5 minutes') then
@@ -1005,6 +1017,11 @@ begin
     returning 1
   )
   select count(*) into n from reg;
+  -- I3 da reauditoria: importação que ainda podia ser lida (erro, enviada) e perdeu o original
+  -- não volta a ler: fica descartada, e a tela pede um envio novo.
+  update public.importacao i set situacao = 'descartada', descartado_em = now()
+   where i.situacao in ('erro', 'enviado')
+     and exists (select 1 from public.importacao_arquivo f where f.importacao_id = i.id and f.id = any (p_ids) and f.removido_em is not null);
   return n;
 end $$;
 

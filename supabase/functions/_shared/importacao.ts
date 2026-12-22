@@ -291,9 +291,12 @@ function cpfValido(digitos: string): boolean {
  * Procura sinais de dados pessoais no texto extraído do PDF, antes do envio. Devolve o motivo ou
  * null. É uma proteção contra engano (o aviso na tela vale para imagens, que não têm texto).
  */
-// Remuneração individual (B2 da auditoria do PR #13): linha com valor em dinheiro e algo que
-// parece nome de pessoa (2 a 6 palavras com inicial maiúscula, sem começar por palavra de cargo,
-// caixa ou tabela). Tabela de cargos com salário por cargo não é dado pessoal e passa.
+// Remuneração individual (B2 e I1 das auditorias do PR #13): valor em dinheiro logo depois de algo
+// que parece nome de pessoa com alta confiança. UMA ocorrência basta. Nome = 2 a 6 palavras com
+// inicial maiúscula (ou tudo em maiúsculas), que não começa por palavra de cargo, caixa ou tabela,
+// e que tem 3+ palavras, um conectivo (da, de, dos…) ou um prenome comum. Tabela de cargos com
+// salário por cargo não é dado pessoal e passa. É heurística: a política (D20, documentos
+// institucionais) continua valendo, e o texto encontrado nunca sai da função.
 const NAO_E_NOME = new Set(
   (
     "gerente gerência gerencia diretor diretora diretoria coordenador coordenadora coordenação coordenacao núcleo nucleo setor " +
@@ -303,16 +306,55 @@ const NAO_E_NOME = new Set(
     "recepcionista farmacêutico farmacêutica farmaceutico fisioterapeuta nutricionista psicólogo psicóloga psicologo assessor " +
     "assessora secretário secretária secretario secretaria presidente conselheiro conselho superintendente superintendência " +
     "plano tabela anexo valor valores remuneração remuneracao vencimento vencimentos adicional gratificação gratificacao " +
-    "insalubridade periculosidade benefício beneficio auxílio auxilio vale ajuda bolsa residente residência residencia mês mes"
+    "insalubridade periculosidade benefício beneficio auxílio auxilio vale ajuda bolsa residente residência residencia mês mes " +
+    "copeiro copeira cozinheiro cozinheira porteiro porteira vigilante maqueiro maqueira almoxarife faturista contador contadora " +
+    "advogado advogada engenheiro engenheira biomédico biomédica dentista odontólogo fonoaudiólogo terapeuta instrutor instrutora " +
+    "ouvidor ouvidora auditor auditora controlador controladora tesoureiro tesoureira comprador compradora líder lider " +
+    "administrativo administrativa assistencial operacional geral executivo executiva junior júnior pleno sênior senior"
+  ).split(" "),
+);
+// Prenomes frequentes no Brasil (sem acento, em minúsculas): só reforçam a confiança de nomes de
+// 2 palavras ("João Pereira"); nomes com 3+ palavras ou conectivo não dependem da lista.
+const PRENOMES = new Set(
+  (
+    "maria jose joao ana antonio francisco carlos paulo pedro lucas luiz luis marcos gabriel rafael daniel marcelo bruno " +
+    "eduardo felipe raimundo rodrigo manoel manuel mateus matheus andre fernando fabio leonardo gustavo guilherme leandro " +
+    "tiago thiago anderson ricardo marcio jorge sebastiao alexandre roberto edson diego vitor victor sergio claudio geraldo " +
+    "adriano luciano julio renato alex vinicius rogerio samuel ronaldo mario flavio douglas igor davi jefferson cicero miguel " +
+    "robson mauro danilo joaquim francisca antonia adriana juliana marcia fernanda patricia aline sandra camila amanda bruna " +
+    "jessica leticia julia luciana vanessa mariana gabriela vera vitoria larissa claudia beatriz luana rita sonia renata " +
+    "eliane josefa simone natalia cristiane carla debora rosangela jaqueline rosa daniela aparecida marlene terezinha " +
+    "raimunda andreia fabiana lucia raquel angela rafaela joana luzia elaine daniele regina daiane alessandra isabela bianca " +
+    "helena paula tatiane priscila carolina livia marta teresa fulano fulana beltrano ciclano"
   ).split(" "),
 );
 const CONECTIVOS = new Set(["da", "de", "do", "das", "dos", "e"]);
-const DINHEIRO = /R\$\s?\d{1,3}(\.\d{3})*(,\d{2})?|\b\d{1,3}(\.\d{3})+,\d{2}\b/;
+const DINHEIRO = /R\$\s?\d{1,3}(\.\d{3})*(,\d{2})?|\b\d{1,3}(\.\d{3})*,\d{2}\b/g;
+const PALAVRA_NOME = "[A-ZÁÂÃÉÊÍÓÔÕÚÇ][a-záâãéêíóôõúç]+";
+const NOME = new RegExp(`(?:${PALAVRA_NOME}(?:\\s+(?:d[aeo]s?|e)\\s+|\\s+)){1,5}${PALAVRA_NOME}`, "g");
+
+const semAcento = (p: string) => p.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** "MARIA DA SILVA" → "Maria da Silva" (palavras inteiras em maiúsculas, 2+ letras). */
+const capitalizar = (t: string) =>
+  t.replace(/\b[A-ZÁÂÃÉÊÍÓÔÕÚÇ]{2,}\b/g, (p) => (CONECTIVOS.has(p.toLowerCase()) ? p.toLowerCase() : p[0] + p.slice(1).toLowerCase()));
 
 function pareceNome(trecho: string): boolean {
-  for (const m of trecho.matchAll(/(?:[A-ZÁÂÃÉÊÍÓÔÕÚÇ][a-záâãéêíóôõúç]+(?:\s+(?:d[aeo]s?|e)\s+|\s+)){1,5}[A-ZÁÂÃÉÊÍÓÔÕÚÇ][a-záâãéêíóôõúç]+/g)) {
-    const palavras = m[0].split(/\s+/).filter((p) => !CONECTIVOS.has(p));
-    if (palavras.length >= 2 && !NAO_E_NOME.has(palavras[0]!.toLowerCase())) return true;
+  for (const m of capitalizar(trecho).matchAll(NOME)) {
+    const todas = m[0].split(/\s+/);
+    const palavras = todas.filter((p) => !CONECTIVOS.has(p));
+    if (palavras.length < 2 || palavras.length > 6 || NAO_E_NOME.has(palavras[0]!.toLowerCase())) continue;
+    if (palavras.length >= 3 || todas.length > palavras.length || PRENOMES.has(semAcento(palavras[0]!))) return true;
+  }
+  return false;
+}
+
+/** Algum valor em dinheiro vem logo depois (até 80 caracteres) de um nome de pessoa? */
+function remuneracaoIndividual(texto: string): boolean {
+  let fimAnterior = 0;
+  for (const m of texto.matchAll(DINHEIRO)) {
+    const antes = texto.slice(Math.max(fimAnterior, m.index! - 80), m.index).replace(/\s+/g, " ");
+    if (pareceNome(antes)) return true;
+    fimAnterior = m.index! + m[0].length;
   }
   return false;
 }
@@ -332,10 +374,9 @@ export function sinaisDeDadosPessoais(textoPdf: string): string | null {
   const telefones = new Set([...t.matchAll(/\(?\b\d{2}\)?\s?9?\d{4}-?\d{4}\b/g)].map((m) => m[0].replace(/\D/g, "")));
   if (telefones.size >= 5) return "telefones";
   if ([...t.matchAll(/matr[íi]cula\s*:?\s*\d{4,}/gi)].length >= 3) return "matrículas";
-  if (/\b(contracheque|holerite|folha de pagamento|proventos)\b/i.test(t) && (t.match(new RegExp(DINHEIRO, "g")) ?? []).length >= 3) {
+  if (/\b(contracheque|holerite|folha de pagamento|proventos)\b/i.test(t) && (t.match(DINHEIRO) ?? []).length >= 3) {
     return "remuneração individual";
   }
-  const linhas = textoPdf.split(/\r?\n/).filter((l) => DINHEIRO.test(l) && pareceNome(l));
-  if (linhas.length >= 3) return "remuneração individual";
+  if (remuneracaoIndividual(textoPdf)) return "remuneração individual";
   return null;
 }

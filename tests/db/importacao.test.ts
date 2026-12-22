@@ -706,6 +706,29 @@ describe("retenção (I2; I3 da reauditoria)", () => {
     });
   });
 
+  it("I3 da reauditoria: com erro e original apagado pela retenção, não lê de novo nem consome cota", async () => {
+    await cenario(async (quem) => {
+      const { ent, un } = await entidade(quem);
+      const { id } = await enviada(ent, un);
+      const t = await iniciar(id);
+      await registrar(t.tentativa, null, "tecnica", 0); // erro técnico: cota devolvida
+      expect((await um("select situacao from importacao where id = $1", [id])).situacao).toBe("erro");
+      const tentativas = async () => (await um("select count(*)::int as n from importacao_tentativa where importacao_id = $1", [id])).n;
+      const antes = await tentativas();
+      // Guarda no banco: arquivo marcado como removido = documento expirado, antes de reservar.
+      await dono("update importacao_arquivo set removido_em = now() where importacao_id = $1", [id]);
+      expect(await iniciar(id)).toEqual({ ok: false, erro: "importacao_expirada" });
+      expect(await tentativas()).toBe(antes);
+      // Pela limpeza: arquivos_removidos encerra a importação; a tela pede envio novo.
+      await dono("update importacao_arquivo set removido_em = null where importacao_id = $1", [id]);
+      const ids = (await dono("select id from importacao_arquivo where importacao_id = $1", [id])).map((x) => x.id as string);
+      await servico("public.arquivos_removidos($1::uuid[])", [ids]);
+      expect((await um("select situacao from importacao where id = $1", [id])).situacao).toBe("descartada");
+      expect(await iniciar(id)).toMatchObject({ ok: false });
+      expect(await tentativas()).toBe(antes);
+    });
+  });
+
   it("I2: leitura interrompida e abandonada é encerrada pela limpeza, sem ninguém voltar à tela", async () => {
     await cenario(async (quem) => {
       const { ent, un } = await entidade(quem);

@@ -4,7 +4,37 @@ v1 auditado pelo Codex em 006c22f: PEDIR MUDANÇAS (B1–B3, I1–I6, S1–S3). 
 APROVAR COM AJUSTES (I1–I4, S1–S2), com autorização para implementar o PR A. A v3 registra como os
 ajustes entraram no código (seção "Reauditoria da v2" logo abaixo) e os dois desvios da v2. As
 seções seguintes continuam valendo onde não foram substituídas. A v4 registra a auditoria do PR #13
-(15660a7, PEDIR MUDANÇAS) na seção logo abaixo; onde ela diverge do resto do plano, ela vale.
+(15660a7, PEDIR MUDANÇAS) e a reauditoria (bdeca8e, PEDIR MUDANÇAS) nas seções logo abaixo; onde
+elas divergem do resto do plano, elas valem.
+
+## Reauditoria do PR #13 (bdeca8e): o que mudou
+
+| Ponto | Correção | Testes |
+|---|---|---|
+| B1 PDF parcialmente digitalizado | Texto conferido **página a página** (`src/lib/verificacao-pdf.ts`): uma página com menos de 20 caracteres marca o arquivo como sem texto, e páginas com muito texto não compensam. Em produção, `iniciar_leitura` recusa (`importacao_sem_texto`) antes de reservar e antes de qualquer transmissão. Homologação segue igual. | unidade com PDF real pelo extrator: misto (1 página de texto + 2 digitalizadas) = sem texto; banco: sem texto em produção recusado |
+| I1 remuneração individual | **Uma** ocorrência basta: valor em dinheiro logo depois de um nome de pessoa de alta confiança (3+ palavras, conectivo como "da/de/dos" ou prenome comum), também em MAIÚSCULAS e com tudo na mesma linha. Salário por cargo continua passando (lista de palavras de cargo, caixa e tabela). | unidade com PDFs fictícios reais: uma e duas ocorrências, na mesma linha, em maiúsculas; plano de cargos em linhas e numa linha só passa |
+| I2 sucesso parcial no lote | A limpeza confronta os caminhos pedidos com os objetos que o Storage devolveu como removidos; os que faltam são conferidos um a um (listagem da pasta) e só os comprovadamente ausentes saem do banco. O resto fica pendente, com falha na execução. Formato da resposta do Storage conferido no Supabase local. | unidade: lote de 100 com 98 devolvidos, 1 ausente confirmado e 1 ainda presente |
+| I3 nova leitura sem original | `iniciar_leitura` exige o conjunto completo no armazenamento antes de reservar (`importacao_expirada`); `arquivos_removidos` encerra (descartada) a importação com erro ou enviada que perdeu o original; a tela pede envio novo. | banco: erro + original apagado não cria tentativa nem consome cota |
+| S1 acesso simultâneo | Trava por pessoa e arquivo antes da conferência dos 5 minutos. O registro representa uma **janela de acesso autorizado de 5 minutos**: aberturas dentro dela aparecem como um acesso. | concorrência: duas aberturas simultâneas, um registro |
+| S2 documentação | Máximo da reserva com imagens (US$ 2,17) e `count_tokens` transmitindo o documento, na migração, na Edge Function e aqui. | — |
+
+### Requisito antes de clientes reais: OCR (decisão do Rafael)
+
+Organogramas costumam chegar como imagem. Hoje, em produção, imagem e PDF com página digitalizada
+são recusados (a verificação de dados pessoais precisa do texto). **Antes de liberar a importação
+para clientes reais**, entra uma verificação por OCR em segundo plano, sem etapa nova na tela. Não
+foi implementada nesta rodada: depende de decisão do Rafael (serviço, custo e onde o texto
+extraído passa).
+
+### Medir na homologação (antes de produção)
+
+| Cenário | Medir |
+|---|---|
+| Organograma em imagem | tempo até começar a leitura |
+| PDF de 10 páginas | tempo da verificação no servidor |
+| PDF de 60 páginas | tempo e memória da função da Netlify |
+| 5 arquivos somando 32 MB | limites da função (tempo, memória, corpo) |
+| Opus × Sonnet | precisão, tempo e custo (tabela S2) |
 
 ## Auditoria do PR #13 (15660a7): o que mudou
 
@@ -14,7 +44,7 @@ seções seguintes continuam valendo onde não foram substituídas. A v4 registr
 | B2 barreira só no navegador | Verificação independente no **servidor do Liame** (ação do Next, Node, sem o limite de CPU da Edge Function) antes de fechar o envio: baixa os bytes armazenados, confere tamanho, tipo pelos bytes, SHA-256, páginas, texto e sinais de dados pessoais (agora com **remuneração individual**: linha com valor em dinheiro e nome de pessoa; contracheque/holerite/folha com valores). `registrar_verificacao` (só chave de serviço). Com sinal: importação descartada, arquivo apagado na hora, registro só com o tipo do sinal. `confirmar_envio` e `iniciar_leitura` exigem verificação sem sinal e com hash igual ao declarado. **Política de digitalizados:** imagem ou PDF sem texto verificável vai para a leitura só em homologação (documentos fictícios ou públicos, D20); em produção é recusado até existir verificação por OCR. **D20 no banco:** em produção nada vai para a IA enquanto `plataforma_config.ia_dados_reais` for falso (o Rafael liga por SQL depois de conferir base legal, contrato, acordo com a Anthropic e retenção). Texto do aviso corrigido: o original fica guardado, com acesso registrado, até os prazos de retenção. Sem caixa de confirmação. | unidade: remuneração individual barra, salário por cargo passa; banco: só serviço verifica, sinal descarta, hash diferente, D20 e sem texto em produção; E2E: arquivo lido verificado no servidor |
 | I1 ambientes | Limpeza no ambiente próprio `supabase-limpeza` (sem aprovação, só `main`), com credencial própria `LIMPEZA_TOKEN` (só chama a função; sem acesso ao banco nem ao Storage). Publicação continua no `supabase`, com aprovação do Rafael. | CI: limpeza recusa outra credencial (401) e roda com o token |
 | I2 limpeza | `retencao_importacoes` encerra leituras vencidas abandonadas. `arquivos_para_remover` em lotes por cursor, sem limite fixo; a função percorre tudo até acabar ou até o tempo; confere cada erro; lote que falha não é marcado e volta na próxima execução; resposta 500 e registro `importacao.limpeza` em qualquer falha (a execução do GitHub falha). `arquivos_removidos` só registra o que mudou agora (repetir é seguro). **Fim de contrato (D18):** `encerrar_retencao_entidade` (equipe, segundo fator, justificativa) marca os originais das importações aplicadas para sair na próxima limpeza; o registro fica. | banco: tentativa abandonada expira; 1.105 arquivos por cursor; fim de contrato; repetição; unidade: falha parcial do Storage, mais de 1.000 arquivos, tempo esgotado |
-| I3 reserva | Até **60 páginas por importação** (soma dos PDFs, conferida no servidor). Reserva calculada pelo conjunto: 10 mil tokens fixos + 4 mil por página + 6 mil por imagem + 32 mil de saída, a US$ 5/25 por milhão (máximo US$ 2,05). Antes de enviar, a Edge Function conta os tokens exatos (`count_tokens`, sem custo) e não envia se puder passar da reserva. | banco: reserva de 60 páginas = 2,05; concorrência: duas importações disputando o restante do teto, só uma reserva |
+| I3 reserva | Até **60 páginas por importação** (soma dos PDFs, conferida no servidor). Reserva calculada pelo conjunto: 10 mil tokens fixos + 4 mil por página + 6 mil por imagem + 32 mil de saída, a US$ 5/25 por milhão (só PDFs: até US$ 2,05; 60 páginas de PDF + 4 imagens: até US$ 2,17, o máximo). Antes de enviar, a Edge Function conta os tokens exatos (`count_tokens`) e não envia se puder passar da reserva. A contagem não é cobrada, mas **também transmite o documento à Anthropic**: por isso ela vem depois da verificação de dados pessoais e da D20. | banco: reserva de 60 páginas = 2,05; concorrência: duas importações disputando o restante do teto, só uma reserva |
 | I4 autorização depois das travas | `aplicar_importacao` confere de novo permissão e suspensão depois das travas (importação, estrutura e linha da entidade em `for share`). | concorrência com duas sessões: suspensão gravada durante a espera; conta da equipe desativada durante a espera |
 | I5 caixas na conferência | Caixas só do destino, filtradas no banco, todas as páginas, ordem `sigla, id`; unidades também paginadas (`src/lib/importacao-dados.ts`). | unidade: 1.105 caixas com teto de 1.000 por pedido |
 | I6 registros na atualização | Enquanto lê, a tela consulta só a situação e recarrega uma vez no fim. O documento só carrega com a conferência visível; o acesso é registrado na entrega efetiva dos bytes, um por pessoa e arquivo a cada 5 minutos (o navegador pode buscar de novo na mesma visita). | banco: nova busca sem registro duplicado; E2E: exatamente um registro |

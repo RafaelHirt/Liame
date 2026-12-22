@@ -15,9 +15,12 @@ function cenario(total: number, falhaNoLote?: (n: number) => boolean) {
       async listar(depois: string | null, limite: number) {
         return arquivos.filter((a) => !removidos.has(a.id) && (depois === null || a.id > depois)).slice(0, limite);
       },
-      async remover() {
+      async remover(caminhos: string[]) {
         lote++;
-        return falhaNoLote?.(lote) ? { erro: "StorageError" } : { falhas: [] };
+        return falhaNoLote?.(lote) ? { erro: "StorageError" } : { removidos: caminhos };
+      },
+      async ausentes() {
+        return [];
       },
       async marcar(ids: string[]) {
         const novos = ids.filter((id) => !removidos.has(id));
@@ -42,9 +45,25 @@ describe("limpeza dos originais", () => {
     const r = await limparOriginais(c.deps, 60_000);
     expect(r).toEqual({ ok: false, removidos: 150, falhas: 100, lotes: 3, completa: true });
     // Repetir é seguro: a próxima execução pega só o lote que falhou.
-    const c2 = await limparOriginais({ ...c.deps, remover: async () => ({ falhas: [] }) }, 60_000);
+    const c2 = await limparOriginais({ ...c.deps, remover: async (caminhos: string[]) => ({ removidos: caminhos }) }, 60_000);
     expect(c2).toEqual({ ok: true, removidos: 100, falhas: 0, lotes: 1, completa: true });
     expect(c.removidos.size).toBe(250);
+  });
+
+  it("I2 da reauditoria: sucesso parcial dentro de um lote só marca o que saiu comprovadamente", async () => {
+    const c = cenario(100);
+    // O Storage devolve 98 dos 100: e/i/7 já não existia (ausência confirmada); e/i/42 continua lá.
+    const r = await limparOriginais(
+      {
+        ...c.deps,
+        remover: async (caminhos: string[]) => ({ removidos: caminhos.filter((x) => x !== "e/i/7" && x !== "e/i/42") }),
+        ausentes: async (caminhos: string[]) => caminhos.filter((x) => x === "e/i/7"),
+      },
+      60_000,
+    );
+    expect(r).toEqual({ ok: false, removidos: 99, falhas: 1, lotes: 1, completa: true });
+    expect(c.removidos.has("000042")).toBe(false);
+    expect(c.removidos.has("000007")).toBe(true);
   });
 
   it("tempo da execução esgotado: para entre lotes e devolve falha (incompleta)", async () => {

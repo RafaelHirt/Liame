@@ -119,6 +119,8 @@ async function lerComIa(inicio: Inicio, arquivos: ArquivoLido[], chave: string):
   const output_config = { effort: "high" as const, format: { type: "json_schema" as const, schema: ESQUEMA_PROPOSTA } };
   // I3 da auditoria do PR #13: conta os tokens exatos (sem custo) e não envia se a leitura puder
   // passar da reserva feita para este conjunto de arquivos, ao maior preço por token (US$ 5 / 25).
+  // A contagem também transmite o documento à Anthropic: só chega aqui o que já passou pela
+  // verificação no servidor e pela D20 (iniciar_leitura recusa antes).
   try {
     // O esquema da resposta entra na margem de 10% e nos 10 mil tokens fixos da reserva.
     const contagem = await cliente.messages.countTokens({ model: inicio.modelo, system: INSTRUCOES, messages });

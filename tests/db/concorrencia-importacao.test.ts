@@ -237,4 +237,20 @@ describe("importação com duas sessões", () => {
     await a.query("commit");
     expect((await adm.query("select count(*)::int as n from area where entidade_id = $1 and sigla = 'GEADM'", [ent])).rows[0].n).toBe(0);
   });
+
+  it("S1 da reauditoria: duas aberturas simultâneas do mesmo documento geram um registro só", async () => {
+    const { imps } = await base("CIMG", 1);
+    const arq = (await adm.query("select id from importacao_arquivo where importacao_id = $1", [imps[0]])).rows[0].id as string;
+    await como(a, EQUIPE);
+    await como(b, EQUIPE);
+    const pidB = await pidDe(b);
+    expect(await val(a, "public.registrar_acesso_arquivo($1)", [arq])).toMatchObject({ ok: true });
+    const segunda = val(b, "public.registrar_acesso_arquivo($1)", [arq]);
+    expect(await bloqueada(pidB)).toBe(true);
+    await a.query("commit");
+    expect(await segunda).toMatchObject({ ok: true });
+    await b.query("commit");
+    const n = (await adm.query("select count(*)::int as n from registro_administrativo where operacao = 'importacao.ver_documento' and alvo_id = $1", [arq])).rows[0].n;
+    expect(n).toBe(1);
+  });
 });
