@@ -59,21 +59,25 @@ const limitar = (z: number) =>
  * Zoom, ajuste à tela, tela cheia e arrastar o fundo para navegar (pedido do Rafael: organograma
  * fácil de ampliar, abrir e mudar). Ctrl + roda do mouse (ou pinça no trackpad) também ampliam.
  */
-function useVisao(largura: number) {
+function useVisao(largura: number, altura: number) {
   const area = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
   const [cheia, setCheia] = useState(false);
   const mexeu = useRef(false);
-  const ajustar = useCallback(() => {
-    const el = area.current;
-    if (!el || !largura) return;
-    setZoom(
-      limitar(Math.min(1, (el.clientWidth - 8) / (largura + MARGEM * 2))),
-    );
-  }, [largura]);
-  // Começa mostrando o quadro inteiro na largura; depois respeita o zoom escolhido.
+  // S1 da reauditoria do PR #14: cabe na largura E na altura disponíveis (a altura é o limite da
+  // área: 72% da tela, ou a tela cheia). Ao abrir, não diminui abaixo de 60% para seguir legível.
+  const ajustar = useCallback(
+    (minimo = ZOOM_MIN) => {
+      const el = area.current;
+      if (!el || !largura) return;
+      const alturaDisponivel = parseFloat(getComputedStyle(el).maxHeight) || el.clientHeight;
+      const z = Math.min(1, (el.clientWidth - 8) / (largura + MARGEM * 2), (alturaDisponivel - 8) / (Math.max(altura, 140) + MARGEM * 2));
+      setZoom(limitar(Math.max(minimo, z)));
+    },
+    [largura, altura],
+  );
   useEffect(() => {
-    if (!mexeu.current) ajustar();
+    if (!mexeu.current) ajustar(0.6);
   }, [ajustar, cheia]);
   useEffect(() => {
     const el = area.current;
@@ -213,7 +217,7 @@ export function Quadro({
     })),
   );
   const porId = new Map(ativas.map((a) => [a.id, a]));
-  const visao = useVisao(desenho.largura);
+  const visao = useVisao(desenho.largura, desenho.altura);
   const { zoom, area: areaVisao, arrastarFundo } = visao;
   const desativadas = ctx.doQuadro.filter((a) => !a.ativa);
   const pessoasDa = (id: string) =>
@@ -480,7 +484,7 @@ export function Quadro({
           className={`cursor-grab overflow-auto rounded-xl bg-[#f8f7f3] bg-[radial-gradient(#d9d4c7_1px,transparent_1px)] [background-size:18px_18px] active:cursor-grabbing ${visao.cheia ? "h-[calc(100vh-14rem)]" : "max-h-[72vh]"}`}
           data-testid="organograma-visual"
         >
-          <div
+          <div className="mx-auto"
             style={{
               width: (desenho.largura + MARGEM * 2) * zoom,
               height: Math.max(desenho.altura, 140) * zoom + MARGEM * 2 * zoom,

@@ -249,6 +249,30 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   const antes = await zoom.textContent();
   await page.getByRole("button", { name: "Ampliar" }).click();
   await expect(zoom).not.toHaveText(antes!);
+  // Ctrl + roda do mouse também amplia (S2 da reauditoria do PR #14).
+  const visual = page.getByTestId("organograma-visual");
+  await visual.hover({ position: { x: 300, y: 12 } });
+  const antesRoda = await zoom.textContent();
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -300);
+  await page.keyboard.up("Control");
+  await expect(zoom).not.toHaveText(antesRoda!);
+  // Arrastar o fundo move a visão e não muda nenhuma caixa de lugar.
+  await page.getByRole("button", { name: "100%" }).click();
+  for (let k = 0; k < 2; k++) await page.getByRole("button", { name: "Ampliar" }).click();
+  const tamanho = page.viewportSize()!;
+  await page.setViewportSize({ width: 700, height: 480 });
+  const rolagem = () => visual.evaluate((el) => [el.scrollLeft, el.scrollTop]);
+  await visual.evaluate((el) => el.scrollTo(0, 0));
+  await visual.hover({ position: { x: 320, y: 12 } });
+  const fundo = (await visual.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(fundo.x + 320 - 150, fundo.y + 12 - 120, { steps: 8 });
+  await page.mouse.up();
+  const [l1, t1] = await rolagem();
+  expect(l1! + t1!).toBeGreaterThan(0);
+  await page.setViewportSize(tamanho);
+  expect((await banco<{ ligada: string }>("select l.sigla as ligada from area a join area l on l.id = a.ligada_a_id where a.entidade_id = $1 and a.sigla = 'GEFIN'", [entidadeId]))[0]?.ligada).toBe("DIR");
   await page.getByRole("button", { name: "Tela cheia" }).click();
   await expect(page.getByTestId("organograma-tela-cheia")).toBeVisible();
   await expect(page.getByTestId("painel-caixa")).toBeVisible();
@@ -997,4 +1021,56 @@ test("importação com IA (simulada): lê o organograma, confere e cria a unidad
   expect(reg.find((r) => r.operacao === "importacao.leitura")?.depois).not.toContain("Gerência");
   await page.goto(`/liame/registro?entidade=${entidadeId}`);
   await expect(page.locator('[data-operacao="importacao.leitura"]').first()).toContainText("Liame (IA)");
+});
+
+test("importação pela linha da unidade: destino fixo; a lista acompanha a leitura e para quando o prazo vence", async ({ page }) => {
+  test.setTimeout(180_000);
+  test.skip(!entidadeId, "depende da jornada anterior");
+  const sigla = `HTI${sufixo}`;
+  const [unidade] = await banco<{ id: string }>("select id from unidade where entidade_id = $1 and sigla = $2", [entidadeId, sigla]);
+  test.skip(!unidade, "depende da importação anterior");
+  await entrarEquipe(page);
+  await page.goto(`/liame/entidades/${entidadeId}?etapa=2`);
+  await page.getByRole("button", { name: `Importar documento de ${sigla}` }).click();
+  await expect(page.getByTestId("explica-destino")).toContainText(`Para: ${sigla}`);
+  await page.getByLabel("Escolher arquivos para importar").setInputFiles({
+    name: "cargos.pdf",
+    mimeType: "application/pdf",
+    buffer: pdfComTexto(["Organograma (ficticio)", "Diretoria Geral", "Gerencia de Enfermagem"]),
+  });
+  await page.getByRole("button", { name: "Enviar e ler" }).click();
+  await expect(page).toHaveURL(/\/importacao\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+  await expect(page.getByText("Confira antes de gravar")).toBeVisible({ timeout: 60_000 });
+  const importacao = page.url().split("/").pop()!;
+  const [imp] = await banco<{ unidade_id: string; criar_unidade: boolean }>("select unidade_id, criar_unidade from importacao where id = $1", [importacao]);
+  expect(imp).toEqual({ unidade_id: unidade!.id, criar_unidade: false });
+
+  // Leitura em andamento (simulada no banco): a linha muda sozinha quando termina.
+  const lendo = (segundos: number) =>
+    banco(
+      `with t as (update importacao_tentativa set prazo = now() + make_interval(secs => $2) where id = (select tentativa_atual from importacao where id = $1))
+       update importacao set situacao = 'lendo' where id = $1`,
+      [importacao, segundos],
+    );
+  await lendo(120);
+  await page.goto(`/liame/entidades/${entidadeId}?etapa=2`);
+  const linha = page.locator(`[aria-label="Importações em andamento"] li`).filter({ hasText: sigla });
+  await expect(linha).toHaveAttribute("data-importacao", "lendo");
+  await banco("update importacao set situacao = 'proposta' where id = $1", [importacao]);
+  await expect(linha).toHaveAttribute("data-importacao", "proposta", { timeout: 15_000 });
+  await expect(linha).toContainText("Pronta para conferir");
+
+  // Prazo vencido com a lista aberta: mostra "Leitura interrompida" e as consultas param.
+  await lendo(6);
+  await page.reload();
+  await expect(linha).toHaveAttribute("data-importacao", "lendo");
+  await expect(linha).toHaveAttribute("data-importacao", "interrompida", { timeout: 15_000 });
+  await expect(linha).toContainText("Leitura interrompida");
+  let consultas = 0;
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.headers()["next-action"]) consultas++;
+  });
+  await page.waitForTimeout(9_000);
+  expect(consultas).toBe(0);
+  await banco("update importacao set situacao = 'proposta' where id = $1", [importacao]);
 });

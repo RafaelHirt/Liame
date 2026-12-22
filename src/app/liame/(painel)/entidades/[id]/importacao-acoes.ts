@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { mensagemDeErro } from "@/lib/erros";
-import { MENSAGEM_INICIO, type Pendencia } from "@/lib/importacao";
+import { MENSAGEM_INICIO, prazoDe, type Pendencia } from "@/lib/importacao";
 import { verificarArquivos } from "@/lib/importacao-servidor";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
 import { criarClienteServidor } from "@/lib/supabase/server";
@@ -150,6 +150,21 @@ export async function reaproveitarLeitura(entrada: { importacao_id: string; ante
   if (x) return x;
   refresh();
   return { ok: true, mensagem: "Leitura anterior usada (sem nova cobrança)." };
+}
+
+/**
+ * I2 da reauditoria do PR #14: situação e prazo de várias importações numa consulta só, para a
+ * lista de unidades acompanhar as leituras (e parar quando o prazo vence).
+ */
+export async function situacaoImportacoes(entrada: { ids: string[] }): Promise<{ id: string; situacao: string; prazo: string | null }[]> {
+  const r = z.object({ ids: z.array(uuid).min(1).max(20) }).safeParse(entrada);
+  if (!r.success) return [];
+  const supabase = await cliente();
+  const { data } = await supabase
+    .from("importacao")
+    .select("id, situacao, tentativa:importacao_tentativa!importacao_tentativa_atual(prazo)")
+    .in("id", r.data.ids);
+  return (data ?? []).map((x) => ({ id: x.id as string, situacao: x.situacao as string, prazo: prazoDe(x.tentativa) }));
 }
 
 /** Situação atual, para acompanhar a leitura sem recarregar a página inteira. */

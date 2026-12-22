@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ativarUnidade, criarUnidade, excluirUnidade, renomearUnidade } from "@/app/liame/(painel)/entidades/[id]/acoes";
-import { situacaoImportacao } from "@/app/liame/(painel)/entidades/[id]/importacao-acoes";
+import { situacaoImportacoes } from "@/app/liame/(painel)/entidades/[id]/importacao-acoes";
 import { CORPORATIVO } from "@/lib/funil";
 import type { AreaFunil, EntidadeFunil, ImportacaoFunil, PessoaFunil, UnidadeFunil } from "@/lib/implantacao";
 import { botaoMini, botaoMiniPerigo, botaoPrimario, botaoSecundario, campo, cartao, chip, dica, Erro, rotuloCampo, useAcao } from "./comum";
@@ -181,6 +181,7 @@ const ROTULO_IMPORTACAO: Record<string, string> = {
   enviando: "Envio não concluído",
   enviado: "Enviado",
   lendo: "Lendo…",
+  interrompida: "Leitura interrompida",
   proposta: "Pronta para conferir",
   erro: "Leitura com problema",
 };
@@ -202,20 +203,41 @@ export function EtapaUnidades({
   const [importar, setImportar] = useState<string | null>(null);
   const podeImportar = entidade.situacao !== "suspensa";
   // Leitura em andamento: a linha passa para "Pronta para conferir" sozinha, sem recarregar a página.
+  // I2 da reauditoria do PR #14: uma consulta para todas as leituras, nada com a aba oculta, e a
+  // consulta para quando o prazo da tentativa vence (a linha mostra "Leitura interrompida").
   const router = useRouter();
-  const lendo = importacoes.filter((i) => i.situacao === "lendo").map((i) => i.id).join(",");
+  const [agora, setAgora] = useState(() => Date.now());
+  const vencida = (i: ImportacaoFunil) => i.situacao === "lendo" && !!i.prazo && new Date(i.prazo).getTime() <= agora;
+  const situacaoNaLista = (i: ImportacaoFunil) => (vencida(i) ? "interrompida" : i.situacao);
+  const lendo = importacoes
+    .filter((i) => i.situacao === "lendo" && !vencida(i))
+    .map((i) => `${i.id}|${i.prazo ?? ""}`)
+    .join(",");
   useEffect(() => {
     if (!lendo) return;
+    const acompanhadas = lendo.split(",").map((x) => {
+      const [id, prazo] = x.split("|");
+      return { id: id!, prazo: prazo ? new Date(prazo).getTime() : Infinity };
+    });
     let ativo = true;
-    const t = setInterval(async () => {
-      for (const id of lendo.split(",")) {
-        const { situacao } = await situacaoImportacao({ importacao_id: id });
-        if (ativo && situacao && situacao !== "lendo") return router.refresh();
-      }
-    }, 4000);
+    const consultar = async () => {
+      if (document.hidden) return;
+      const vivas = acompanhadas.filter((a) => a.prazo > Date.now());
+      if (vivas.length < acompanhadas.length) setAgora(Date.now()); // vencida: a linha muda e a consulta para
+      if (!vivas.length) return;
+      const r = await situacaoImportacoes({ ids: vivas.map((a) => a.id) });
+      if (ativo && r.some((x) => x.situacao !== "lendo")) router.refresh();
+    };
+    const t = setInterval(consultar, 4000);
+    const fim = Math.min(...acompanhadas.map((a) => a.prazo));
+    const vence = Number.isFinite(fim) ? setTimeout(() => setAgora(Date.now()), Math.max(0, fim - Date.now()) + 500) : undefined;
+    const voltou = () => !document.hidden && consultar();
+    document.addEventListener("visibilitychange", voltou);
     return () => {
       ativo = false;
       clearInterval(t);
+      if (vence) clearTimeout(vence);
+      document.removeEventListener("visibilitychange", voltou);
     };
   }, [lendo, router]);
   const lugar = (i: ImportacaoFunil) =>
@@ -233,9 +255,9 @@ export function EtapaUnidades({
         {importacoes.length > 0 && (
           <ul className="divide-y divide-linha border-b border-linha bg-marca-suave/40" aria-label="Importações em andamento">
             {importacoes.map((i) => (
-              <li key={i.id} className="flex flex-wrap items-center gap-2 px-[22px] py-2.5 text-sm" data-importacao={i.situacao}>
+              <li key={i.id} className="flex flex-wrap items-center gap-2 px-[22px] py-2.5 text-sm" data-importacao={situacaoNaLista(i)}>
                 <span className="font-medium">Importação · {lugar(i)}</span>
-                <span className="text-apagado">{ROTULO_IMPORTACAO[i.situacao] ?? i.situacao}</span>
+                <span className="text-apagado">{ROTULO_IMPORTACAO[situacaoNaLista(i)] ?? i.situacao}</span>
                 <Link href={`/liame/entidades/${entidade.id}/importacao/${i.id}`} className={`${botaoMini} ml-auto`}>
                   {i.situacao === "proposta" ? "Conferir" : "Abrir"}
                 </Link>

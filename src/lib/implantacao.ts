@@ -1,4 +1,5 @@
 import "server-only";
+import { prazoDe } from "./importacao";
 import type { SituacaoConvite, SituacaoPessoa } from "@/lib/funil";
 import { todasAsLinhas } from "@/lib/paginacao";
 import type { ItemPainel } from "@/lib/painel-implantacao";
@@ -18,7 +19,7 @@ export type EntidadeFunil = {
   implantacao_etapa: number;
   criado_em: string;
 };
-export type ImportacaoFunil = { id: string; unidade_id: string | null; criar_unidade: boolean; situacao: string; criado_em: string };
+export type ImportacaoFunil = { id: string; unidade_id: string | null; criar_unidade: boolean; situacao: string; criado_em: string; prazo: string | null };
 export type UnidadeFunil = { id: string; sigla: string; nome: string; ativa: boolean };
 export type AreaFunil = {
   id: string;
@@ -121,7 +122,7 @@ export async function carregarImplantacao(id: string) {
       // 2.5i: importações em andamento (as aplicadas e descartadas ficam no registro).
       supabase
         .from("importacao")
-        .select("id, unidade_id, criar_unidade, situacao, criado_em")
+        .select("id, unidade_id, criar_unidade, situacao, criado_em, tentativa:importacao_tentativa!importacao_tentativa_atual(prazo)")
         .eq("entidade_id", id)
         .in("situacao", ["enviando", "enviado", "lendo", "proposta", "erro"])
         .order("criado_em", { ascending: false })
@@ -155,7 +156,7 @@ export async function carregarImplantacao(id: string) {
     acompanham,
     // Preenchido pela página só para a unidade em tela (I3 da auditoria do PR #11).
     sugeridos: [] as DestinoSugerido[],
-    importacoes: (importacoes.data ?? []) as ImportacaoFunil[],
+    importacoes: (importacoes.data ?? []).map(({ tentativa, ...i }) => ({ ...i, prazo: prazoDe(tentativa) })) as ImportacaoFunil[],
   };
 }
 
@@ -171,3 +172,4 @@ export async function rotasDaUnidade(entidade: string, unidade: string | null): 
 }
 
 export type DadosImplantacao = NonNullable<Awaited<ReturnType<typeof carregarImplantacao>>>;
+
