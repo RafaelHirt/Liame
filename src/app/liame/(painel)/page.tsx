@@ -51,10 +51,10 @@ function LinhaEntidade({ e }: { e: EntidadeResumo }) {
           {e.administradores === 0 ? "sem administrador" : `${e.administradores} ${e.administradores === 1 ? "administrador" : "administradores"}`}
         </p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 whitespace-nowrap">
         <Selo tom={TOM_SITUACAO[e.situacao]}>{ROTULO_SITUACAO[e.situacao]}</Selo>
         {e.situacao === "implantacao" && (
-          <Selo tom={e.pendentes ? "neutro" : "marca"}>{e.pendentes ? `${e.pendentes} pendente${e.pendentes > 1 ? "s" : ""}` : "pronta para ativar"}</Selo>
+          <Selo tom={e.pendentes ? "neutro" : "marca"}>{e.pendentes ? `${e.pendentes} ${e.pendentes === 1 ? "pendência" : "pendências"}` : "pronta para ativar"}</Selo>
         )}
       </div>
     </li>
@@ -94,7 +94,7 @@ async function Painel({ busca }: { busca: Promise<BuscaBruta> }) {
         <Indicador rotulo="Em implantação" valor={ind.implantacao} tom="text-alerta" href="/liame?situacao=implantacao" testid="ind-implantacao" />
         <Indicador rotulo="Ativas" valor={ind.ativas} tom="text-marca" href="/liame?situacao=ativa" testid="ind-ativas" />
         <Indicador rotulo="Suspensas" valor={ind.suspensas} tom="text-perigo" href="/liame?situacao=suspensa" testid="ind-suspensas" />
-        <Indicador rotulo="Pedidos de especialidade" valor={ind.pedidos_pendentes} tom="text-info" href="/liame/especialidades" testid="ind-pedidos" />
+        <Indicador rotulo="Pedidos de tema" valor={ind.pedidos_pendentes} tom="text-info" href="/liame/temas" testid="ind-pedidos" />
       </section>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
@@ -163,14 +163,12 @@ async function Painel({ busca }: { busca: Promise<BuscaBruta> }) {
                 <input name="sigla" required maxLength={12} placeholder="Sigla" aria-label="Sigla da entidade" className={`${estiloCampo} font-mono uppercase`} />
                 <input name="nome" required maxLength={200} placeholder="Nome da entidade" aria-label="Nome da entidade" className={estiloCampo} />
               </div>
-              <textarea
-                name="justificativa"
-                required
-                minLength={10}
-                maxLength={500}
-                rows={2}
-                placeholder="Justificativa (ex.: contrato assinado em …)"
-                aria-label="Justificativa"
+              <input
+                name="cnpj"
+                inputMode="numeric"
+                maxLength={18}
+                placeholder="CNPJ (opcional)"
+                aria-label="CNPJ da entidade"
                 className={estiloCampo}
               />
               <p className="text-xs text-apagado">Nasce em implantação: só a equipe e a administração da entidade configuram até a ativação.</p>
@@ -184,10 +182,14 @@ async function Painel({ busca }: { busca: Promise<BuscaBruta> }) {
                   <li key={e.id}>
                     <Link href={`/liame/entidades/${e.id}`} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-papel">
                       <span className="min-w-0">
-                        <span className="font-mono text-sm font-semibold">{e.sigla}</span>{" "}
-                        <span className="truncate text-sm text-apagado">{e.nome}</span>
+                        <span className="block font-mono text-sm font-semibold">{e.sigla}</span>
+                        <span className="block truncate text-sm text-apagado" title={e.nome}>{e.nome}</span>
                       </span>
-                      <Selo tom={e.pendentes ? "alerta" : "marca"}>{e.pendentes ? `faltam ${e.pendentes}` : "pronta"}</Selo>
+                      <span className="shrink-0 whitespace-nowrap">
+                        <Selo tom={e.pendentes ? "alerta" : "marca"}>
+                          {e.pendentes ? `${e.pendentes} ${e.pendentes === 1 ? "pendência" : "pendências"}` : "pronta"}
+                        </Selo>
+                      </span>
                     </Link>
                   </li>
                 ))}

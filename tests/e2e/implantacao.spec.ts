@@ -98,7 +98,7 @@ test("conta de cliente não abre o Ambiente Liame", async ({ page }) => {
   await page.goto("/liame");
   await expect(page).toHaveURL(/\/liame\/sem-acesso$/);
   await expect(page.getByTestId("liame-sem-acesso")).toBeVisible();
-  await page.goto("/liame/especialidades");
+  await page.goto("/liame/temas");
   await expect(page).toHaveURL(/\/liame\/sem-acesso$/);
 });
 
@@ -108,13 +108,13 @@ test("administração do cliente edita área, liga no organograma e pede especia
   // GEMOD (a GEFIN da HEAL é desativada em estrutura.spec.ts; área inativa não se edita).
   const gemod = page.locator('[data-caminho="HMTJ/HEAL/GEMOD"]');
   await expect(gemod).toContainText("PLA · Planejamento");
-  await gemod.getByText("Editar nome, especialidade ou ligação").click();
+  await gemod.getByText("Editar nome, tema ou ligação").click();
   await gemod.getByLabel("GEMOD ligada a").selectOption({ label: "Ligada a DIREX" });
   await gemod.getByRole("button", { name: "Salvar GEMOD" }).click();
   await expect(gemod.getByRole("status")).toHaveText("Salvo.");
   // Organograma: GEMOD aparece abaixo da DIREX.
   await expect(page.locator('[data-org="DIREX"] [data-org="GEMOD"]')).toBeVisible();
-  await page.getByLabel("Nome da especialidade pedida").fill(`Residência ${sufixo}`);
+  await page.getByLabel("Nome do tema pedido").fill(`Residência ${sufixo}`);
   await page.getByLabel("Motivo do pedido").fill("Área de residência médica sem especialidade adequada (teste).");
   await page.getByRole("button", { name: "Enviar pedido" }).click();
   await expect(page.getByText("Pedido enviado à equipe Liame.")).toBeVisible();
@@ -157,7 +157,8 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   // Nova entidade: nasce em implantação, já com a Diretoria Executiva, e abre o passo a passo.
   await page.getByLabel("Sigla da entidade").fill(SIGLA);
   await page.getByLabel("Nome da entidade").fill(`Entidade da jornada ${sufixo} (fictícia)`);
-  await page.getByLabel("Justificativa").fill("Contrato fictício assinado para o teste da jornada de implantação.");
+  // Sem justificativa; CNPJ opcional já na criação (ajustes da homologação).
+  await page.getByLabel("CNPJ da entidade").fill("11.222.333/0001-81");
   await page.getByRole("button", { name: "Criar entidade" }).click();
   await expect(page).toHaveURL(/\/liame\/entidades\/[0-9a-f-]{36}$/);
   entidadeId = page.url().match(/entidades\/([0-9a-f-]{36})/)![1]!;
@@ -165,6 +166,7 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
 
   // 1 · Entidade: CNPJ (fictício, com dígitos válidos).
   await expect(page.locator('[aria-current="step"]')).toContainText("Entidade");
+  await expect(page.getByLabel("CNPJ")).toHaveValue("11.222.333/0001-81");
   await page.getByLabel("CNPJ").fill("11222333000181");
   await expect(page.getByLabel("CNPJ")).toHaveValue("11.222.333/0001-81");
   await page.getByRole("button", { name: "Salvar" }).click();
@@ -186,6 +188,12 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await page.getByRole("button", { name: /Importar todos que faltam/ }).click();
   await expect(page.locator('[data-cargo="Analista"]')).toBeVisible();
   await expect(page.getByRole("button", { name: /Importar todos que faltam/ })).toBeDisabled();
+  // Cargo só do Corporativo: desmarca "Marcar todos" e marca só o Corporativo.
+  await page.getByLabel("Novo cargo").fill("Assessor(a) da presidência");
+  await page.getByLabel("Marcar todos").uncheck();
+  await page.getByLabel("Vale para o Corporativo").check();
+  await page.getByRole("button", { name: "Criar cargo" }).click();
+  await expect(page.locator('[data-cargo="Assessor(a) da presidência"]')).toContainText("Só Corporativo");
   await tela(page, "62-funil-3-cargos");
 
   // 4 · Organograma e pessoas: caixa nova entra solta; arrastar para a Diretoria.
@@ -419,7 +427,7 @@ test("administradora cadastra o órgão e a funcionária inicia o primeiro proce
 
 test("equipe aprova o pedido de especialidade e confere o registro administrativo", async ({ page }) => {
   await entrarEquipe(page);
-  await page.getByRole("link", { name: "Especialidades" }).first().click();
+  await page.getByRole("link", { name: "Temas", exact: true }).first().click();
   const pedido = page.getByTestId("pedidos-especialidade").locator("li", { hasText: `Residência ${sufixo}` });
   const codigo = `R${sufixo.replace(/\d/g, (d) => "ABCDEFGHIJ"[Number(d)]!)}`.slice(0, 6);
   await pedido.getByLabel(`Código para Residência ${sufixo}`).fill(codigo);

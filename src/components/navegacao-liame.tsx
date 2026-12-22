@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 
 const ITENS = [
   { href: "/liame", rotulo: "Painel e entidades" },
-  { href: "/liame/especialidades", rotulo: "Especialidades" },
+  { href: "/liame/temas", rotulo: "Temas" },
   { href: "/liame/registro", rotulo: "Registro administrativo" },
   { href: "/liame/seguranca", rotulo: "Meu segundo fator" },
 ] as const;

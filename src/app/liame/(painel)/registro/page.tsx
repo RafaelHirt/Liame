@@ -48,7 +48,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
       <Cabecalho
         contexto="Ambiente Liame"
         titulo="Registro administrativo"
-        descricao="Tudo o que muda na estrutura, nos perfis, nas especialidades e nos estados das entidades, com autor, antes e depois. Só inclusão: nada é alterado nem apagado."
+        descricao="Tudo o que muda na estrutura, nos perfis, nos temas e nos estados das entidades, com autor, antes e depois. Só inclusão: nada é alterado nem apagado."
       />
       <Cartao
         titulo={ent.data ? `Entidade ${(ent.data as { sigla: string }).sigla}` : "Todas as entidades"}

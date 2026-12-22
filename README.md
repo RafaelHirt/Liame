@@ -36,7 +36,7 @@ Demais usuários de teste no `AGENTS.md`.
 ### Ambiente Liame (`/liame`)
 
 Área da equipe Liame: cria entidades, monta unidades, áreas e organograma, mantém o catálogo de
-especialidades e consulta o registro administrativo. Conta de teste: `implantacao@liame.test`
+**temas** (antes chamados de especialidades; endereço `/liame/temas`) e consulta o registro administrativo. Conta de teste: `implantacao@liame.test`
 (mesma senha fictícia). Exige **segundo fator** (aplicativo autenticador, TOTP) e **dois fatores
 cadastrados** (o principal e o de contingência); no primeiro acesso a tela pede os dois.
 
@@ -98,6 +98,14 @@ não é gravado em registro nenhum.
 - Aceitar convite cria a conta da pessoa e precisa de `SUPABASE_SECRET_KEY` **só no servidor**
   (nunca `NEXT_PUBLIC_`). Local: copie a *Secret key* do `supabase status` para `.env.local`.
   Netlify: variável só no contexto de produção da homologação (passo do Rafael).
+- Criar entidade pede só sigla, nome e CNPJ (opcional); sem justificativa. O registro
+  administrativo guarda quem criou e quando.
+- Cargo vale para a entidade toda, só para o Corporativo ou só para algumas unidades (caixas de
+  marcar, com "Marcar todos"). Cargo do Corporativo não serve para caixa de unidade.
+- Registrado para depois (sem código nesta fase): número do processo no Liame igual ao número do
+  ente público e ao do documento (fase da caixa/documentos); quando a IA não identificar o tema,
+  vale a regra atual de destino (caixa do tema → Corporativo → Diretoria da unidade → Diretoria
+  Executiva), sempre conferida por quem inicia o processo.
 - Em homologação, o banco só aceita e-mails de domínios de teste (`plataforma_config`, padrão
   `liame.test`).
 - Quem emite: em implantação, só a equipe Liame (com justificativa); depois da ativação, só a

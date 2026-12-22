@@ -84,7 +84,7 @@ const equipe = (quem: Quem) => quem(EQUIPE, "aal2");
 /** Entidade nova pelo funil: entidade (com DEX), unidade (com DIR), gerência, cargo. */
 async function funil(quem: Quem, sigla = "NOVA") {
   await equipe(quem);
-  const ent = (await r("public.criar_entidade($1, 'Entidade nova (fictícia)', $2)", [sigla, JUST])).id as string;
+  const ent = (await r("public.criar_entidade($1, 'Entidade nova (fictícia)', null)", [sigla])).id as string;
   const un = (await r("public.criar_unidade($1, 'HUX', 'Hospital fictício')", [ent])).id as string;
   const dex = (await um("select id from area where entidade_id = $1 and e_diretoria_executiva", [ent])).id as string;
   const dir = (await um("select id from area where unidade_id = $1 and e_diretoria", [un])).id as string;
@@ -959,6 +959,72 @@ describe("2ª auditoria do PR #11 · envio grande é um lote só, atômico (I4)"
       expect(e.invalidos).toEqual([{ pessoa_id: rasc.id, nome: "Zé Rascunho", motivo: "cadastro_incompleto" }]);
       expect((await um("select count(*)::int as n from convite where entidade_id = $1", [ent])).n).toBe(0);
       expect((await um("select count(*)::int as n from lote_convite where entidade_id = $1", [ent])).n).toBe(0);
+    });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// Ajustes da homologação 1: criar entidade com CNPJ e sem justificativa; cargo do Corporativo.
+
+describe("ajustes da homologação · criar entidade", () => {
+  it("sem justificativa, com CNPJ opcional (formatado ou não); CNPJ inválido é recusado", async () => {
+    await cenario(async (quem) => {
+      await equipe(quem);
+      const a = (await r("public.criar_entidade('SEMCNPJ', 'Sem CNPJ (fictícia)', null)")).id as string;
+      const b = (await r("public.criar_entidade('COMCNPJ', 'Com CNPJ (fictícia)', '11.222.333/0001-81')")).id as string;
+      expect(await dono("select sigla, cnpj, situacao from entidade where id = any ($1::uuid[]) order by sigla", [[a, b]])).toEqual([
+        { sigla: "COMCNPJ", cnpj: "11222333000181", situacao: "implantacao" },
+        { sigla: "SEMCNPJ", cnpj: null, situacao: "implantacao" },
+      ]);
+      expect((await dono("select count(*)::int as n from area where entidade_id = $1 and e_diretoria_executiva", [b]))[0].n).toBe(1);
+      await recusa("select public.criar_entidade('RUIM', 'CNPJ ruim', '11.222.333/0001-00')", [], "cnpj_invalido");
+      const reg = await dono("select depois->>'cnpj' as cnpj, justificativa from registro_administrativo where alvo_id = $1 and operacao like 'entidade.%' order by id limit 1", [b]);
+      expect(reg[0]).toMatchObject({ cnpj: "11222333000181", justificativa: null });
+    });
+  });
+});
+
+describe("ajustes da homologação · cargo do Corporativo e vários escopos", () => {
+  it("marcar todos cria um cargo para a entidade toda; marcar alguns cria um por escopo", async () => {
+    await cenario(async (quem) => {
+      const { ent, un } = await funil(quem);
+      const un2 = (await r("public.criar_unidade($1, 'UPX', 'UPA fictícia')", [ent])).id as string;
+      expect(await r("public.criar_cargo($1, 'Assessor(a)', true, true, $2::uuid[])", [ent, [un, un2]])).toEqual({ ok: true, cargos: 1 });
+      expect(await r("public.criar_cargo($1, 'Secretário(a)', false, true, $2::uuid[])", [ent, [un2]])).toEqual({ ok: true, cargos: 2 });
+      expect(await dono(
+        "select nome, unidade_id, corporativo from cargo where entidade_id = $1 and nome in ('Assessor(a)', 'Secretário(a)') order by nome, corporativo desc",
+        [ent],
+      )).toEqual([
+        { nome: "Assessor(a)", unidade_id: null, corporativo: false },
+        { nome: "Secretário(a)", unidade_id: null, corporativo: true },
+        { nome: "Secretário(a)", unidade_id: un2, corporativo: false },
+      ]);
+      // Repetir não duplica.
+      expect((await r("public.criar_cargo($1, 'secretário(a)', false, true, $2::uuid[])", [ent, [un2]])).ok).toBe(true);
+      expect((await dono("select count(*)::int as n from cargo where entidade_id = $1 and lower(nome) = 'secretário(a)'", [ent]))[0].n).toBe(2);
+      await recusa("select public.criar_cargo($1, 'Sem escopo', false, false, '{}')", [ent], "cargo_sem_escopo");
+      await recusa("select public.criar_cargo($1, 'Unidade alheia', false, false, $2::uuid[])", [ent, ["20000000-0000-4000-8000-000000000001"]], "unidade_invalida");
+      const reg = await dono("select depois->>'corporativo' as corporativo from registro_administrativo where alvo_tabela = 'cargo' and depois->>'nome' = 'Secretário(a)' and depois->>'unidade_id' is null");
+      expect(reg[0]?.corporativo).toBe("true");
+    });
+  });
+
+  it("cargo do Corporativo serve para caixa do Corporativo e para quem é só administração, não para caixa de unidade", async () => {
+    await cenario(async (quem) => {
+      const { ent, dex, ger } = await funil(quem);
+      await r("public.criar_cargo($1, 'Assessor(a)', false, true, '{}')", [ent]);
+      const corp = (await dono("select id from cargo where entidade_id = $1 and corporativo", [ent]))[0].id as string;
+      expect((await pessoa(ent, "Assessora Fictícia", "assessora@nova.liame.test", CPF[0], corp, dex)).ok).toBe(true);
+      expect((await pessoa(ent, "Admin Fictícia", "admin@nova.liame.test", CPF[1], corp, null, true)).ok).toBe(true);
+      await recusa("select public.salvar_pessoa(null, $1, 'Na gerência', null, null, $2, $3, false)", [ent, corp, ger], "cargo_invalido");
+    });
+  });
+
+  it("quem não configura a entidade não cria cargo", async () => {
+    await cenario(async (quem) => {
+      const { ent } = await funil(quem);
+      await quem(U.marta, "aal2", ID.perfil.marta);
+      expect(await r("public.criar_cargo($1, 'Intruso', true, false, '{}')", [ent])).toMatchObject({ ok: false, erro: "sem_permissao" });
     });
   });
 });

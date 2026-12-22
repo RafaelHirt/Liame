@@ -62,7 +62,7 @@ async function bloqueada(pid: number) {
 /** Entidade nova confirmada (fora das sessões A e B), com unidade, gerência, cargo e duas pessoas. */
 async function base() {
   await como(a, EQUIPE, null, "aal2");
-  const ent = (await a.query("select (public.criar_entidade('CONC', 'Concorrência (fictícia)', $1)->>'id')::uuid as id", [JUSTIFICATIVA])).rows[0].id as string;
+  const ent = (await a.query("select (public.criar_entidade('CONC', 'Concorrência (fictícia)', null)->>'id')::uuid as id")).rows[0].id as string;
   const un = (await a.query("select (public.criar_unidade($1, 'HUX', 'Hospital fictício')->>'id')::uuid as id", [ent])).rows[0].id as string;
   const ger = (await a.query("insert into area (entidade_id, unidade_id, sigla, nome) values ($1, $2, 'GEFIN', 'Gerência') returning id", [ent, un])).rows[0].id as string;
   const cargo = (await a.query("select (public.salvar_cargo(null, $1, null, 'Gerente')->>'id')::uuid as id", [ent])).rows[0].id as string;

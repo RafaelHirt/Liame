@@ -29,12 +29,16 @@ const recusada = (r: Resposta | null): EstadoForm | null =>
 export async function criarEntidade(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
   await obterSessaoLiame();
   const r = z
-    .object({ sigla, nome, justificativa })
-    .safeParse({ sigla: dados.get("sigla"), nome: dados.get("nome"), justificativa: dados.get("justificativa") });
+    .object({ sigla, nome, cnpj: z.string().trim().max(18, "CNPJ inválido.").transform((v) => v || null) })
+    .safeParse({ sigla: dados.get("sigla"), nome: dados.get("nome"), cnpj: dados.get("cnpj") ?? "" });
   if (!r.success) return { mensagem: primeira(r.error) };
   const supabase = await criarClienteServidor();
-  const { data, error } = await supabase.rpc("criar_entidade", { p_sigla: r.data.sigla, p_nome: r.data.nome, p_justificativa: r.data.justificativa });
-  if (error) return { mensagem: error.code === "23505" ? "Já existe uma entidade com essa sigla." : mensagemDeErro(error) };
+  const { data, error } = await supabase.rpc("criar_entidade", { p_sigla: r.data.sigla, p_nome: r.data.nome, p_cnpj: r.data.cnpj });
+  if (error) {
+    if (error.code === "23505") return { mensagem: "Já existe uma entidade com essa sigla." };
+    if (error.hint === "cnpj_invalido") return { mensagem: "CNPJ inválido: confira os números (ou deixe em branco)." };
+    return { mensagem: mensagemDeErro(error) };
+  }
   const resp = data as Resposta;
   const recusa = recusada(resp);
   if (recusa) return recusa;
@@ -191,11 +195,11 @@ export async function salvarEspecialidade(_: EstadoForm, dados: FormData): Promi
     p_descricao: r.data.descricao,
     p_ativa: id.data ? r.data.ativa : true,
   });
-  if (error) return { mensagem: error.code === "23505" ? "Já existe uma especialidade com esse código ou nome." : mensagemDeErro(error) };
+  if (error) return { mensagem: error.code === "23505" ? "Já existe um tema com esse código ou nome." : mensagemDeErro(error) };
   const recusa = recusada(data as Resposta);
   if (recusa) return recusa;
   refresh();
-  return { ok: true, mensagem: id.data ? "Especialidade salva." : `Especialidade ${r.data.codigo} criada.` };
+  return { ok: true, mensagem: id.data ? "Tema salvo." : `Tema ${r.data.codigo} criado.` };
 }
 
 export async function responderPedido(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
@@ -214,9 +218,9 @@ export async function responderPedido(_: EstadoForm, dados: FormData): Promise<E
     p_codigo: codigo?.success ? codigo.data : null,
     p_resposta: resposta?.success ? resposta.data : null,
   });
-  if (error) return { mensagem: error.code === "23505" ? "Já existe uma especialidade com esse código ou nome." : mensagemDeErro(error) };
+  if (error) return { mensagem: error.code === "23505" ? "Já existe um tema com esse código ou nome." : mensagemDeErro(error) };
   const recusa = recusada(data as Resposta);
   if (recusa) return recusa;
   refresh();
-  return { ok: true, mensagem: aprovar ? "Pedido aprovado: a especialidade entrou no catálogo." : "Pedido recusado, com a resposta registrada." };
+  return { ok: true, mensagem: aprovar ? "Pedido aprovado: o tema entrou no catálogo." : "Pedido recusado, com a resposta registrada." };
 }

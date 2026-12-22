@@ -121,6 +121,33 @@ export async function importarCargos(entrada: { entidade_id: string; padroes: st
   return { ok: true, mensagem: n === 1 ? "1 cargo importado." : `${n} cargos importados.` };
 }
 
+/** Cargo novo para um ou mais escopos (ajustes da homologação): todos = a entidade toda. */
+export async function criarCargo(entrada: { entidade_id: string; nome: string; todos: boolean; corporativo: boolean; unidades: string[] }): Promise<Resultado> {
+  const r = z
+    .object({
+      entidade_id: uuid,
+      nome: z.string().trim().min(2, "Informe o nome do cargo.").max(80, "Nome muito longo."),
+      todos: z.boolean(),
+      corporativo: z.boolean(),
+      unidades: z.array(uuid).max(500),
+    })
+    .refine((x) => x.todos || x.corporativo || x.unidades.length > 0, "Marque onde o cargo vale.")
+    .safeParse(entrada);
+  if (!r.success) return falha(primeira(r.error));
+  const supabase = await cliente();
+  const { data, error } = await supabase.rpc("criar_cargo", {
+    p_entidade: r.data.entidade_id,
+    p_nome: r.data.nome,
+    p_todos: r.data.todos,
+    p_corporativo: r.data.corporativo,
+    p_unidades: r.data.todos ? [] : r.data.unidades,
+  });
+  const x = recusa(error, data, "Já existe um cargo com esse nome aqui.");
+  if (x) return x;
+  refresh();
+  return { ok: true, mensagem: `Cargo ${r.data.nome} criado.` };
+}
+
 export async function salvarCargo(entrada: { entidade_id: string; id: string | null; unidade_id: string | null; nome: string }): Promise<Resultado> {
   const r = z
     .object({ entidade_id: uuid, id: uuidNulo, unidade_id: uuidNulo, nome: z.string().trim().min(2, "Informe o nome do cargo.").max(80, "Nome muito longo.") })

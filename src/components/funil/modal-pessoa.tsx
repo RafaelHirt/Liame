@@ -32,7 +32,9 @@ function Conteudo({ pedido, entidadeId, cargos, unidades, areas, rotulo, aoFecha
   const [escopoNovo, setEscopoNovo] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const { executar, pendente } = useAcao();
-  const opcoes = cargos.filter((c) => (c.ativo && (c.unidade_id === null || c.unidade_id === unidadeDaCaixa)) || c.id === p?.cargo_id);
+  const opcoes = cargos.filter(
+    (c) => (c.ativo && ((c.unidade_id === null && (!c.corporativo || unidadeDaCaixa === null)) || c.unidade_id === unidadeDaCaixa)) || c.id === p?.cargo_id,
+  );
   const siglaUnidade = unidades.find((u) => u.id === unidadeDaCaixa)?.sigla;
   const faltas = faltasPessoa({ email, cpf, temCpf: Boolean(p?.cpf_mascarado), cargo, area: caixa?.id ?? null, administrador });
 
@@ -105,7 +107,7 @@ function Conteudo({ pedido, entidadeId, cargos, unidades, areas, rotulo, aoFecha
           {opcoes.map((c) => (
             <option key={c.id} value={c.id}>
               {c.nome}
-              {c.unidade_id ? ` (só ${siglaUnidade ?? "unidade"})` : ""}
+              {c.unidade_id ? ` (só ${siglaUnidade ?? "unidade"})` : c.corporativo ? " (só Corporativo)" : ""}
               {c.ativo ? "" : " (desativado)"}
             </option>
           ))}

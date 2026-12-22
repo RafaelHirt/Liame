@@ -30,7 +30,7 @@ export type AreaFunil = {
   especialidade_id: string | null;
 };
 export type CargoPadrao = { id: string; nome: string };
-export type CargoFunil = { id: string; unidade_id: string | null; nome: string; cargo_padrao_id: string | null; ativo: boolean };
+export type CargoFunil = { id: string; unidade_id: string | null; corporativo: boolean; nome: string; cargo_padrao_id: string | null; ativo: boolean };
 export type PessoaFunil = {
   id: string;
   nome: string;
@@ -87,7 +87,7 @@ export async function carregarImplantacao(id: string) {
       ),
       supabase.from("cargo_padrao").select("id, nome").eq("ativo", true).order("ordem").order("nome"),
       todasAsLinhas<CargoFunil>((de, ate) =>
-        supabase.from("cargo").select("id, unidade_id, nome, cargo_padrao_id, ativo").eq("entidade_id", id).order("nome").order("id").range(de, ate),
+        supabase.from("cargo").select("id, unidade_id, corporativo, nome, cargo_padrao_id, ativo").eq("entidade_id", id).order("nome").order("id").range(de, ate),
       ),
       todasAsLinhas<PessoaFunil>((de, ate) =>
         supabase

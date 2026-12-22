@@ -83,7 +83,7 @@ function ListaAreas({ areas, eAdmin, ctx, unidadeAtiva = true }: {
 function SeloEspecialidade({ area, especialidades }: { area?: AreaOrg; especialidades: Especialidade[] }) {
   if (!area) return null;
   const e = especialidades.find((x) => x.id === area.especialidade_id);
-  if (!e) return <Selo tom="neutro">Especialidade a definir</Selo>;
+  if (!e) return <Selo tom="neutro">Tema a definir</Selo>;
   return <Selo tom={e.ativa ? "info" : "alerta"}>{`${e.codigo} · ${e.nome}${e.ativa ? "" : " (desativada)"}`}</Selo>;
 }
 
@@ -91,7 +91,7 @@ function SeloEspecialidade({ area, especialidades }: { area?: AreaOrg; especiali
 function EditarArea({ area, ctx }: { area: AreaOrg; ctx: Contexto }) {
   return (
     <details className="w-full">
-      <summary className="cursor-pointer text-xs text-marca">Editar nome, especialidade ou ligação</summary>
+      <summary className="cursor-pointer text-xs text-marca">Editar nome, tema ou ligação</summary>
       <FormLinha
         chave={`${area.id}-${area.nome}-${area.especialidade_id}-${area.ligada_a_id}`}
         acao={salvarArea}
@@ -101,7 +101,7 @@ function EditarArea({ area, ctx }: { area: AreaOrg; ctx: Contexto }) {
         className="mt-2"
       >
         <input name="nome" defaultValue={area.nome} required maxLength={200} aria-label={`Nome de ${area.sigla}`} className={`${campoPequeno} min-w-48 flex-1`} />
-        <select name="especialidade_id" defaultValue={area.especialidade_id ?? ""} aria-label={`Especialidade de ${area.sigla}`} className={campoPequeno}>
+        <select name="especialidade_id" defaultValue={area.especialidade_id ?? ""} aria-label={`Tema de ${area.sigla}`} className={campoPequeno}>
           <option value="">A definir</option>
           {ctx.especialidades
             .filter((e) => e.ativa || e.id === area.especialidade_id)
@@ -263,12 +263,12 @@ async function Conteudo() {
         </Cartao>
 
         {s.eAdmin && (
-          <Cartao titulo="Pedir especialidade nova">
+          <Cartao titulo="Pedir tema novo">
             <p className="mb-3 text-sm text-apagado">
               As especialidades são um catálogo único do Liame. Se nenhuma serve para uma área, peça à equipe Liame.
             </p>
             <Formulario acao={pedirEspecialidade} rotulo="Enviar pedido" className="space-y-2">
-              <input name="nome" required maxLength={80} placeholder="Nome (ex.: Residência Médica)" aria-label="Nome da especialidade pedida" className={estiloCampo} />
+              <input name="nome" required maxLength={80} placeholder="Nome (ex.: Residência Médica)" aria-label="Nome do tema pedido" className={estiloCampo} />
               <textarea name="motivo" required minLength={10} maxLength={500} rows={2} placeholder="Por que a entidade precisa dela" aria-label="Motivo do pedido" className={estiloCampo} />
             </Formulario>
           </Cartao>
