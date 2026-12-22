@@ -75,12 +75,18 @@ async function base(sigla: string) {
   const imps: string[] = [];
   for (let n = 1; n <= 2; n++) {
     const id = (await val(a, "public.criar_importacao($1, null, false)", [ent])).id as string;
-    await val(a, "public.adicionar_arquivo($1, 'organograma', 'o.pdf', 'application/pdf', 100, $2)", [id, n.toString(16).padStart(64, "0")]);
+    const arq = await val(a, "public.adicionar_arquivo($1, 'organograma', 'o.pdf', 'application/pdf', 100, $2)", [id, n.toString(16).padStart(64, "0")]);
+    // No Supabase (CI), o objeto precisa estar no armazenamento (o teste faz o papel do navegador).
+    if ((await adm.query("select to_regclass('storage.objects') is not null as tem")).rows[0].tem) {
+      await adm.query("insert into storage.objects (bucket_id, name, metadata) values ('importacao', $1, '{\"size\": 100}')", [arq.caminho]);
+    }
     await val(a, "public.confirmar_envio($1)", [id]);
     imps.push(id);
   }
   await a.query("commit");
   limpeza.push(
+    `do $$ begin if to_regclass('storage.objects') is not null then
+       delete from storage.objects where bucket_id = 'importacao' and name like '${ent}/%'; end if; end $$`,
     `update importacao set tentativa_atual = null where entidade_id = '${ent}'`,
     `delete from importacao_tentativa where entidade_id = '${ent}'`,
     `delete from importacao_arquivo where entidade_id = '${ent}'`,

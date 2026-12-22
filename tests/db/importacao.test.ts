@@ -118,6 +118,23 @@ async function entidade(quem: Quem, sigla = "IMPT") {
   return { ent, un, dir, dex };
 }
 
+/**
+ * No Supabase (CI), confirmar_envio confere os objetos no armazenamento; o teste faz o papel do
+ * navegador e registra os objetos. No Postgres puro (sem schema storage), não há o que fazer.
+ */
+async function armazenar(importacao: string) {
+  const temStorage = (await dono("select to_regclass('storage.objects') is not null as tem"))[0]!.tem;
+  if (!temStorage) return false;
+  await dono(
+    `insert into storage.objects (bucket_id, name, metadata)
+     select 'importacao', f.caminho, jsonb_build_object('size', f.bytes, 'mimetype', f.tipo)
+     from importacao_arquivo f where f.importacao_id = $1
+     on conflict do nothing`,
+    [importacao],
+  );
+  return true;
+}
+
 /** Importação enviada (arquivos registrados e confirmados). */
 async function enviada(ent: string, un: string | null, criar = false, arquivos: [string, number][] = [["organograma", 1]]) {
   const id = (await r("public.criar_importacao($1, $2, $3)", [ent, un, criar])).id as string;
@@ -125,6 +142,7 @@ async function enviada(ent: string, un: string | null, criar = false, arquivos: 
     const a = await r("public.adicionar_arquivo($1, $2, 'organograma.pdf', 'application/pdf', 1000, $3)", [id, papel, SHA(n)]);
     expect(a.ok).toBe(true);
   }
+  await armazenar(id);
   const conf = await r("public.confirmar_envio($1)", [id]);
   expect(conf.ok).toBe(true);
   return { id, anterior: conf.anterior as string | null };
@@ -172,6 +190,11 @@ describe("envio", () => {
       await recusa("select public.adicionar_arquivo($1, 'cargos', 'x', 'application/pdf', 15000000, $2)", [id, SHA(4)], "importacao_total_grande");
       for (let n = 5; n <= 7; n++) await c.query("select public.adicionar_arquivo($1, 'cargos', 'x', 'image/png', 10, $2)", [id, SHA(n)]);
       await recusa("select public.adicionar_arquivo($1, 'cargos', 'x', 'image/png', 10, $2)", [id, SHA(8)], "importacao_muitos_arquivos");
+      // No Supabase, sem o objeto no armazenamento não confirma.
+      if (await dono("select to_regclass('storage.objects') is not null as tem").then((x) => x[0]!.tem)) {
+        await recusa("select public.confirmar_envio($1)", [id], "importacao_arquivo_faltando");
+      }
+      await armazenar(id);
       // Depois de confirmado, nada mais entra.
       expect((await r("public.confirmar_envio($1)", [id])).ok).toBe(true);
       expect(await r("public.adicionar_arquivo($1, 'cargos', 'x', 'image/png', 10, $2)", [id, SHA(9)])).toMatchObject({ ok: false, erro: "importacao_situacao" });
