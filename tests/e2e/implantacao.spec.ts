@@ -244,6 +244,18 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await pessoa.getByRole("button", { name: "Salvar pessoa" }).click();
   await expect(page.getByTestId("painel-caixa").locator('[data-pessoa="Bruno Incompleto Teste"]')).toContainText("Incompleto");
   await tela(page, "63-funil-4-organograma");
+  // Visão do organograma: ampliar, tela cheia (Esc sai) sem perder o painel da caixa.
+  const zoom = page.getByTestId("zoom-organograma");
+  const antes = await zoom.textContent();
+  await page.getByRole("button", { name: "Ampliar" }).click();
+  await expect(zoom).not.toHaveText(antes!);
+  await page.getByRole("button", { name: "Tela cheia" }).click();
+  await expect(page.getByTestId("organograma-tela-cheia")).toBeVisible();
+  await expect(page.getByTestId("painel-caixa")).toBeVisible();
+  await tela(page, "63b-funil-4-organograma-tela-cheia");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("organograma-tela-cheia")).toHaveCount(0);
+  await page.getByRole("button", { name: "Caber na tela" }).click();
 
   // Corporativo: a administradora fica lotada na Diretoria Executiva (I2: os dois vínculos).
   await page.getByRole("button", { name: "CORP", exact: true }).click();
@@ -938,6 +950,10 @@ test("importação com IA (simulada): lê o organograma, confere e cria a unidad
   await expect(page.getByText("Confira antes de gravar")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("destino-importacao")).toContainText("Destino: unidade nova");
   await expect(page.getByTestId("paginas-retiradas")).toContainText("Página 2 retirada automaticamente por conter dados pessoais. 1 de 2 páginas usadas na leitura.");
+  await page.getByRole("region", { name: "Documento original" }).getByRole("button", { name: "Tela cheia" }).click();
+  await expect(page.getByTestId("documento-tela-cheia")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("documento-tela-cheia")).toHaveCount(0);
   await tela(page, "71-importacao-conferencia");
 
   // Conferência: unidade nova com outra sigla, Conselho fora, cargo só na unidade nova.

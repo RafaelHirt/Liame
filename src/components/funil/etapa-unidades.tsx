@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { ativarUnidade, criarUnidade, excluirUnidade, renomearUnidade } from "@/app/liame/(painel)/entidades/[id]/acoes";
+import { situacaoImportacao } from "@/app/liame/(painel)/entidades/[id]/importacao-acoes";
 import { CORPORATIVO } from "@/lib/funil";
 import type { AreaFunil, EntidadeFunil, ImportacaoFunil, PessoaFunil, UnidadeFunil } from "@/lib/implantacao";
 import { botaoMini, botaoMiniPerigo, botaoPrimario, botaoSecundario, campo, cartao, chip, dica, Erro, rotuloCampo, useAcao } from "./comum";
@@ -199,6 +201,23 @@ export function EtapaUnidades({
   // Importar a partir da própria linha (Corporativo ou unidade) ou do painel (unidade nova).
   const [importar, setImportar] = useState<string | null>(null);
   const podeImportar = entidade.situacao !== "suspensa";
+  // Leitura em andamento: a linha passa para "Pronta para conferir" sozinha, sem recarregar a página.
+  const router = useRouter();
+  const lendo = importacoes.filter((i) => i.situacao === "lendo").map((i) => i.id).join(",");
+  useEffect(() => {
+    if (!lendo) return;
+    let ativo = true;
+    const t = setInterval(async () => {
+      for (const id of lendo.split(",")) {
+        const { situacao } = await situacaoImportacao({ importacao_id: id });
+        if (ativo && situacao && situacao !== "lendo") return router.refresh();
+      }
+    }, 4000);
+    return () => {
+      ativo = false;
+      clearInterval(t);
+    };
+  }, [lendo, router]);
   const lugar = (i: ImportacaoFunil) =>
     i.criar_unidade ? "Unidade nova" : i.unidade_id ? (unidades.find((u) => u.id === i.unidade_id)?.sigla ?? "Unidade") : "Corporativo";
   const caixasDe = (u: string | null) => areas.filter((a) => a.unidade_id === u && a.ativa).length;
