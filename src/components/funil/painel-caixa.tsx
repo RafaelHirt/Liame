@@ -50,7 +50,9 @@ export function PainelCaixa({ ctx, caixa, aoEditar, aoNovaAbaixo, aoPessoa, aoDe
     : caixa.ligada_a_id
       ? `Fica abaixo de ${rotulo(caixa.ligada_a_id)}`
       : "Solta: ainda sem lugar no organograma";
-  const recebeTemas = dados.destinos.some((d) => d.area_id === caixa.id);
+  // Só temas ativos pedem substituta (I1 da auditoria do PR #12): tema desativado não trava a caixa.
+  const ativos = new Set(dados.temas.map((t) => t.id));
+  const recebeTemas = dados.destinos.some((d) => d.area_id === caixa.id && ativos.has(d.especialidade_id));
   const gente = dados.pessoas.filter((p) => p.area_id === caixa.id && p.situacao !== "desligada");
   const cargo = (id: string | null) => dados.cargos.find((c) => c.id === id)?.nome ?? "Sem cargo";
 

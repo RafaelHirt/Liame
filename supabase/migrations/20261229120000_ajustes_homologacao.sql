@@ -54,16 +54,22 @@ create trigger pessoa_cargo_serve before insert or update of cargo_id, area_id o
   for each row execute function privado.cargo_serve_a_caixa();
 
 -- Cria um cargo para um ou mais escopos de uma vez. p_todos = toda a entidade (ignora o resto).
--- Senão, um cargo para o Corporativo (p_corporativo) e um para cada unidade marcada. O que já
--- existe com o mesmo nome no mesmo escopo fica como está (reativado se estava desativado).
+-- Senão, um cargo para o Corporativo (p_corporativo) e um para cada unidade marcada. Tudo numa
+-- transação: escopo inválido recusa tudo. O que já existe com o mesmo nome no mesmo escopo fica
+-- (reativado se estava desativado); a resposta diz o que aconteceu (S3 da auditoria do PR #12).
 create function public.criar_cargo(p_entidade uuid, p_nome text, p_todos boolean, p_corporativo boolean, p_unidades uuid[])
 returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   v_nome text := btrim(coalesce(p_nome, ''));
   v_unidades uuid[] := coalesce(p_unidades, '{}');
-  v_n integer := 0;
-  v_k integer;
+  v_escopo record;
+  v_id uuid;
+  v_ativo boolean;
+  v_ids uuid[] := '{}';
+  v_criados integer := 0;
+  v_reativados integer := 0;
+  v_existentes integer := 0;
 begin
   if not privado.pode_configurar(p_entidade) then
     return privado.recusar(p_entidade, 'cargo.salvar', 'sem_permissao');
@@ -71,28 +77,37 @@ begin
   if not coalesce(p_todos, false) and not coalesce(p_corporativo, false) and cardinality(v_unidades) = 0 then
     raise exception 'Marque onde o cargo vale' using errcode = 'check_violation', hint = 'cargo_sem_escopo';
   end if;
-  if exists (select 1 from unnest(v_unidades) u
-             where not exists (select 1 from public.unidade x where x.id = u and x.entidade_id = p_entidade and x.ativa)) then
+  if not coalesce(p_todos, false) and exists (
+       select 1 from unnest(v_unidades) u
+       where not exists (select 1 from public.unidade x where x.id = u and x.entidade_id = p_entidade and x.ativa)) then
     raise exception 'Unidade inválida' using errcode = 'check_violation', hint = 'unidade_invalida';
   end if;
-  if coalesce(p_todos, false) then
-    insert into public.cargo (entidade_id, unidade_id, corporativo, nome) values (p_entidade, null, false, v_nome)
-    on conflict (entidade_id, unidade_id, corporativo, lower(btrim(nome))) do update set ativo = true;
-    get diagnostics v_n = row_count;
-  else
-    if coalesce(p_corporativo, false) then
-      insert into public.cargo (entidade_id, unidade_id, corporativo, nome) values (p_entidade, null, true, v_nome)
-      on conflict (entidade_id, unidade_id, corporativo, lower(btrim(nome))) do update set ativo = true;
-      get diagnostics v_k = row_count;
-      v_n := v_n + v_k;
+  for v_escopo in
+    select null::uuid as unidade, false as corporativo where coalesce(p_todos, false)
+    union all
+    select null::uuid, true where not coalesce(p_todos, false) and coalesce(p_corporativo, false)
+    union all
+    select distinct u, false from unnest(v_unidades) u where not coalesce(p_todos, false)
+  loop
+    select c.id, c.ativo into v_id, v_ativo from public.cargo c
+    where c.entidade_id = p_entidade and c.unidade_id is not distinct from v_escopo.unidade
+      and c.corporativo = v_escopo.corporativo and lower(btrim(c.nome)) = lower(v_nome);
+    if v_id is null then
+      -- Duas pessoas criando o mesmo cargo ao mesmo tempo: o índice único segura; a segunda
+      -- espera a primeira e só reativa (nunca duplica).
+      insert into public.cargo (entidade_id, unidade_id, corporativo, nome) values (p_entidade, v_escopo.unidade, v_escopo.corporativo, v_nome)
+      on conflict (entidade_id, unidade_id, corporativo, lower(btrim(nome))) do update set ativo = true
+      returning id into v_id;
+      v_criados := v_criados + 1;
+    elsif not v_ativo then
+      update public.cargo set ativo = true where id = v_id;
+      v_reativados := v_reativados + 1;
+    else
+      v_existentes := v_existentes + 1;
     end if;
-    insert into public.cargo (entidade_id, unidade_id, corporativo, nome)
-    select p_entidade, u, false, v_nome from (select distinct unnest(v_unidades) as u) s
-    on conflict (entidade_id, unidade_id, corporativo, lower(btrim(nome))) do update set ativo = true;
-    get diagnostics v_k = row_count;
-    v_n := v_n + v_k;
-  end if;
-  return jsonb_build_object('ok', true, 'cargos', v_n);
+    v_ids := v_ids || v_id;
+  end loop;
+  return jsonb_build_object('ok', true, 'ids', to_jsonb(v_ids), 'criados', v_criados, 'reativados', v_reativados, 'existentes', v_existentes);
 end $$;
 revoke all on function public.criar_cargo(uuid, text, boolean, boolean, uuid[]) from public, anon;
 grant execute on function public.criar_cargo(uuid, text, boolean, boolean, uuid[]) to authenticated;
@@ -131,3 +146,78 @@ language sql immutable set search_path = '' as $$
     else '{}'::jsonb
   end
 $$;
+
+-- ================================================================ 3. temas desativados (I1 da auditoria do PR #12)
+-- O catálogo de temas é único. Desativar um tema não pode travar a manutenção das caixas das
+-- entidades que o usavam:
+--   * a validação do tema só exige tema ativo ao configurar (incluir, ou trocar o tema); mudar
+--     só a caixa (substituição ao desativar caixa) vale também para tema desativado;
+--   * caixa que só recebe temas desativados é desativada sem pedir substituta (o destino antigo
+--     fica guardado, apontando para a caixa desativada, e não é usado: a regra do destino exige
+--     tema e caixa ativos). Se houver substituta, todos os destinos passam para ela.
+create or replace function privado.valida_tema() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_area public.area%rowtype;
+begin
+  perform privado.trava_estrutura(new.entidade_id);
+  select * into v_area from public.area where id = new.area_id;
+  if not v_area.ativa then
+    raise exception 'A caixa está desativada' using errcode = 'check_violation', hint = 'area_invalida';
+  end if;
+  if v_area.unidade_id is distinct from new.unidade_id then
+    raise exception 'A caixa precisa ser da mesma unidade (ou do Corporativo, para o tema do Corporativo)'
+      using errcode = 'check_violation', hint = 'tema_outra_unidade';
+  end if;
+  if (tg_op = 'INSERT' or new.especialidade_id is distinct from old.especialidade_id)
+     and not exists (select 1 from public.especialidade e where e.id = new.especialidade_id and e.ativa) then
+    raise exception 'Tema inexistente ou desativado' using errcode = 'check_violation', hint = 'especialidade_invalida';
+  end if;
+  return new;
+end $$;
+
+create or replace function privado.destino_nao_some() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if old.ativa and not new.ativa and exists (
+       select 1 from public.tema_destino t join public.especialidade e on e.id = t.especialidade_id and e.ativa
+       where t.area_id = new.id) then
+    raise exception 'Esta caixa recebe temas: escolha a caixa que passa a recebê-los'
+      using errcode = 'check_violation', hint = 'area_recebe_tema';
+  end if;
+  return new;
+end $$;
+
+create or replace function public.desativar_caixa(p_area uuid, p_substituta uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v public.area%rowtype;
+begin
+  select * into v from public.area where id = p_area;
+  if not found or not privado.pode_configurar(v.entidade_id) then
+    return privado.recusar(v.entidade_id, 'area.desativar', 'sem_permissao');
+  end if;
+  perform privado.trava_estrutura(v.entidade_id);
+  if p_substituta is not null and p_substituta <> v.id then
+    update public.tema_destino set area_id = p_substituta where area_id = v.id;
+  elsif exists (select 1 from public.tema_destino t join public.especialidade e on e.id = t.especialidade_id and e.ativa
+                where t.area_id = v.id) then
+    raise exception 'Esta caixa recebe temas: escolha a caixa que passa a recebê-los'
+      using errcode = 'check_violation', hint = 'area_recebe_tema';
+  end if;
+  delete from public.tema_acompanhamento where area_id = v.id;
+  update public.area set ativa = false where id = v.id;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Quantas entidades usam cada tema (catálogo da equipe): informação antes de desativar, sem
+-- confirmação extra.
+create function public.uso_dos_temas() returns table (especialidade_id uuid, entidades integer)
+language sql stable security definer set search_path = '' as $$
+  select t.especialidade_id, count(distinct t.entidade_id)::integer
+  from public.tema_destino t
+  where privado.e_equipe_liame()
+  group by t.especialidade_id
+$$;
+revoke all on function public.uso_dos_temas() from public, anon;
+grant execute on function public.uso_dos_temas() to authenticated;

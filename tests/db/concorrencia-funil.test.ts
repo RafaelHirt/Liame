@@ -235,5 +235,18 @@ describe("funil com duas sessões", () => {
       { situacao: "pendente", criado_por_tipo: "equipe" },
     ]);
   });
-});
 
+  it("S4 (auditoria do PR #12): duas sessões criando o mesmo cargo ao mesmo tempo gravam um só", async () => {
+    const { ent } = await base();
+    await como(a, EQUIPE, null, "aal2");
+    await como(b, EQUIPE, null, "aal2");
+    const pidB = await pidDe(b);
+    expect((await a.query("select public.criar_cargo($1, 'Assessor(a)', true, false, '{}') as r", [ent])).rows[0].r).toMatchObject({ criados: 1 });
+    const segunda = b.query("select public.criar_cargo($1, 'assessor(a)', true, false, '{}') as r", [ent]);
+    expect(await bloqueada(pidB)).toBe(true);
+    await a.query("commit");
+    expect((await segunda).rows[0].r).toMatchObject({ ok: true });
+    await b.query("commit");
+    expect((await adm.query("select count(*)::int as n from cargo where entidade_id = $1 and lower(nome) = 'assessor(a)'", [ent])).rows[0].n).toBe(1);
+  });
+});

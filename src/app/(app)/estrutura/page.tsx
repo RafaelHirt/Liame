@@ -265,11 +265,11 @@ async function Conteudo() {
         {s.eAdmin && (
           <Cartao titulo="Pedir tema novo">
             <p className="mb-3 text-sm text-apagado">
-              As especialidades são um catálogo único do Liame. Se nenhuma serve para uma área, peça à equipe Liame.
+              Os temas são um catálogo único do Liame. Se nenhum serve para uma área, peça à equipe Liame.
             </p>
             <Formulario acao={pedirEspecialidade} rotulo="Enviar pedido" className="space-y-2">
               <input name="nome" required maxLength={80} placeholder="Nome (ex.: Residência Médica)" aria-label="Nome do tema pedido" className={estiloCampo} />
-              <textarea name="motivo" required minLength={10} maxLength={500} rows={2} placeholder="Por que a entidade precisa dela" aria-label="Motivo do pedido" className={estiloCampo} />
+              <textarea name="motivo" required minLength={10} maxLength={500} rows={2} placeholder="Por que a entidade precisa dele" aria-label="Motivo do pedido" className={estiloCampo} />
             </Formulario>
           </Cartao>
         )}

@@ -250,6 +250,13 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await pessoa.getByLabel("Nome completo").fill(CARLA.nome);
   await pessoa.getByLabel("E-mail (é o login)").fill(CARLA.email);
   await pessoa.getByLabel("CPF").fill(CARLA.cpf);
+  // I2 da auditoria do PR #12: cargo novo só do Corporativo, criado sem sair do cadastro.
+  await pessoa.getByRole("button", { name: "+ Criar cargo que não está na lista" }).click();
+  await pessoa.getByLabel("Nome do cargo novo").fill("Chefe de gabinete");
+  await pessoa.getByLabel("Vale para").selectOption({ label: "Só Corporativo" });
+  await pessoa.getByRole("button", { name: "Criar e usar" }).click();
+  await expect(page.getByRole("status")).toHaveText("Cargo Chefe de gabinete: criado.");
+  await expect(pessoa.getByLabel("Cargo").locator("option:checked")).toHaveText(/Chefe de gabinete/);
   await pessoa.getByLabel("Cargo").selectOption({ label: "Diretor(a) Executivo(a)" });
   await pessoa.getByLabel("Administrador da entidade").check();
   await pessoa.getByRole("button", { name: "Salvar pessoa" }).click();

@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { EstadoForm } from "@/components/formulario";
+import { codigoDoTema } from "@/lib/codigo-tema";
 import { mensagemDeErro } from "@/lib/erros";
 import { normalizarSigla, SIGLA_REGEX } from "@/lib/formato";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
@@ -172,7 +173,8 @@ const codigoEsp = z
   .string()
   .trim()
   .transform((v) => v.toUpperCase())
-  .pipe(z.string().regex(/^[A-Z]{2,6}$/, "Código: 2 a 6 letras, sem acento (ex.: FIN)."));
+  .pipe(z.string().regex(/^([A-Z]{2,6})?$/, "Código: 2 a 6 letras, sem acento (ex.: FIN), ou deixe em branco para gerar."))
+  .transform((v) => v || null);
 
 export async function salvarEspecialidade(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
   await obterSessaoLiame();
@@ -188,9 +190,11 @@ export async function salvarEspecialidade(_: EstadoForm, dados: FormData): Promi
     .safeParse({ codigo: dados.get("codigo") ?? "", nome: dados.get("nome"), descricao: dados.get("descricao") ?? "", ativa: dados.get("ativa") });
   if (!r.success) return { mensagem: primeira(r.error) };
   const supabase = await criarClienteServidor();
+  // Código em branco: o Liame gera um livre a partir do nome (pedido da homologação).
+  const codigo = id.data ? null : await codigoDoTema(supabase, r.data.nome, r.data.codigo);
   const { data, error } = await supabase.rpc("salvar_especialidade", {
     p_id: id.data,
-    p_codigo: r.data.codigo,
+    p_codigo: codigo,
     p_nome: r.data.nome,
     p_descricao: r.data.descricao,
     p_ativa: id.data ? r.data.ativa : true,
@@ -199,7 +203,7 @@ export async function salvarEspecialidade(_: EstadoForm, dados: FormData): Promi
   const recusa = recusada(data as Resposta);
   if (recusa) return recusa;
   refresh();
-  return { ok: true, mensagem: id.data ? "Tema salvo." : `Tema ${r.data.codigo} criado.` };
+  return { ok: true, mensagem: id.data ? "Tema salvo." : `Tema ${codigo} criado.` };
 }
 
 export async function responderPedido(_: EstadoForm, dados: FormData): Promise<EstadoForm> {

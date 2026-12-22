@@ -20,7 +20,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
   const pagina = Math.max(1, Math.min(10_000, Number.parseInt(typeof b.pagina === "string" ? b.pagina : "1", 10) || 1));
   const supabase = await criarClienteServidor();
   const de = (pagina - 1) * POR_PAGINA_LIAME;
-  const [especialidades, pedidos] = await Promise.all([
+  const [especialidades, pedidos, uso] = await Promise.all([
     listarEspecialidades(),
     supabase
       .from("pedido_especialidade")
@@ -29,8 +29,11 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
       .order("pedido_em")
       .order("id")
       .range(de, de + POR_PAGINA_LIAME - 1),
+    supabase.rpc("uso_dos_temas"),
   ]);
   if (pedidos.error) throw new Error("Não foi possível carregar os pedidos.");
+  // Quantas entidades configuraram cada tema (informação antes de desativar; I1 da auditoria do PR #12).
+  const usoPor = new Map(((uso.data ?? []) as { especialidade_id: string; entidades: number }[]).map((u) => [u.especialidade_id, u.entidades]));
   const lista = (pedidos.data ?? []) as unknown as Pedido[];
   const total = pedidos.count ?? 0;
 
@@ -39,7 +42,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
       <Cabecalho
         contexto="Ambiente Liame"
         titulo="Temas"
-        descricao="Catálogo único do Liame. O código é permanente (indicadores e o aprendizado futuro usam o código); o nome pode mudar."
+        descricao="Catálogo único do Liame, igual para todas as entidades. O código é permanente; o nome pode mudar. Desativar um tema o tira das escolhas em todas as entidades que o usam (o destino já configurado fica guardado)."
       />
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         <Cartao titulo={`Pedidos das entidades${total ? ` · ${total} pendente${total > 1 ? "s" : ""}` : ""}`}>
@@ -87,11 +90,11 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
         <Cartao titulo="Novo tema">
           <Formulario acao={salvarEspecialidade} rotulo="Criar tema" className="space-y-2">
             <div className="grid grid-cols-[90px_1fr] gap-2">
-              <input name="codigo" required maxLength={6} placeholder="Código" aria-label="Código do tema" className={`${estiloCampo} font-mono uppercase`} />
+              <input name="codigo" maxLength={6} placeholder="Auto" aria-label="Código do tema (em branco: automático)" className={`${estiloCampo} font-mono uppercase`} />
               <input name="nome" required maxLength={80} placeholder="Nome" aria-label="Nome do tema" className={estiloCampo} />
             </div>
             <input name="descricao" maxLength={300} placeholder="Descrição (opcional)" aria-label="Descrição do tema" className={estiloCampo} />
-            <p className="text-xs text-apagado">Código: 2 a 6 letras, permanente.</p>
+            <p className="text-xs text-apagado">Código: deixe em branco e o Liame gera um livre a partir do nome (2 a 6 letras, permanente).</p>
           </Formulario>
         </Cartao>
       </div>
@@ -102,11 +105,14 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
             <li key={e.id} className="flex flex-wrap items-center gap-3 py-2.5" data-codigo={e.codigo}>
               <span className="w-14 font-mono text-sm font-semibold">{e.codigo}</span>
               {!e.ativa && <Selo tom="alerta">Desativado</Selo>}
+              <span className="text-xs text-apagado" data-testid={`uso-${e.codigo}`}>
+                {usoPor.get(e.id) ? `usado por ${usoPor.get(e.id)} ${usoPor.get(e.id) === 1 ? "entidade" : "entidades"}` : "sem uso"}
+              </span>
               <FormLinha chave={`${e.id}-${e.nome}-${e.descricao}-${e.ativa}`} acao={salvarEspecialidade} ocultos={{ id: e.id }} rotulo="Salvar" rotuloAcessivel={`Salvar ${e.codigo}`} className="flex-1">
                 <input name="nome" defaultValue={e.nome} required maxLength={80} aria-label={`Nome de ${e.codigo}`} className={`${campoPequeno} min-w-40 flex-1`} />
                 <input name="descricao" defaultValue={e.descricao ?? ""} maxLength={300} placeholder="Descrição" aria-label={`Descrição de ${e.codigo}`} className={`${campoPequeno} min-w-40 flex-1`} />
                 <label className="flex items-center gap-1.5 text-sm text-tinta-2">
-                  <input type="checkbox" name="ativa" defaultChecked={e.ativa} /> Ativa
+                  <input type="checkbox" name="ativa" defaultChecked={e.ativa} /> Ativo
                 </label>
               </FormLinha>
             </li>

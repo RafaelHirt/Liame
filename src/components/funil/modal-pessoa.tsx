@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { salvarCargo, salvarPessoa } from "@/app/liame/(painel)/entidades/[id]/acoes";
+import { criarCargo, salvarPessoa } from "@/app/liame/(painel)/entidades/[id]/acoes";
 import { faltasPessoa, formatarCpf } from "@/lib/funil";
 import type { AreaFunil, CargoFunil, PessoaFunil, UnidadeFunil } from "@/lib/implantacao";
 import { botaoMini, botaoPrimario, botaoSecundario, campo, dica, Erro, Janela, rotuloCampo, useAcao } from "./comum";
@@ -130,7 +130,8 @@ function Conteudo({ pedido, entidadeId, cargos, unidades, areas, rotulo, aoFecha
               Vale para
               <select value={escopoNovo} onChange={(e) => setEscopoNovo(e.target.value)} className={campo}>
                 <option value="">Toda a entidade</option>
-                {unidadeDaCaixa && <option value={unidadeDaCaixa}>Só {siglaUnidade}</option>}
+                {/* I2 da auditoria do PR #12: só aqui = a unidade da caixa, ou o Corporativo. */}
+                <option value="aqui">Só {unidadeDaCaixa ? siglaUnidade : "Corporativo"}</option>
               </select>
             </label>
           </div>
@@ -143,12 +144,22 @@ function Conteudo({ pedido, entidadeId, cargos, unidades, areas, rotulo, aoFecha
               className={botaoMini}
               disabled={pendente || novoCargo.trim().length < 2}
               onClick={() =>
-                executar(() => salvarCargo({ entidade_id: entidadeId, id: null, unidade_id: escopoNovo || null, nome: novoCargo }), {
-                  aoConcluir: (r) => {
-                    if (r.id) setCargo(r.id);
-                    setNovoCargo(null);
+                executar(
+                  () =>
+                    criarCargo({
+                      entidade_id: entidadeId,
+                      nome: novoCargo,
+                      todos: escopoNovo === "",
+                      corporativo: escopoNovo === "aqui" && !unidadeDaCaixa,
+                      unidades: escopoNovo === "aqui" && unidadeDaCaixa ? [unidadeDaCaixa] : [],
+                    }),
+                  {
+                    aoConcluir: (r) => {
+                      if (r.id) setCargo(r.id);
+                      setNovoCargo(null);
+                    },
                   },
-                })
+                )
               }
             >
               Criar e usar

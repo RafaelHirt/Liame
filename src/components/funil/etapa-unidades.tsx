@@ -81,10 +81,13 @@ function LinhaUnidade({ entidade, u, caixas, pessoas }: { entidade: EntidadeFuni
   const [editando, setEditando] = useState(false);
   const { executar, pendente } = useAcao();
   const podeExcluir = entidade.situacao === "implantacao" && caixas <= 1 && pessoas === 0;
-  const salvarNome = () => {
+  // I3 da auditoria do PR #12: se a gravação falhar, a lista volta ao nome que está no banco
+  // (o aviso de erro explica); nunca mostra como salvo um nome que não foi gravado.
+  const salvarNome = async () => {
     setEditando(false);
-    if (nome.trim() && nome.trim() !== u.nome) executar(() => renomearUnidade({ entidade_id: entidade.id, id: u.id, nome }));
-    else setNome(u.nome);
+    if (!nome.trim() || nome.trim() === u.nome) return setNome(u.nome);
+    const ok = await executar(() => renomearUnidade({ entidade_id: entidade.id, id: u.id, nome }));
+    if (!ok) setNome(u.nome);
   };
   return (
     <li className={`${linhaGrade} ${u.ativa ? "" : "opacity-60"}`} data-unidade={u.sigla}>

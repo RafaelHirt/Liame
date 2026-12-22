@@ -105,7 +105,12 @@ não é gravado em registro nenhum.
 - Registrado para depois (sem código nesta fase): número do processo no Liame igual ao número do
   ente público e ao do documento (fase da caixa/documentos); quando a IA não identificar o tema,
   vale a regra atual de destino (caixa do tema → Corporativo → Diretoria da unidade → Diretoria
-  Executiva), sempre conferida por quem inicia o processo.
+  Executiva), sempre conferida por quem inicia o processo. Também para depois: mostrar o nome de
+  quem fez cada alteração na tela do registro administrativo (o banco já guarda).
+- Temas: o código é gerado sozinho a partir do nome (pode ser trocado antes de criar). O catálogo
+  é um só para todas as entidades e mostra quantas usam cada tema. Tema desativado sai das
+  escolhas, mas não trava a estrutura: a caixa que só recebia temas desativados é desativada sem
+  pedir substituta, e o destino antigo fica guardado.
 - Em homologação, o banco só aceita e-mails de domínios de teste (`plataforma_config`, padrão
   `liame.test`).
 - Quem emite: em implantação, só a equipe Liame (com justificativa); depois da ativação, só a

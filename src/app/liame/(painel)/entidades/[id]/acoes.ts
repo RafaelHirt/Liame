@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { EstadoForm } from "@/components/formulario";
+import { codigoDoTema } from "@/lib/codigo-tema";
 import { mensagemDeErro } from "@/lib/erros";
 import { normalizarSigla, SIGLA_REGEX } from "@/lib/formato";
 import { MOTIVO_INVALIDO } from "@/lib/funil";
@@ -121,6 +122,16 @@ export async function importarCargos(entrada: { entidade_id: string; padroes: st
   return { ok: true, mensagem: n === 1 ? "1 cargo importado." : `${n} cargos importados.` };
 }
 
+/** O que aconteceu de fato ao criar o cargo (S3 da auditoria do PR #12). */
+function mensagemCargo(nome: string, d: { criados: number; reativados: number; existentes: number }) {
+  const partes = [
+    d.criados && (d.criados === 1 ? "criado" : `criado em ${d.criados} lugares`),
+    d.reativados && (d.reativados === 1 ? "reativado" : `reativado em ${d.reativados} lugares`),
+    d.existentes && (d.existentes === 1 ? "já existia" : `já existia em ${d.existentes} lugares`),
+  ].filter(Boolean);
+  return `Cargo ${nome}: ${partes.join("; ")}.`;
+}
+
 /** Cargo novo para um ou mais escopos (ajustes da homologação): todos = a entidade toda. */
 export async function criarCargo(entrada: { entidade_id: string; nome: string; todos: boolean; corporativo: boolean; unidades: string[] }): Promise<Resultado> {
   const r = z
@@ -145,7 +156,8 @@ export async function criarCargo(entrada: { entidade_id: string; nome: string; t
   const x = recusa(error, data, "Já existe um cargo com esse nome aqui.");
   if (x) return x;
   refresh();
-  return { ok: true, mensagem: `Cargo ${r.data.nome} criado.` };
+  const d = data as { ids: string[]; criados: number; reativados: number; existentes: number };
+  return { ok: true, id: d.ids[0], mensagem: mensagemCargo(r.data.nome, d) };
 }
 
 export async function salvarCargo(entrada: { entidade_id: string; id: string | null; unidade_id: string | null; nome: string }): Promise<Resultado> {
@@ -367,14 +379,16 @@ export async function criarTema(entrada: { nome: string; codigo: string }): Prom
         .string()
         .trim()
         .transform((v) => v.toUpperCase())
-        .pipe(z.string().regex(/^[A-Z]{2,6}$/, "Código: 2 a 6 letras, sem acento.")),
+        .pipe(z.string().regex(/^([A-Z]{2,6})?$/, "Código: 2 a 6 letras, sem acento (ou em branco para gerar).")),
     })
     .safeParse(entrada);
   if (!r.success) return falha(primeira(r.error));
   const supabase = await cliente();
+  const codigo = await codigoDoTema(supabase, r.data.nome, r.data.codigo || null);
+  if (!codigo) return falha("Use letras no nome do tema.");
   const { data, error } = await supabase.rpc("salvar_especialidade", {
     p_id: null,
-    p_codigo: r.data.codigo,
+    p_codigo: codigo,
     p_nome: r.data.nome,
     p_descricao: null,
     p_ativa: true,
@@ -382,7 +396,7 @@ export async function criarTema(entrada: { nome: string; codigo: string }): Prom
   const x = recusa(error, data, "Já existe um tema com esse nome ou código.");
   if (x) return x;
   refresh();
-  return { ok: true, mensagem: `Tema ${r.data.nome} criado.` };
+  return { ok: true, mensagem: `Tema ${r.data.nome} criado (código ${codigo}).` };
 }
 
 // ------------------------------------------------------------------ 7. liberar acesso

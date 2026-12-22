@@ -107,8 +107,8 @@ export async function carregarImplantacao(id: string) {
           .order("id")
           .range(de, ate),
       ),
-      todasAsLinhas<Tema>((de, ate) =>
-        supabase.from("especialidade").select("id, codigo, nome").eq("ativa", true).order("nome").order("id").range(de, ate),
+      todasAsLinhas<Tema & { ativa: boolean }>((de, ate) =>
+        supabase.from("especialidade").select("id, codigo, nome, ativa").order("nome").order("id").range(de, ate),
       ),
       todasAsLinhas<TemaConfig>((de, ate) =>
         supabase.from("tema_destino").select("unidade_id, especialidade_id, area_id").eq("entidade_id", id).order("id").range(de, ate),
@@ -138,7 +138,9 @@ export async function carregarImplantacao(id: string) {
     cargos,
     pessoas,
     convites: ultimoConvite,
-    temas,
+    temas: temas.filter((t) => t.ativa).map(({ id: tid, codigo, nome }) => ({ id: tid, codigo, nome })),
+    // Todos os códigos (inclusive de temas desativados): o código do tema novo nasce livre.
+    codigosTemas: temas.map((t) => t.codigo),
     destinos,
     acompanham,
     // Preenchido pela página só para a unidade em tela (I3 da auditoria do PR #11).

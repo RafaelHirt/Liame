@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { criarTema, definirTema } from "@/app/liame/(painel)/entidades/[id]/acoes";
-import { codigoSugerido } from "@/lib/funil";
+import { codigoLivre } from "@/lib/funil";
 import type { Tema } from "@/lib/implantacao";
 import { botaoMini, campo, cartao, dica, rotuloCampo, useAcao } from "./comum";
 import type { ContextoQuadro } from "./quadro";
@@ -110,7 +110,7 @@ export function PainelTemas({ ctx }: { ctx: ContextoQuadro }) {
             value={nome}
             onChange={(e) => {
               setNome(e.target.value);
-              if (!codigoManual) setCodigo(codigoSugerido(e.target.value));
+              if (!codigoManual) setCodigo(codigoLivre(e.target.value, ctx.dados.codigosTemas));
             }}
             maxLength={80}
             placeholder="Ex.: Residência médica"
