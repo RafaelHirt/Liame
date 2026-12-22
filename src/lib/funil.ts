@@ -48,6 +48,31 @@ export function codigoSugerido(nome: string): string {
   return letras.slice(0, 3).toUpperCase();
 }
 
+/**
+ * Código livre para um tema novo (pedido da homologação: ninguém procura código vago). Tenta as
+ * iniciais, depois as primeiras letras do nome (3 a 6) e, por fim, a base com uma letra no fim.
+ * Devolve "" só se o nome não tiver letras.
+ */
+export function codigoLivre(nome: string, usados: Iterable<string>): string {
+  const ocupados = new Set([...usados].map((c) => c.toUpperCase()));
+  return codigosCandidatos(nome).find((c) => !ocupados.has(c)) ?? "";
+}
+
+/**
+ * Códigos possíveis para o nome, na ordem de preferência (sem repetição, todos com 2 a 6 letras).
+ * O banco escolhe o primeiro livre na hora de gravar (I1 da reauditoria do PR #12).
+ */
+export function codigosCandidatos(nome: string): string[] {
+  const letras = nome.normalize("NFD").replace(/[^A-Za-z]/g, "").toUpperCase();
+  if (!letras) return [];
+  const base = codigoSugerido(nome);
+  const candidatos = [base, ...[3, 4, 5, 6].map((n) => letras.slice(0, n))];
+  const raiz = (base.length >= 2 ? base : letras).slice(0, 5);
+  for (const extra of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") candidatos.push(raiz + extra);
+  for (const extra of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") candidatos.push(raiz.slice(0, 4) + extra + extra);
+  return [...new Set(candidatos.filter((c) => /^[A-Z]{2,6}$/.test(c)))];
+}
+
 /** CPF com máscara enquanto se digita (000.000.000-00). */
 export function formatarCpf(valor: string): string {
   const d = valor.replace(/\D/g, "").slice(0, 11);

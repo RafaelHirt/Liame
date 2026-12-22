@@ -66,7 +66,7 @@ async function AvisoImplantacao() {
   if (s.entidade.situacao === "ativa") return null;
   return (
     <p className="mb-6 rounded-lg bg-alerta-suave px-4 py-3 text-sm text-alerta" role="status" data-testid="aviso-implantacao">
-      {s.entidade.sigla} está em implantação. Configure unidades, áreas, especialidades e organograma; o trabalho com processos começa quando a equipe
+      {s.entidade.sigla} está em implantação. Configure unidades, áreas, temas e organograma; o trabalho com processos começa quando a equipe
       Liame ativar a entidade.
     </p>
   );

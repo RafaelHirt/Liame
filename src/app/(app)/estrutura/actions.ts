@@ -223,7 +223,7 @@ export async function pedirEspecialidade(_: EstadoForm, dados: FormData): Promis
   const supabase = await criarClienteServidor();
   const { data, error } = await supabase.rpc("pedir_especialidade", { p_entidade: sessao.entidade.id, p_nome: r.data.nome, p_motivo: r.data.motivo });
   if (error) return { mensagem: mensagemDeErro(error) };
-  if (!(data as { ok: boolean }).ok) return { mensagem: "Só a administração da entidade pede especialidades." };
+  if (!(data as { ok: boolean }).ok) return { mensagem: "Só a administração da entidade pede temas." };
   refresh();
   return { ok: true, mensagem: "Pedido enviado à equipe Liame." };
 }

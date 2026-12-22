@@ -36,7 +36,7 @@ Demais usuários de teste no `AGENTS.md`.
 ### Ambiente Liame (`/liame`)
 
 Área da equipe Liame: cria entidades, monta unidades, áreas e organograma, mantém o catálogo de
-especialidades e consulta o registro administrativo. Conta de teste: `implantacao@liame.test`
+**temas** (antes chamados de especialidades; endereço `/liame/temas`) e consulta o registro administrativo. Conta de teste: `implantacao@liame.test`
 (mesma senha fictícia). Exige **segundo fator** (aplicativo autenticador, TOTP) e **dois fatores
 cadastrados** (o principal e o de contingência); no primeiro acesso a tela pede os dois.
 
@@ -98,6 +98,23 @@ não é gravado em registro nenhum.
 - Aceitar convite cria a conta da pessoa e precisa de `SUPABASE_SECRET_KEY` **só no servidor**
   (nunca `NEXT_PUBLIC_`). Local: copie a *Secret key* do `supabase status` para `.env.local`.
   Netlify: variável só no contexto de produção da homologação (passo do Rafael).
+- Criar entidade pede só sigla, nome e CNPJ (opcional); sem justificativa. O registro
+  administrativo guarda quem criou e quando.
+- Cargo vale para a entidade toda, só para o Corporativo ou só para algumas unidades (caixas de
+  marcar, com "Marcar todos"). Cargo do Corporativo não serve para caixa de unidade.
+- Registrado para depois (sem código nesta fase): número do processo no Liame igual ao número do
+  ente público e ao do documento (fase da caixa/documentos); quando a IA não identificar o tema,
+  vale a regra atual de destino (caixa do tema → Corporativo → Diretoria da unidade → Diretoria
+  Executiva), sempre conferida por quem inicia o processo. Também para depois: mostrar o nome de
+  quem fez cada alteração na tela do registro administrativo (o banco já guarda); testes de
+  concorrência entre caminhos diferentes de criar tema (criação automática × aprovação de pedido
+  × caminho antigo com código à mão).
+- Temas: o código é escolhido pelo banco, a partir do nome, na hora de gravar (nunca repete, nem
+  com duas pessoas criando ao mesmo tempo); pode ser escrito à mão. Vale também ao aprovar pedido
+  de tema. O catálogo é um só para todas as entidades e mostra quantas usam cada tema (recebem,
+  acompanham ou têm caixa com o tema). Tema desativado sai das
+  escolhas, mas não trava a estrutura: a caixa que só recebia temas desativados é desativada sem
+  pedir substituta, e o destino antigo fica guardado.
 - Em homologação, o banco só aceita e-mails de domínios de teste (`plataforma_config`, padrão
   `liame.test`).
 - Quem emite: em implantação, só a equipe Liame (com justificativa); depois da ativação, só a

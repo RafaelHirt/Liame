@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { salvarCargo, salvarPessoa } from "@/app/liame/(painel)/entidades/[id]/acoes";
+import { criarCargo, salvarPessoa } from "@/app/liame/(painel)/entidades/[id]/acoes";
 import { faltasPessoa, formatarCpf } from "@/lib/funil";
 import type { AreaFunil, CargoFunil, PessoaFunil, UnidadeFunil } from "@/lib/implantacao";
 import { botaoMini, botaoPrimario, botaoSecundario, campo, dica, Erro, Janela, rotuloCampo, useAcao } from "./comum";
@@ -32,7 +32,9 @@ function Conteudo({ pedido, entidadeId, cargos, unidades, areas, rotulo, aoFecha
   const [escopoNovo, setEscopoNovo] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const { executar, pendente } = useAcao();
-  const opcoes = cargos.filter((c) => (c.ativo && (c.unidade_id === null || c.unidade_id === unidadeDaCaixa)) || c.id === p?.cargo_id);
+  const opcoes = cargos.filter(
+    (c) => (c.ativo && ((c.unidade_id === null && (!c.corporativo || unidadeDaCaixa === null)) || c.unidade_id === unidadeDaCaixa)) || c.id === p?.cargo_id,
+  );
   const siglaUnidade = unidades.find((u) => u.id === unidadeDaCaixa)?.sigla;
   const faltas = faltasPessoa({ email, cpf, temCpf: Boolean(p?.cpf_mascarado), cargo, area: caixa?.id ?? null, administrador });
 
@@ -105,7 +107,7 @@ function Conteudo({ pedido, entidadeId, cargos, unidades, areas, rotulo, aoFecha
           {opcoes.map((c) => (
             <option key={c.id} value={c.id}>
               {c.nome}
-              {c.unidade_id ? ` (só ${siglaUnidade ?? "unidade"})` : ""}
+              {c.unidade_id ? ` (só ${siglaUnidade ?? "unidade"})` : c.corporativo ? " (só Corporativo)" : ""}
               {c.ativo ? "" : " (desativado)"}
             </option>
           ))}
@@ -128,7 +130,8 @@ function Conteudo({ pedido, entidadeId, cargos, unidades, areas, rotulo, aoFecha
               Vale para
               <select value={escopoNovo} onChange={(e) => setEscopoNovo(e.target.value)} className={campo}>
                 <option value="">Toda a entidade</option>
-                {unidadeDaCaixa && <option value={unidadeDaCaixa}>Só {siglaUnidade}</option>}
+                {/* I2 da auditoria do PR #12: só aqui = a unidade da caixa, ou o Corporativo. */}
+                <option value="aqui">Só {unidadeDaCaixa ? siglaUnidade : "Corporativo"}</option>
               </select>
             </label>
           </div>
@@ -141,12 +144,22 @@ function Conteudo({ pedido, entidadeId, cargos, unidades, areas, rotulo, aoFecha
               className={botaoMini}
               disabled={pendente || novoCargo.trim().length < 2}
               onClick={() =>
-                executar(() => salvarCargo({ entidade_id: entidadeId, id: null, unidade_id: escopoNovo || null, nome: novoCargo }), {
-                  aoConcluir: (r) => {
-                    if (r.id) setCargo(r.id);
-                    setNovoCargo(null);
+                executar(
+                  () =>
+                    criarCargo({
+                      entidade_id: entidadeId,
+                      nome: novoCargo,
+                      todos: escopoNovo === "",
+                      corporativo: escopoNovo === "aqui" && !unidadeDaCaixa,
+                      unidades: escopoNovo === "aqui" && unidadeDaCaixa ? [unidadeDaCaixa] : [],
+                    }),
+                  {
+                    aoConcluir: (r) => {
+                      if (r.id) setCargo(r.id);
+                      setNovoCargo(null);
+                    },
                   },
-                })
+                )
               }
             >
               Criar e usar

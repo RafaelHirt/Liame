@@ -3,6 +3,8 @@ import {
   abaixoDe,
   andamentoAdministrador,
   CAIXA_L,
+  codigoLivre,
+  codigosCandidatos,
   codigoSugerido,
   desenharQuadro,
   etapaAtual,
@@ -34,6 +36,40 @@ describe("siglaSugerida e codigoSugerido", () => {
     expect(codigoSugerido("Residência médica")).toBe("RM");
     expect(codigoSugerido("Ouvidoria")).toBe("OUVI");
     expect(codigoSugerido("A")).toBe("A");
+  });
+});
+
+describe("codigoLivre (código automático do tema)", () => {
+  it("usa a sugestão quando está livre e pula as ocupadas", () => {
+    expect(codigoLivre("Residência médica", [])).toBe("RM");
+    expect(codigoLivre("Residência médica", ["RM"])).toBe("RES");
+    expect(codigoLivre("Residência médica", ["rm", "RES", "RESI"])).toBe("RESID");
+    expect(codigoLivre("Financeiro", ["FINA", "FIN", "FINAN", "FINANC"])).toBe("FINAA");
+  });
+  it("nome curto ou sem letras", () => {
+    expect(codigoLivre("TI", [])).toBe("TI");
+    expect(codigoLivre("A", [])).toBe("AA");
+    expect(codigoLivre("123", [])).toBe("");
+  });
+  it("sempre 2 a 6 letras", () => {
+    const usados: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      const c = codigoLivre("Jurídico", usados);
+      expect(c).toMatch(/^[A-Z]{2,6}$/);
+      expect(usados).not.toContain(c);
+      usados.push(c);
+    }
+  });
+});
+
+describe("codigosCandidatos", () => {
+  it("lista sem repetição, na ordem de preferência, todos válidos", () => {
+    const c = codigosCandidatos("Recursos Humanos");
+    expect(c.slice(0, 3)).toEqual(["RH", "REC", "RECU"]);
+    expect(new Set(c).size).toBe(c.length);
+    expect(c.length).toBeGreaterThan(40);
+    expect(c.every((x) => /^[A-Z]{2,6}$/.test(x))).toBe(true);
+    expect(codigosCandidatos("123")).toEqual([]);
   });
 });
 

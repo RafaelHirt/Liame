@@ -84,7 +84,7 @@ const equipe = (quem: Quem) => quem(EQUIPE, "aal2");
 /** Entidade nova pelo funil: entidade (com DEX), unidade (com DIR), gerência, cargo. */
 async function funil(quem: Quem, sigla = "NOVA") {
   await equipe(quem);
-  const ent = (await r("public.criar_entidade($1, 'Entidade nova (fictícia)', $2)", [sigla, JUST])).id as string;
+  const ent = (await r("public.criar_entidade($1, 'Entidade nova (fictícia)', null)", [sigla])).id as string;
   const un = (await r("public.criar_unidade($1, 'HUX', 'Hospital fictício')", [ent])).id as string;
   const dex = (await um("select id from area where entidade_id = $1 and e_diretoria_executiva", [ent])).id as string;
   const dir = (await um("select id from area where unidade_id = $1 and e_diretoria", [un])).id as string;
@@ -959,6 +959,252 @@ describe("2ª auditoria do PR #11 · envio grande é um lote só, atômico (I4)"
       expect(e.invalidos).toEqual([{ pessoa_id: rasc.id, nome: "Zé Rascunho", motivo: "cadastro_incompleto" }]);
       expect((await um("select count(*)::int as n from convite where entidade_id = $1", [ent])).n).toBe(0);
       expect((await um("select count(*)::int as n from lote_convite where entidade_id = $1", [ent])).n).toBe(0);
+    });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// Ajustes da homologação 1: criar entidade com CNPJ e sem justificativa; cargo do Corporativo.
+
+describe("ajustes da homologação · criar entidade", () => {
+  it("sem justificativa, com CNPJ opcional (formatado ou não); CNPJ inválido é recusado", async () => {
+    await cenario(async (quem) => {
+      await equipe(quem);
+      const a = (await r("public.criar_entidade('SEMCNPJ', 'Sem CNPJ (fictícia)', null)")).id as string;
+      const b = (await r("public.criar_entidade('COMCNPJ', 'Com CNPJ (fictícia)', '11.222.333/0001-81')")).id as string;
+      expect(await dono("select sigla, cnpj, situacao from entidade where id = any ($1::uuid[]) order by sigla", [[a, b]])).toEqual([
+        { sigla: "COMCNPJ", cnpj: "11222333000181", situacao: "implantacao" },
+        { sigla: "SEMCNPJ", cnpj: null, situacao: "implantacao" },
+      ]);
+      expect((await dono("select count(*)::int as n from area where entidade_id = $1 and e_diretoria_executiva", [b]))[0].n).toBe(1);
+      await recusa("select public.criar_entidade('RUIM', 'CNPJ ruim', '11.222.333/0001-00')", [], "cnpj_invalido");
+      const reg = await dono("select depois->>'cnpj' as cnpj, justificativa from registro_administrativo where alvo_id = $1 and operacao like 'entidade.%' order by id limit 1", [b]);
+      expect(reg[0]).toMatchObject({ cnpj: "11222333000181", justificativa: null });
+    });
+  });
+});
+
+describe("ajustes da homologação · cargo do Corporativo e vários escopos", () => {
+  it("marcar todos cria um cargo para a entidade toda; marcar alguns cria um por escopo", async () => {
+    await cenario(async (quem) => {
+      const { ent, un } = await funil(quem);
+      const un2 = (await r("public.criar_unidade($1, 'UPX', 'UPA fictícia')", [ent])).id as string;
+      expect(await r("public.criar_cargo($1, 'Assessor(a)', true, true, $2::uuid[])", [ent, [un, un2]])).toMatchObject({ ok: true, criados: 1 });
+      expect(await r("public.criar_cargo($1, 'Secretário(a)', false, true, $2::uuid[])", [ent, [un2]])).toMatchObject({ ok: true, criados: 2 });
+      expect(await dono(
+        "select nome, unidade_id, corporativo from cargo where entidade_id = $1 and nome in ('Assessor(a)', 'Secretário(a)') order by nome, corporativo desc",
+        [ent],
+      )).toEqual([
+        { nome: "Assessor(a)", unidade_id: null, corporativo: false },
+        { nome: "Secretário(a)", unidade_id: null, corporativo: true },
+        { nome: "Secretário(a)", unidade_id: un2, corporativo: false },
+      ]);
+      // Repetir não duplica.
+      expect((await r("public.criar_cargo($1, 'secretário(a)', false, true, $2::uuid[])", [ent, [un2]])).ok).toBe(true);
+      expect((await dono("select count(*)::int as n from cargo where entidade_id = $1 and lower(nome) = 'secretário(a)'", [ent]))[0].n).toBe(2);
+      await recusa("select public.criar_cargo($1, 'Sem escopo', false, false, '{}')", [ent], "cargo_sem_escopo");
+      await recusa("select public.criar_cargo($1, 'Unidade alheia', false, false, $2::uuid[])", [ent, ["20000000-0000-4000-8000-000000000001"]], "unidade_invalida");
+      const reg = await dono("select depois->>'corporativo' as corporativo from registro_administrativo where alvo_tabela = 'cargo' and depois->>'nome' = 'Secretário(a)' and depois->>'unidade_id' is null");
+      expect(reg[0]?.corporativo).toBe("true");
+    });
+  });
+
+  it("cargo do Corporativo serve para caixa do Corporativo e para quem é só administração, não para caixa de unidade", async () => {
+    await cenario(async (quem) => {
+      const { ent, dex, ger } = await funil(quem);
+      await r("public.criar_cargo($1, 'Assessor(a)', false, true, '{}')", [ent]);
+      const corp = (await dono("select id from cargo where entidade_id = $1 and corporativo", [ent]))[0].id as string;
+      expect((await pessoa(ent, "Assessora Fictícia", "assessora@nova.liame.test", CPF[0], corp, dex)).ok).toBe(true);
+      expect((await pessoa(ent, "Admin Fictícia", "admin@nova.liame.test", CPF[1], corp, null, true)).ok).toBe(true);
+      await recusa("select public.salvar_pessoa(null, $1, 'Na gerência', null, null, $2, $3, false)", [ent, corp, ger], "cargo_invalido");
+    });
+  });
+
+  it("quem não configura a entidade não cria cargo", async () => {
+    await cenario(async (quem) => {
+      const { ent } = await funil(quem);
+      await quem(U.marta, "aal2", ID.perfil.marta);
+      expect(await r("public.criar_cargo($1, 'Intruso', true, false, '{}')", [ent])).toMatchObject({ ok: false, erro: "sem_permissao" });
+    });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// Auditoria do PR #12: I1 (tema desativado não trava a caixa), S3/S4 (cargos).
+
+describe("auditoria do PR #12 · tema desativado não trava a manutenção das caixas (I1)", () => {
+  async function comTemaConfigurado(quem: Quem) {
+    const base = await funil(quem);
+    const tema = (await r("public.salvar_especialidade(null, 'TDX', 'Tema desativável', null, true)")).id as string;
+    const outra = (await um(
+      "insert into area (entidade_id, unidade_id, sigla, nome, ligada_a_id) values ($1, $2, 'GEPES', 'Gerência de pessoas', $3) returning id",
+      [base.ent, base.un, base.dir],
+    )).id as string;
+    expect(await r("public.definir_tema($1, $2, $3, $4, '{}')", [base.ent, base.un, tema, base.ger])).toEqual({ ok: true });
+    return { ...base, tema, outra };
+  }
+
+  it("tema desativado: a caixa que o recebia é desativada sem substituta; o destino antigo fica guardado", async () => {
+    await cenario(async (quem) => {
+      const { ger, tema } = await comTemaConfigurado(quem);
+      await r("public.salvar_especialidade($1, null, 'Tema desativável', null, false)", [tema]);
+      expect(await r("public.desativar_caixa($1, null)", [ger])).toEqual({ ok: true });
+      expect((await dono("select ativa from area where id = $1", [ger]))[0].ativa).toBe(false);
+      expect(await dono("select area_id from tema_destino where especialidade_id = $1", [tema])).toEqual([{ area_id: ger }]);
+    });
+  });
+
+  it("tema desativado com substituta: o destino passa para a substituta", async () => {
+    await cenario(async (quem) => {
+      const { ger, outra, tema } = await comTemaConfigurado(quem);
+      await r("public.salvar_especialidade($1, null, 'Tema desativável', null, false)", [tema]);
+      expect(await r("public.desativar_caixa($1, $2)", [ger, outra])).toEqual({ ok: true });
+      expect(await dono("select area_id from tema_destino where especialidade_id = $1", [tema])).toEqual([{ area_id: outra }]);
+    });
+  });
+
+  it("tema ativo continua pedindo substituta; tema desativado não volta a ser configurado", async () => {
+    await cenario(async (quem) => {
+      const { ent, un, ger, outra, tema } = await comTemaConfigurado(quem);
+      await recusa("select public.desativar_caixa($1, null)", [ger], "area_recebe_tema");
+      await r("public.salvar_especialidade($1, null, 'Tema desativável', null, false)", [tema]);
+      const un2 = (await r("public.criar_unidade($1, 'UPX', 'UPA fictícia')", [ent])).id as string;
+      const dir2 = (await dono("select id from area where unidade_id = $1 and e_diretoria", [un2]))[0].id as string;
+      await recusa("select public.definir_tema($1, $2, $3, $4, '{}')", [ent, un2, tema, dir2], "especialidade_invalida");
+      expect(un).toBeTruthy();
+      expect(outra).toBeTruthy();
+    });
+  });
+
+  it("uso de cada tema: a equipe vê quantas entidades o usam; quem não é da equipe não vê", async () => {
+    await cenario(async (quem) => {
+      const { tema } = await comTemaConfigurado(quem);
+      expect(await q("select entidades from public.uso_dos_temas() where especialidade_id = $1", [tema])).toEqual([{ entidades: 1 }]);
+      await quem(U.marta, "aal2", ID.perfil.marta);
+      expect(await q("select * from public.uso_dos_temas()")).toEqual([]);
+    });
+  });
+});
+
+describe("auditoria do PR #12 · cargos: resultado real, atomicidade e troca de caixa (S3, S4)", () => {
+  it("a resposta diz o que foi criado, reativado ou já existia", async () => {
+    await cenario(async (quem) => {
+      const { ent, un } = await funil(quem);
+      const un2 = (await r("public.criar_unidade($1, 'UPX', 'UPA fictícia')", [ent])).id as string;
+      const a = await r("public.criar_cargo($1, 'Assessor(a)', false, true, $2::uuid[])", [ent, [un, un2]]);
+      expect(a).toMatchObject({ ok: true, criados: 3, reativados: 0, existentes: 0 });
+      expect((a.ids as string[]).length).toBe(3);
+      await dono("update cargo set ativo = false where entidade_id = $1 and unidade_id = $2 and nome = 'Assessor(a)'", [ent, un2]);
+      expect(await r("public.criar_cargo($1, 'Assessor(a)', false, true, $2::uuid[])", [ent, [un, un2]])).toMatchObject({
+        criados: 0,
+        reativados: 1,
+        existentes: 2,
+      });
+      expect((await dono("select bool_and(ativo) as ok, count(*)::int as n from cargo where entidade_id = $1 and nome = 'Assessor(a)'", [ent]))[0]).toEqual({ ok: true, n: 3 });
+    });
+  });
+
+  it("unidades válidas com uma inválida: nada é gravado", async () => {
+    await cenario(async (quem) => {
+      const { ent, un } = await funil(quem);
+      await recusa(
+        "select public.criar_cargo($1, 'Parcial', false, true, $2::uuid[])",
+        [ent, [un, "20000000-0000-4000-8000-000000000001"]],
+        "unidade_invalida",
+      );
+      expect(await dono("select id from cargo where entidade_id = $1 and nome = 'Parcial'", [ent])).toEqual([]);
+    });
+  });
+
+  it("pessoa com cargo do Corporativo não vai para caixa de unidade sem trocar o cargo", async () => {
+    await cenario(async (quem) => {
+      const { ent, dex, ger, cargo } = await funil(quem);
+      await r("public.criar_cargo($1, 'Assessor(a)', false, true, '{}')", [ent]);
+      const corp = (await dono("select id from cargo where entidade_id = $1 and corporativo", [ent]))[0].id as string;
+      const p = await pessoa(ent, "Assessora Fictícia", "assessora@nova.liame.test", CPF[0], corp, dex);
+      await recusa("select public.salvar_pessoa($1, $2, 'Assessora Fictícia', 'assessora@nova.liame.test', null, $3, $4, false)", [p.id, ent, corp, ger], "cargo_invalido");
+      expect(await r("public.salvar_pessoa($1, $2, 'Assessora Fictícia', 'assessora@nova.liame.test', null, $3, $4, false)", [p.id, ent, cargo, ger])).toMatchObject({ ok: true });
+    });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// Reauditoria do PR #12: código automático do tema (I1, S2), uso dos temas (I2).
+
+// O seed já tem RH (Gestão de Pessoas): o próprio teste mostra o pulo para o próximo livre.
+describe("reauditoria do PR #12 · código do tema escolhido pelo banco", () => {
+  it("código em branco: grava o primeiro livre da lista; escrito à mão vale como escrito", async () => {
+    await cenario(async (quem) => {
+      await equipe(quem);
+      const a = await r("public.criar_tema('Recursos Humanos', null, null, $1::text[])", [["RHU", "REC", "RECU"]]);
+      expect(a).toMatchObject({ ok: true, codigo: "RHU" });
+      expect(await r("public.criar_tema('Rotinas Hospitalares', null, null, $1::text[])", [["RH", "ROT"]])).toMatchObject({ codigo: "ROT" });
+      expect(await r("public.criar_tema('Regulação Hospitalar', null, '', $1::text[])", [["RHU", "REG", "REGU"]])).toMatchObject({ codigo: "REG" });
+      expect(await r("public.criar_tema('Rede Hospitalar', null, 'rdh', '{}')")).toMatchObject({ codigo: "RDH" });
+      await expect(tenta("select public.criar_tema('Outro', null, 'RHU', '{}')", [])).rejects.toMatchObject({ code: "23505", message: expect.stringContaining("especialidade_codigo_key") });
+      await expect(tenta("select public.criar_tema('Recursos Humanos', null, null, $1::text[])", [["RHX"]])).rejects.toMatchObject({ code: "23505", message: expect.stringContaining("especialidade_nome_key") });
+      await recusa("select public.criar_tema('Sem lista', null, null, $1::text[])", [["RHU", "x1"]], "tema_sem_codigo");
+      expect((await dono("select operacao from registro_administrativo where alvo_id = $1", [a.id]))[0]).toBeTruthy();
+    });
+  });
+
+  it("quem não é da equipe não cria tema", async () => {
+    await cenario(async (quem) => {
+      await quem(U.marta, "aal2", ID.perfil.marta);
+      expect(await r("public.criar_tema('Tema', null, null, $1::text[])", [["TM"]])).toEqual({ ok: false, erro: "sem_permissao" });
+    });
+  });
+
+  it("aprovar pedido com código em branco: o banco escolhe o código livre", async () => {
+    await cenario(async (quem) => {
+      await quem(U.marta);
+      const p = (await um("select public.pedir_especialidade($1, 'Residência Médica', 'Temos uma área só para residência.') as r", [HMTJ])).r;
+      await equipe(quem);
+      await r("public.criar_tema('Rede Materna', null, 'RM', '{}')");
+      const ap = await r("public.responder_pedido_especialidade($1, true, null, null, $2::text[])", [(p as { id: string }).id, ["RM", "RES"]]);
+      expect(ap).toMatchObject({ ok: true, codigo: "RES" });
+      expect((await um("select codigo, nome from especialidade where id = $1", [ap.especialidade_id]))).toEqual({ codigo: "RES", nome: "Residência Médica" });
+    });
+  });
+});
+
+describe("reauditoria do PR #12 · uso dos temas conta quem recebe, acompanha ou descreve", () => {
+  it("tema só acompanhado aparece como usado", async () => {
+    await cenario(async (quem) => {
+      const { ent, un, ger } = await funil(quem);
+      const t = (await r("public.criar_tema('Só acompanhado', null, 'SAC', '{}')")).id as string;
+      expect(await q("select * from public.uso_dos_temas() where especialidade_id = $1", [t])).toEqual([]);
+      expect(await r("public.definir_tema($1, $2, $3, null, $4::uuid[])", [ent, un, t, [ger]])).toEqual({ ok: true });
+      expect(await q("select entidades from public.uso_dos_temas() where especialidade_id = $1", [t])).toEqual([{ entidades: 1 }]);
+      expect(await r("public.definir_tema($1, $2, $3, $4, $5::uuid[])", [ent, un, t, ger, [ger]])).toEqual({ ok: true });
+      expect(await q("select entidades from public.uso_dos_temas() where especialidade_id = $1", [t])).toEqual([{ entidades: 1 }]);
+    });
+  });
+});
+
+describe("reauditoria 2 do PR #12 · uso dos temas com mais de 1.000 temas", () => {
+  it("1.105 temas usados: a consulta paginada por especialidade_id traz todos, inclusive os últimos", async () => {
+    await cenario(async (quem) => {
+      const { ent, un, ger } = await funil(quem);
+      await dono(
+        `with t as (
+           insert into especialidade (codigo, nome)
+           select 'Z' || chr(65 + (g / 676) % 26) || chr(65 + (g / 26) % 26) || chr(65 + g % 26), 'Tema em massa ' || g
+           from generate_series(0, 1104) g
+           returning id
+         )
+         insert into tema_acompanhamento (entidade_id, unidade_id, especialidade_id, area_id)
+         select $1, $2, t.id, $3 from t`,
+        [ent, un, ger],
+      );
+      const p1 = await q("select * from public.uso_dos_temas() order by especialidade_id limit 1000");
+      const p2 = await q("select * from public.uso_dos_temas() order by especialidade_id offset 1000 limit 1000");
+      const massa = (await dono("select id from especialidade where nome like 'Tema em massa %' order by id")).map((x) => x.id);
+      const vistos = new Set([...p1, ...p2].map((x) => x.especialidade_id));
+      expect(massa.length).toBe(1105);
+      expect(p1.length).toBe(1000);
+      expect(massa.every((x) => vistos.has(x))).toBe(true);
+      expect(vistos.has(massa[massa.length - 1])).toBe(true);
     });
   });
 });

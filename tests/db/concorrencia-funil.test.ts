@@ -62,7 +62,7 @@ async function bloqueada(pid: number) {
 /** Entidade nova confirmada (fora das sessões A e B), com unidade, gerência, cargo e duas pessoas. */
 async function base() {
   await como(a, EQUIPE, null, "aal2");
-  const ent = (await a.query("select (public.criar_entidade('CONC', 'Concorrência (fictícia)', $1)->>'id')::uuid as id", [JUSTIFICATIVA])).rows[0].id as string;
+  const ent = (await a.query("select (public.criar_entidade('CONC', 'Concorrência (fictícia)', null)->>'id')::uuid as id")).rows[0].id as string;
   const un = (await a.query("select (public.criar_unidade($1, 'HUX', 'Hospital fictício')->>'id')::uuid as id", [ent])).rows[0].id as string;
   const ger = (await a.query("insert into area (entidade_id, unidade_id, sigla, nome) values ($1, $2, 'GEFIN', 'Gerência') returning id", [ent, un])).rows[0].id as string;
   const cargo = (await a.query("select (public.salvar_cargo(null, $1, null, 'Gerente')->>'id')::uuid as id", [ent])).rows[0].id as string;
@@ -235,5 +235,33 @@ describe("funil com duas sessões", () => {
       { situacao: "pendente", criado_por_tipo: "equipe" },
     ]);
   });
-});
 
+  it("S4 (auditoria do PR #12): duas sessões criando o mesmo cargo ao mesmo tempo gravam um só", async () => {
+    const { ent } = await base();
+    await como(a, EQUIPE, null, "aal2");
+    await como(b, EQUIPE, null, "aal2");
+    const pidB = await pidDe(b);
+    expect((await a.query("select public.criar_cargo($1, 'Assessor(a)', true, false, '{}') as r", [ent])).rows[0].r).toMatchObject({ criados: 1 });
+    const segunda = b.query("select public.criar_cargo($1, 'assessor(a)', true, false, '{}') as r", [ent]);
+    expect(await bloqueada(pidB)).toBe(true);
+    await a.query("commit");
+    expect((await segunda).rows[0].r).toMatchObject({ ok: true, criados: 0, existentes: 1 });
+    await b.query("commit");
+    expect((await adm.query("select count(*)::int as n from cargo where entidade_id = $1 and lower(nome) = 'assessor(a)'", [ent])).rows[0].n).toBe(1);
+  });
+
+  it("I1 (reauditoria do PR #12): duas sessões criando temas com as mesmas iniciais ficam com códigos diferentes", async () => {
+    await como(a, EQUIPE, null, "aal2");
+    await como(b, EQUIPE, null, "aal2");
+    const pidB = await pidDe(b);
+    const ra = (await a.query("select public.criar_tema('Recursos Humanos Conc', null, null, $1::text[]) as r", [["RHC", "REC", "RECU"]])).rows[0].r;
+    const segunda = b.query("select public.criar_tema('Regulação Hospitalar Conc', null, null, $1::text[]) as r", [["RHC", "REG", "REGU"]]);
+    expect(await bloqueada(pidB)).toBe(true);
+    await a.query("commit");
+    const rb = (await segunda).rows[0].r;
+    await b.query("commit");
+    expect(ra).toMatchObject({ ok: true, codigo: "RHC" });
+    expect(rb).toMatchObject({ ok: true, codigo: "REG" });
+    limpeza.push("delete from especialidade where codigo in ('RHC', 'REG')");
+  });
+});

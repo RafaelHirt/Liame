@@ -116,7 +116,7 @@ async function situacao(quem: Quem, entidade: string, estado: "ativa" | "suspens
 /** Entidade nova em implantação (pela equipe), com unidade, diretoria e uma área. */
 async function entidadeNova(quem: Quem, banco: Banco, sigla = "NOVA") {
   await equipe(quem);
-  const r = await um("select public.criar_entidade($1, 'Entidade nova (fictícia)', $2) as r", [sigla, JUSTIFICATIVA]);
+  const r = await um("select public.criar_entidade($1, 'Entidade nova (fictícia)', null) as r", [sigla]);
   const ent = r.r.id as string;
   const un = (await um("insert into unidade (entidade_id, sigla, nome) values ($1, 'UNI', 'Unidade fictícia') returning id", [ent])).id as string;
   const dir = (await um(
@@ -314,7 +314,7 @@ describe("equipe Liame: identidade separada, segundo fator e poderes", () => {
       await quem(EQUIPE, { aal: "aal1" });
       expect((await um("select public.minha_equipe_liame() as r")).r).toBe("precisa_mfa");
       expect(await q("select id from entidade")).toEqual([]);
-      expect((await um("select public.criar_entidade('XPTO', 'Recusada', $1) as r", [JUSTIFICATIVA])).r).toEqual({
+      expect((await um("select public.criar_entidade('XPTO', 'Recusada', null) as r")).r).toEqual({
         ok: false,
         erro: "sem_permissao",
       });
@@ -331,7 +331,7 @@ describe("equipe Liame: identidade separada, segundo fator e poderes", () => {
     await cenario(async (quem) => {
       await quem(U.marta, { aal: "aal2" });
       expect((await um("select public.minha_equipe_liame() as r")).r).toBe("nao");
-      expect((await um("select public.criar_entidade('XPTO', 'Recusada', $1) as r", [JUSTIFICATIVA])).r).toMatchObject({ ok: false });
+      expect((await um("select public.criar_entidade('XPTO', 'Recusada', null) as r")).r).toMatchObject({ ok: false });
       expect((await um("select public.salvar_especialidade(null, 'XYZ', 'Recusada', null, true) as r")).r).toMatchObject({ ok: false });
       expect(await q("select * from public.administradores_da_entidade($1)", [HMTJ])).toEqual([]);
     });

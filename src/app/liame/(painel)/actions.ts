@@ -4,7 +4,8 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { EstadoForm } from "@/components/formulario";
-import { mensagemDeErro } from "@/lib/erros";
+import { mensagemDeErro, mensagemTemaRepetido } from "@/lib/erros";
+import { codigosCandidatos } from "@/lib/funil";
 import { normalizarSigla, SIGLA_REGEX } from "@/lib/formato";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
 import { criarClienteServidor } from "@/lib/supabase/server";
@@ -29,12 +30,16 @@ const recusada = (r: Resposta | null): EstadoForm | null =>
 export async function criarEntidade(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
   await obterSessaoLiame();
   const r = z
-    .object({ sigla, nome, justificativa })
-    .safeParse({ sigla: dados.get("sigla"), nome: dados.get("nome"), justificativa: dados.get("justificativa") });
+    .object({ sigla, nome, cnpj: z.string().trim().max(18, "CNPJ inválido.").transform((v) => v || null) })
+    .safeParse({ sigla: dados.get("sigla"), nome: dados.get("nome"), cnpj: dados.get("cnpj") ?? "" });
   if (!r.success) return { mensagem: primeira(r.error) };
   const supabase = await criarClienteServidor();
-  const { data, error } = await supabase.rpc("criar_entidade", { p_sigla: r.data.sigla, p_nome: r.data.nome, p_justificativa: r.data.justificativa });
-  if (error) return { mensagem: error.code === "23505" ? "Já existe uma entidade com essa sigla." : mensagemDeErro(error) };
+  const { data, error } = await supabase.rpc("criar_entidade", { p_sigla: r.data.sigla, p_nome: r.data.nome, p_cnpj: r.data.cnpj });
+  if (error) {
+    if (error.code === "23505") return { mensagem: "Já existe uma entidade com essa sigla." };
+    if (error.hint === "cnpj_invalido") return { mensagem: "CNPJ inválido: confira os números (ou deixe em branco)." };
+    return { mensagem: mensagemDeErro(error) };
+  }
   const resp = data as Resposta;
   const recusa = recusada(resp);
   if (recusa) return recusa;
@@ -168,7 +173,8 @@ const codigoEsp = z
   .string()
   .trim()
   .transform((v) => v.toUpperCase())
-  .pipe(z.string().regex(/^[A-Z]{2,6}$/, "Código: 2 a 6 letras, sem acento (ex.: FIN)."));
+  .pipe(z.string().regex(/^([A-Z]{2,6})?$/, "Código: 2 a 6 letras, sem acento (ex.: FIN), ou deixe em branco para gerar."))
+  .transform((v) => v || null);
 
 export async function salvarEspecialidade(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
   await obterSessaoLiame();
@@ -184,18 +190,32 @@ export async function salvarEspecialidade(_: EstadoForm, dados: FormData): Promi
     .safeParse({ codigo: dados.get("codigo") ?? "", nome: dados.get("nome"), descricao: dados.get("descricao") ?? "", ativa: dados.get("ativa") });
   if (!r.success) return { mensagem: primeira(r.error) };
   const supabase = await criarClienteServidor();
+  if (!id.data) {
+    // Código em branco: o banco grava o primeiro livre da lista gerada do nome (I1 da reauditoria).
+    const criado = await supabase.rpc("criar_tema", {
+      p_nome: r.data.nome,
+      p_descricao: r.data.descricao,
+      p_codigo: r.data.codigo,
+      p_candidatos: r.data.codigo ? [] : codigosCandidatos(r.data.nome),
+    });
+    if (criado.error) return { mensagem: mensagemTemaRepetido(criado.error) };
+    const recusaCriar = recusada(criado.data as Resposta);
+    if (recusaCriar) return recusaCriar;
+    refresh();
+    return { ok: true, mensagem: `Tema ${(criado.data as { codigo: string }).codigo} criado.` };
+  }
   const { data, error } = await supabase.rpc("salvar_especialidade", {
     p_id: id.data,
-    p_codigo: r.data.codigo,
+    p_codigo: null,
     p_nome: r.data.nome,
     p_descricao: r.data.descricao,
-    p_ativa: id.data ? r.data.ativa : true,
+    p_ativa: r.data.ativa,
   });
-  if (error) return { mensagem: error.code === "23505" ? "Já existe uma especialidade com esse código ou nome." : mensagemDeErro(error) };
+  if (error) return { mensagem: mensagemTemaRepetido(error) };
   const recusa = recusada(data as Resposta);
   if (recusa) return recusa;
   refresh();
-  return { ok: true, mensagem: id.data ? "Especialidade salva." : `Especialidade ${r.data.codigo} criada.` };
+  return { ok: true, mensagem: "Tema salvo." };
 }
 
 export async function responderPedido(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
@@ -208,15 +228,25 @@ export async function responderPedido(_: EstadoForm, dados: FormData): Promise<E
   const resposta = aprovar ? null : justificativa.safeParse(dados.get("resposta") ?? "");
   if (resposta && !resposta.success) return { mensagem: "Explique a recusa (10 a 500 caracteres)." };
   const supabase = await criarClienteServidor();
+  const manual = codigo?.success ? codigo.data : null;
+  // Candidatos gerados do nome gravado no pedido (não do formulário).
+  const pedido = aprovar && !manual ? await supabase.from("pedido_especialidade").select("nome").eq("id", base.data.pedido_id).maybeSingle() : null;
+  // S2 da reauditoria 2: falha ao ler o pedido não vira "sem código livre".
+  if (pedido?.error) return { mensagem: "Não foi possível carregar o pedido agora. Tente de novo." };
   const { data, error } = await supabase.rpc("responder_pedido_especialidade", {
     p_pedido: base.data.pedido_id,
     p_aprovar: aprovar,
-    p_codigo: codigo?.success ? codigo.data : null,
+    p_codigo: manual,
     p_resposta: resposta?.success ? resposta.data : null,
+    // Código em branco: o banco escolhe o primeiro livre (S2 da reauditoria).
+    p_candidatos: pedido?.data ? codigosCandidatos(pedido.data.nome as string) : [],
   });
-  if (error) return { mensagem: error.code === "23505" ? "Já existe uma especialidade com esse código ou nome." : mensagemDeErro(error) };
+  if (error) return { mensagem: mensagemTemaRepetido(error) };
   const recusa = recusada(data as Resposta);
   if (recusa) return recusa;
   refresh();
-  return { ok: true, mensagem: aprovar ? "Pedido aprovado: a especialidade entrou no catálogo." : "Pedido recusado, com a resposta registrada." };
+  return {
+    ok: true,
+    mensagem: aprovar ? `Pedido aprovado: o tema entrou no catálogo com o código ${(data as { codigo: string }).codigo}.` : "Pedido recusado, com a resposta registrada.",
+  };
 }

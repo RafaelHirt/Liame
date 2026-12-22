@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { criarTema, definirTema } from "@/app/liame/(painel)/entidades/[id]/acoes";
-import { codigoSugerido } from "@/lib/funil";
+import { codigoLivre } from "@/lib/funil";
 import type { Tema } from "@/lib/implantacao";
 import { botaoMini, campo, cartao, dica, rotuloCampo, useAcao } from "./comum";
 import type { ContextoQuadro } from "./quadro";
@@ -41,7 +41,7 @@ function LinhaTema({ ctx, tema }: { ctx: ContextoQuadro; tema: Tema }) {
       </div>
       {sugestao && (
         <button type="button" className={`${botaoMini} self-start`} disabled={pendente} onClick={() => gravar(sugestao.id, acompanham)}>
-          Usar sugestão: {sugestao.sigla} (especialidade da caixa)
+          Usar sugestão: {sugestao.sigla} (tema cadastrado na caixa)
         </button>
       )}
       <details>
@@ -95,7 +95,8 @@ export function PainelTemas({ ctx }: { ctx: ContextoQuadro }) {
         className="flex flex-wrap items-end gap-2 border-t border-linha-2 pt-3"
         onSubmit={(e) => {
           e.preventDefault();
-          executar(() => criarTema({ nome, codigo }), {
+          // Código não mexido = automático: o banco escolhe o livre na hora (I1 da reauditoria).
+          executar(() => criarTema({ nome, codigo: codigoManual ? codigo : "" }), {
             aoConcluir: () => {
               setNome("");
               setCodigo("");
@@ -110,7 +111,7 @@ export function PainelTemas({ ctx }: { ctx: ContextoQuadro }) {
             value={nome}
             onChange={(e) => {
               setNome(e.target.value);
-              if (!codigoManual) setCodigo(codigoSugerido(e.target.value));
+              if (!codigoManual) setCodigo(codigoLivre(e.target.value, ctx.dados.codigosTemas));
             }}
             maxLength={80}
             placeholder="Ex.: Residência médica"

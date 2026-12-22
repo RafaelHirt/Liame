@@ -78,8 +78,8 @@ const POR_MOTIVO: Record<string, string> = {
   organograma_corporativa: "Área corporativa só pode ficar ligada a outra área corporativa.",
   organograma_outra_unidade: "A área só pode ficar ligada a uma área da mesma unidade ou a uma área corporativa.",
   area_com_subordinadas: "Há áreas ativas ligadas a esta. Mude a ligação delas no organograma antes de desativá-la.",
-  especialidade_invalida: "Especialidade inválida ou desativada. Escolha uma do catálogo.",
-  codigo_permanente: "O código da especialidade é permanente e não pode ser alterado.",
+  especialidade_invalida: "Tema inválido ou desativado. Escolha um do catálogo.",
+  codigo_permanente: "O código do tema é permanente e não pode ser alterado.",
   justificativa_invalida: "Escreva uma justificativa de 10 a 500 caracteres.",
   transicao_invalida: "Essa mudança de situação não é permitida para a entidade.",
   implantacao_incompleta: "A implantação ainda tem itens obrigatórios pendentes. Confira o painel antes de ativar.",
@@ -94,6 +94,9 @@ const POR_MOTIVO: Record<string, string> = {
   cpf_invalido: "CPF inválido. Confira os 11 números.",
   area_invalida: "Caixa inválida ou desativada.",
   cargo_invalido: "Este cargo não vale para a unidade desta caixa. Escolha outro ou crie um cargo.",
+  cargo_sem_escopo: "Marque onde o cargo vale: a entidade toda, o Corporativo ou alguma unidade.",
+  unidade_invalida: "Unidade inválida ou desativada.",
+  tema_sem_codigo: "Não achei um código livre para esse nome: escreva um código.",
   pessoa_ativa: "Esta pessoa já entrou no Liame: e-mail, CPF, caixa e administração mudam pela administração da entidade.",
   pessoa_duplicada: "Esta entidade já tem uma pessoa com este CPF ou e-mail.",
   pessoa_com_acesso: "Esta pessoa já entrou no Liame: não pode ser excluída, só desligada pela administração.",
@@ -109,6 +112,14 @@ const POR_MOTIVO: Record<string, string> = {
 export function mensagemJaAtribuido(nome: string | null | undefined): string {
   const n = nome?.trim();
   return n ? `Este processo acabou de ser assumido por ${n}. A tela foi atualizada.` : POR_MOTIVO.ja_atribuido!;
+}
+
+/** Tema repetido: diz se foi o nome ou o código (o código automático nunca repete). */
+export function mensagemTemaRepetido(erro: ErroBanco): string {
+  if (erro?.code !== "23505") return mensagemDeErro(erro);
+  return erro.message?.includes("especialidade_codigo_key")
+    ? "Esse código já é de outro tema: troque ou deixe em branco para o Liame escolher."
+    : "Já existe um tema com esse nome.";
 }
 
 /** Traduz erros do Postgres/PostgREST para mensagens em português, sem expor detalhes internos. */
