@@ -166,9 +166,9 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
 
   // 1 · Entidade: CNPJ (fictício, com dígitos válidos).
   await expect(page.locator('[aria-current="step"]')).toContainText("Entidade");
-  await expect(page.getByLabel("CNPJ")).toHaveValue("11.222.333/0001-81");
-  await page.getByLabel("CNPJ").fill("11222333000181");
-  await expect(page.getByLabel("CNPJ")).toHaveValue("11.222.333/0001-81");
+  await expect(page.getByLabel("CNPJ", { exact: true })).toHaveValue("11.222.333/0001-81");
+  await page.getByLabel("CNPJ", { exact: true }).fill("11222333000181");
+  await expect(page.getByLabel("CNPJ", { exact: true })).toHaveValue("11.222.333/0001-81");
   await page.getByRole("button", { name: "Salvar" }).click();
   await expect(page.getByTestId("aviso-funil")).toContainText("Entidade salva.");
   await tela(page, "60-funil-1-entidade");
