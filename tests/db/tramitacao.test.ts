@@ -515,6 +515,8 @@ describe("despacho e resposta", () => {
 describe("reorganização da estrutura", () => {
   it("admin redistribui os processos abertos de uma área, com andamento; aí a área pode ser desativada", async () => {
     await como(c, U.marta, async () => {
+      // A pessoa fictícia da HCRI/GEMOD sai: só os processos seguram a área.
+      await c.query("update perfil set ativo = false where id = $1", [ID.perfil.hcri_gemod]);
       await recusa("update area set ativa = false where id = $1", [ID.area.HCRI_GEMOD], "area_com_processos");
       const { rows } = await c.query("select public.redistribuir_processos($1, $2, $3) as n", [
         ID.perfil.marta, ID.area.HCRI_GEMOD, ID.area.HCRI_DIR,
@@ -579,6 +581,8 @@ describe("reorganização da estrutura", () => {
       await c.query("select public.tramitar($1, $2, $3, null, true)", [ID.perfil.juliana, P.METAS, [ID.area.UPAS_DIR]]);
       await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U.marta, role: "authenticated" })]);
       await emUso(c, ID.perfil.marta); // dois perfis: a administração vai no cabeçalho, como no app
+      // A pessoa fictícia da UPAS sai depois de receber: só o processo segura a unidade.
+      await c.query("update perfil set ativo = false where id = $1", [ID.perfil.upas_dir]);
       await recusa("update unidade set ativa = false where id = $1", [ID.unidade.UPAS], "unidade_com_processos");
       await c.query("select public.redistribuir_processos($1, $2, $3)", [ID.perfil.marta, ID.area.UPAS_DIR, ID.area.HEAL_DIR]);
       await c.query("update unidade set ativa = false where id = $1", [ID.unidade.UPAS]);

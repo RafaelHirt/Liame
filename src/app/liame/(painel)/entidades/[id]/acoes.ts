@@ -256,6 +256,26 @@ export async function reativarCaixa(entrada: { entidade_id: string; id: string }
   return { ok: true, mensagem: "Caixa reativada." };
 }
 
+/**
+ * Caixa máxima (recebe e responde quando a diretoria da unidade está sem usuários habilitados).
+ * Na implantação, quem escolhe é a equipe; depois da ativação, a administração da entidade (o banco
+ * confere a situação, com trava). Unidade nula = Corporativo; caixa nula = Diretoria Executiva.
+ */
+export async function definirCaixaMaximaFunil(entrada: { entidade_id: string; unidade_id: string | null; area_id: string | null }): Promise<Resultado> {
+  const r = z.object({ entidade_id: uuid, unidade_id: uuidNulo, area_id: uuidNulo }).safeParse(entrada);
+  if (!r.success) return falha(primeira(r.error));
+  const supabase = await cliente();
+  const { data, error } = await supabase.rpc("definir_caixa_maxima", {
+    p_entidade: r.data.entidade_id,
+    p_unidade: r.data.unidade_id,
+    p_area: r.data.area_id,
+  });
+  const x = recusa(error, data);
+  if (x) return x;
+  refresh();
+  return { ok: true, mensagem: "Caixa máxima salva." };
+}
+
 export async function salvarPessoa(entrada: {
   entidade_id: string;
   id: string | null;

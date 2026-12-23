@@ -18,7 +18,7 @@ export function destinoSeguro(volta: string | null | undefined): string {
 }
 
 /** Telas de onde se abre um processo; só para elas o botão de voltar do processo aponta. */
-const ORIGENS_DO_PROCESSO = new Set(["/", "/processos", "/pesquisa", "/retornos", "/acompanhamento", "/marcadores"]);
+const ORIGENS_DO_PROCESSO = new Set(["/", "/processos", "/pesquisa", "/retornos", "/acompanhamento", "/marcadores", "/caixas"]);
 const PROCESSO = /^\/processos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -48,6 +48,7 @@ export function rotuloVolta(destino: string): string {
   if (caminho === "/retornos") return "Retorno programado";
   if (caminho === "/acompanhamento") return "Acompanhamento especial";
   if (caminho === "/marcadores") return "Marcadores";
+  if (caminho === "/caixas") return "Caixas sem usuários habilitados";
   if (caminho.startsWith("/processos/")) return "Processo anterior";
   return "Controle de Processos";
 }

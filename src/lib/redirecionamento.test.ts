@@ -68,4 +68,10 @@ describe("rotuloVolta", () => {
     ["/pesquisa?q=1", "Pesquisa"],
     ["/processos/7b000000-0000-0000-0000-000000000001?como=x", "Processo anterior"],
   ])("%s → %s", (d, r) => expect(rotuloVolta(d)).toBe(r));
+  it("volta ao painel das caixas sem usuários habilitados, com o filtro por unidade", () => {
+    expect(voltaDoProcesso("/caixas?unidade=20000000-0000-4000-8000-000000000001", "p")).toBe(
+      "/caixas?unidade=20000000-0000-4000-8000-000000000001",
+    );
+    expect(rotuloVolta("/caixas")).toBe("Caixas sem usuários habilitados");
+  });
 });

@@ -55,6 +55,8 @@ export type LinhaArea = {
   recebida_em: string | null;
   atribuida_a: string | null;
   atribuida_nome: string | null;
+  /** A passagem atual chegou no lugar desta caixa, que estava sem usuários habilitados. */
+  substitui_area_id: string | null;
 };
 
 /** Linha do Controle de Processos de uma área (vw_controle). */
@@ -197,7 +199,7 @@ export async function carregarProcesso(id: string, entidadeId: string, perfil: {
       .order("ordem", { ascending: false }),
     supabase
       .from("processo_area")
-      .select("area_id, papel, aberta, origem, recebida_em, atribuida_a, atribuida_nome")
+      .select("area_id, papel, aberta, origem, recebida_em, atribuida_a, atribuida_nome, substitui_area_id")
       .eq("processo_id", id),
     supabase.from("vw_retorno").select(CAMPOS_RETORNO).eq("processo_id", id).order("data"),
     // Só as minutas da área em que se está (não a soma das áreas da pessoa).

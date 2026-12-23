@@ -72,7 +72,7 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
         { rotulo: "Incompletas", valor: resumo.incompletas, etapa: 4, alerta: resumo.incompletas > 0 },
         { rotulo: "Convidadas", valor: resumo.convidadas, etapa: 7 },
         { rotulo: "Ativas", valor: resumo.ativas, etapa: 7 },
-        { rotulo: "Caixas sem ninguém", valor: resumo.caixas_sem_ninguem, etapa: 4, alerta: resumo.caixas_sem_ninguem > 0 },
+        { rotulo: "Caixas sem usuários habilitados", valor: resumo.caixas_sem_ninguem, etapa: 4, alerta: resumo.caixas_sem_ninguem > 0 },
         { rotulo: "Temas com caixa", valor: resumo.temas_configurados, etapa: 5 },
       ]
     : [];

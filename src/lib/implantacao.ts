@@ -19,10 +19,15 @@ export type EntidadeFunil = {
   situacao: SituacaoEntidade;
   implantacao_etapa: number;
   criado_em: string;
+  /** Caixa máxima do Corporativo (nula = Diretoria Executiva). */
+  caixa_maxima_id: string | null;
 };
 /** `vencida`: decidido no servidor ao carregar (leitura pendente com o prazo já vencido). */
 export type ImportacaoFunil = { id: string; unidade_id: string | null; criar_unidade: boolean; situacao: string; criado_em: string; prazo: string | null; vencida: boolean };
-export type UnidadeFunil = { id: string; sigla: string; nome: string; ativa: boolean };
+/** caixa_maxima_id: caixa máxima da unidade (nula = Diretoria Executiva). */
+export type UnidadeFunil = { id: string; sigla: string; nome: string; ativa: boolean; caixa_maxima_id: string | null };
+/** Pessoas por caixa, contadas pelo banco (public.recebimento_das_caixas; na implantação, simulado). */
+export type ContagemCaixa = { cadastradas: number; habilitadas: number };
 export type AreaFunil = {
   id: string;
   unidade_id: string | null;
@@ -57,7 +62,15 @@ export type ConviteFunil = {
 };
 export type Tema = { id: string; codigo: string; nome: string };
 export type TemaConfig = { unidade_id: string | null; especialidade_id: string; area_id: string };
-export type DestinoSugerido = { unidade_id: string | null; especialidade_id: string; area_id: string | null; motivo: string };
+export type DestinoSugerido = {
+  unidade_id: string | null;
+  especialidade_id: string;
+  area_id: string | null;
+  motivo: string;
+  /** Caixa que recebe de fato (caixa sem ninguém sobe pelo organograma); na implantação, simulada após a ativação. */
+  efetiva_id: string | null;
+  motivo_efetivo: string;
+};
 export type Resumo = {
   unidades: number;
   caixas: number;
@@ -76,11 +89,11 @@ export async function carregarImplantacao(id: string) {
   const inicioDaCarga = Date.now();
   const [entidade, painel, resumo, unidades, areas, padroes, cargos, pessoas, convites, temas, destinos, acompanham, importacoes] =
     await Promise.all([
-      supabase.from("entidade").select("id, sigla, nome, cnpj, portal_transparencia, situacao, implantacao_etapa, criado_em").eq("id", id).maybeSingle(),
+      supabase.from("entidade").select("id, sigla, nome, cnpj, portal_transparencia, situacao, implantacao_etapa, criado_em, caixa_maxima_id").eq("id", id).maybeSingle(),
       supabase.rpc("painel_implantacao", { p_entidade: id }),
       supabase.rpc("resumo_implantacao", { p_entidade: id }).maybeSingle(),
       todasAsLinhas<UnidadeFunil>((de, ate) =>
-        supabase.from("unidade").select("id, sigla, nome, ativa").eq("entidade_id", id).order("sigla").order("id").range(de, ate),
+        supabase.from("unidade").select("id, sigla, nome, ativa, caixa_maxima_id").eq("entidade_id", id).order("sigla").order("id").range(de, ate),
       ),
       todasAsLinhas<AreaFunil>((de, ate) =>
         supabase
@@ -159,6 +172,8 @@ export async function carregarImplantacao(id: string) {
     acompanham,
     // Preenchido pela página só para a unidade em tela (I3 da auditoria do PR #11).
     sugeridos: [] as DestinoSugerido[],
+    // Preenchido pela página nas etapas que mostram quem recebe (I7 da auditoria do PR #17).
+    contagem: {} as Record<string, ContagemCaixa>,
     importacoes: (importacoes.data ?? []).map(({ tentativa, ...i }) => {
       const prazo = prazoDe(tentativa);
       return { ...i, prazo, vencida: vencidaNoServidor(i.situacao as string, prazo, inicioDaCarga) };

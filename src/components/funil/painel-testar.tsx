@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Selo } from "@/components/ui";
-import { CORPORATIVO, MOTIVO_DESTINO, ROTULO_PESSOA, TOM_PESSOA } from "@/lib/funil";
+import { CORPORATIVO, MOTIVO_DESTINO, MOTIVO_EFETIVO, ROTULO_PESSOA, TOM_PESSOA } from "@/lib/funil";
 import { campo, cartao, dica, rotuloCampo } from "./comum";
 import type { ContextoQuadro } from "./quadro";
 
@@ -16,6 +16,11 @@ export function PainelTestar({ ctx, tema, aoTema, quadro }: { ctx: ContextoQuadr
   const rota = dados.sugeridos.find((s) => s.unidade_id === unidadeId && s.especialidade_id === tema);
   const acompanham = dados.acompanham.filter((x) => x.unidade_id === unidadeId && x.especialidade_id === tema).map((x) => x.area_id);
   const lotadas = rota?.area_id ? dados.pessoas.filter((p) => p.area_id === rota.area_id && p.situacao !== "desligada") : [];
+  // Contagem do banco (I7 da auditoria do PR #17), a mesma regra que decide quem recebe: perfis
+  // operacionais lotados (na implantação, simulado após a ativação). Cadastradas ≠ habilitadas.
+  const contagem = rota?.area_id ? dados.contagem[rota.area_id] : undefined;
+  const habilitadas = contagem?.habilitadas ?? 0;
+  const redirecionada = !!rota?.area_id && rota.efetiva_id !== rota.area_id;
   const cargo = (id: string | null) => dados.cargos.find((c) => c.id === id)?.nome ?? "Sem cargo";
 
   return (
@@ -53,6 +58,12 @@ export function PainelTestar({ ctx, tema, aoTema, quadro }: { ctx: ContextoQuadr
           <p className="text-xs font-semibold uppercase tracking-wide text-marca-escura">Vai para (quem inicia o processo confirma)</p>
           <p className="text-lg font-bold">{rota?.area_id ? rotulo(rota.area_id) : "Sem destino"}</p>
           <p className="text-[13px] text-tinta-2">{MOTIVO_DESTINO[rota?.motivo ?? "sem_destino"]}</p>
+          {redirecionada && (
+            <p className="text-[13px] text-alerta" data-testid="teste-efetiva">
+              ↳ {rota?.efetiva_id ? `Depois da ativação, vai para: ${rotulo(rota.efetiva_id)}. ` : ""}
+              {MOTIVO_EFETIVO[rota?.motivo_efetivo ?? "sem_destino"]}
+            </p>
+          )}
           {acompanham.length > 0 && (
             <p className="text-[13px] text-tinta-2">
               <b>Acompanham:</b> {acompanham.map((a) => rotulo(a)).join(", ")}
@@ -62,14 +73,24 @@ export function PainelTestar({ ctx, tema, aoTema, quadro }: { ctx: ContextoQuadr
       )}
       {rota?.area_id && (
         <div className="flex flex-col gap-1.5">
-          <p className="text-sm font-semibold">Quem está lotado nela · {lotadas.length}</p>
+          <p className="text-sm font-semibold">
+            Quem está lotado nela · {lotadas.length} {lotadas.length === 1 ? "cadastrada" : "cadastradas"}, {habilitadas}{" "}
+            {habilitadas === 1 ? "habilitada" : "habilitadas"}
+          </p>
           {lotadas.map((p) => (
             <p key={p.id} className="flex flex-wrap items-center gap-1.5 text-sm">
               <b>{p.nome}</b> <span className="text-apagado">· {cargo(p.cargo_id)}</span> <Selo tom={TOM_PESSOA[p.situacao]}>{ROTULO_PESSOA[p.situacao]}</Selo>
             </p>
           ))}
           {!lotadas.length && (
-            <p className="rounded-lg bg-alerta-suave px-3 py-2 text-[13px] text-alerta">Ninguém lotado nesta caixa ainda: o ofício chegaria a uma caixa vazia. Não trava a implantação.</p>
+            <p className="rounded-lg bg-alerta-suave px-3 py-2 text-[13px] text-alerta">
+              Ninguém lotado nesta caixa ainda: ela não recebe, e o ofício vai para a área de cima. Não trava a implantação.
+            </p>
+          )}
+          {lotadas.length > 0 && habilitadas === 0 && (
+            <p className="rounded-lg bg-alerta-suave px-3 py-2 text-[13px] text-alerta">
+              Pessoas cadastradas, mas nenhuma entrou no Liame ainda: até alguém aceitar o convite, a caixa não recebe.
+            </p>
           )}
         </div>
       )}
@@ -102,7 +123,14 @@ export function TabelaRotas({ ctx, tema, aoEscolher }: { ctx: ContextoQuadro; te
                     {t.nome}
                   </button>
                 </td>
-                <td className="py-2 pr-3">{r?.area_id ? rotulo(r.area_id) : "Sem destino"}</td>
+                <td className="py-2 pr-3">
+                  {r?.area_id ? rotulo(r.area_id) : "Sem destino"}
+                  {r?.area_id && r.efetiva_id !== r.area_id && (
+                    <span className="block text-[12px] text-alerta">
+                      ↳ {r.efetiva_id ? `Vai para: ${rotulo(r.efetiva_id)}` : "Ninguém habilitado para receber"}
+                    </span>
+                  )}
+                </td>
                 <td className="py-2 text-[13px] text-apagado">{MOTIVO_DESTINO[r?.motivo ?? "sem_destino"]}</td>
               </tr>
             );

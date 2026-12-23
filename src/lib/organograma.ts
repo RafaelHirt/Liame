@@ -5,6 +5,8 @@ export type AreaOrg = {
   sigla: string;
   nome: string;
   e_diretoria: boolean;
+  /** Diretoria Executiva (Corporativo). Opcional: nem toda tela carrega. */
+  e_diretoria_executiva?: boolean;
   ativa: boolean;
   ligada_a_id: string | null;
   especialidade_id: string | null;
@@ -130,4 +132,14 @@ export function contarNos(nos: NoOrg[]): { areas: number; niveis: number } {
   };
   andar(nos, 1);
   return { areas, niveis };
+}
+
+/**
+ * Selo discreto da caixa máxima (seção 9 do PLANO-caixa-sem-ninguem): quantas unidades (e se o
+ * Corporativo) ela atende quando a diretoria está sem usuários habilitados.
+ */
+export function rotuloCaixaMaxima(unidades: number, corporativo: boolean): string | null {
+  if (unidades === 0 && !corporativo) return null;
+  const u = unidades === 0 ? null : unidades === 1 ? "1 unidade" : `${unidades} unidades`;
+  return `Caixa máxima · ${[u, corporativo ? "Corporativo" : null].filter(Boolean).join(" e ")}`;
 }

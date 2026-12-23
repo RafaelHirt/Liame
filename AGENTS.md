@@ -142,8 +142,10 @@ Senha de todos: `LiameDemo2026`.
     válidos. A área origem ou destino de um
     retorno pendente vê o processo (metadados, prorrogar, cancelar) mesmo sem ter passado por
     ele; o conteúdo continua restrito. O prazo do órgão não muda com os prazos internos.
-  - Concluir na área fecha a linha; sem providências abertas, volta para a diretoria da unidade.
-    **Só a diretoria da unidade responde ao órgão** (`responder`). Com providências abertas em
+  - Concluir na área fecha a linha; sem providências abertas, volta para quem responde.
+    **Só a diretoria da unidade responde ao órgão** (`responder`), ou a caixa máxima enquanto a
+    diretoria estiver sem pessoas habilitadas (`privado.caixa_que_responde`, regra única usada por
+    concluir, minuta e resposta; a tela lê `competencia_resposta`). Com providências abertas em
     outras áreas ou retornos pendentes, só com justificativa (conclusão excepcional): a
     justificativa vira despacho nos autos e as pendências encerradas ficam no andamento. Área com conhecimento "registra ciência". Área por onde o processo passou pode
     `reabrir`.
@@ -237,6 +239,24 @@ Senha de todos: `LiameDemo2026`.
   - Cartões e itens de lista inteiros clicáveis com link estendido (um ponto de foco por cartão) e
     `prefetch={false}`: abrir registra o recebimento, então passar o mouse não pode carregar.
   - Tema com contraste WCAG AA conferido em `src/lib/tema.test.ts`; texto base 15 px; selos ≥ 12 px.
+- Caixa sem ninguém (`docs/PLANO-caixa-sem-ninguem.md`): caixa sem pessoa habilitada
+  (`privado.areas_com_alguem`, que usa `perfil_vigente`) continua no organograma, mas não recebe.
+  Todo envio (autuar, tramitar, concluir, ciência) passa por `privado.caixas_que_recebem` (trava,
+  depois `resolver_caixas`): a própria caixa; senão sobe por `ligada_a_id` na mesma unidade até a
+  diretoria; senão a caixa máxima (`unidade.caixa_maxima_id`/`entidade.caixa_maxima_id`, nula =
+  Diretoria Executiva, troca por `definir_caixa_maxima`); senão fica na origem. Nunca "a primeira
+  área com gente". O andamento guarda o retrato (`redirecionamentos`, `retornos_cumpridos`,
+  `substituicao`); `processo_area.substitui_area_id` marca o recebido no lugar de outra caixa.
+  Nada se move sozinho quando a caixa volta a ter alguém: o painel `/caixas` (`painel_caixas`)
+  mostra, e mover é tramitar. Na tela, a caixa sem usuários habilitados aparece apagada e não pode
+  ser escolhida (decisão do Rafael; selo "Sem usuários habilitados", com quem recebe por ela); só a
+  devolução de retorno continua possível. A resolução automática fica para o que ninguém escolhe à
+  mão (sugestão por tema, que marca quem recebe por ela; ciência automática; volta à diretoria ou à
+  caixa máxima ao concluir) e como rede de segurança no banco. Caixa máxima: na implantação, a
+  equipe escolhe; com a entidade ativa, só a administração; suspensa, ninguém. A coluna só muda por
+  `definir_caixa_maxima`. O painel `/caixas` ("Caixas sem usuários habilitados") é da administração
+  e das monitoras (nunca da equipe Liame), paginado no banco. Lotação (`perfil`) trava a área
+  (`privado.trava_lotacao`) para não correr com um envio.
 - Autuação (iniciar processo): exige área; sem área marcada, o processo fica na própria área
   (gerado, recebido e atribuído a quem iniciou). A diretoria ativa da unidade sempre recebe para conhecimento (com ou sem
   `recebe_ciencia`), salvo se já recebe para providências; demais áreas, só com `recebe_ciencia`.

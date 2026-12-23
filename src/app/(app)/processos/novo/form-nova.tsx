@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useRef, useState, useTransition } from "react";
+import { SELO_SEM_USUARIOS } from "@/lib/painel-caixas";
 import { aplicarSugestao } from "@/lib/sugestao-destino";
 import type { EstadoForm } from "@/components/formulario";
 import { estiloBotao, estiloCampo } from "@/components/ui";
@@ -8,8 +9,18 @@ import { TIPOS_DEMANDA } from "@/lib/demanda";
 import { destinosDaUnidade } from "./rotas";
 
 type Opcao = { id: string; rotulo: string };
-type AreaOpcao = { id: string; caminho: string; nome: string; unidade_id: string | null; e_diretoria: boolean };
-type Rota = { unidade_id: string | null; especialidade_id: string; area_id: string | null; motivo: string };
+type AreaOpcao = {
+  id: string;
+  caminho: string;
+  nome: string;
+  unidade_id: string | null;
+  e_diretoria: boolean;
+  /** Caixa sem usuários habilitados: aparece, mas o banco encaminha para a caixa efetiva. */
+  semPessoas?: boolean;
+  /** Caminho da caixa que recebe no lugar dela (nulo: ninguém recebe, o processo fica na sua área). */
+  vaiPara?: string | null;
+};
+type Rota = { unidade_id: string | null; especialidade_id: string; area_id: string | null; motivo: string; efetiva_id?: string | null };
 
 const MOTIVO: Record<string, string> = {
   destino_unidade: "caixa que recebe o tema na unidade",
@@ -40,6 +51,10 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
   // quando as rotas de uma unidade chegam (I3 da 2ª auditoria do PR #11): resposta atrasada de uma
   // unidade que já não está escolhida é descartada, e a sugestão usa o tema do momento.
   const sugerida = useRef<string | null>(null);
+  // B3 da reauditoria do PR #17: quando a sugestão do tema cai numa caixa sem usuários habilitados,
+  // a tela marca quem recebe por ela, mas o servidor recebe a caixa original (pretendida), para
+  // registrar a substituição no histórico e no painel. Mexer na caixa marcada desfaz isso.
+  const [origem, setOrigem] = useState<{ pretendida: string; efetiva: string | null } | null>(null);
   // Caixas mexidas à mão na unidade escolhida (true = marcou, false = desmarcou): a sugestão não as muda.
   const manuais = useRef(new Map<string, boolean>());
   const escolha = useRef({ unidade: unidades.length === 1 ? unidades[0]!.id : "", tema: "" });
@@ -54,10 +69,13 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
   const sugerir = (novoTema: string, novaUnidade: string, lista = rotasPor[novaUnidade] ?? []) => {
     const r = novoTema && novaUnidade ? lista.find((x) => x.especialidade_id === novoTema) : undefined;
     const anterior = sugerida.current;
-    const nova = r?.area_id ?? null;
+    // Caixa sugerida sem usuários habilitados não é marcada (não pode ser escolhida): marca a que
+    // recebe por ela; se ninguém recebe, nada é marcado e o processo fica na área de quem inicia.
+    const nova = r ? (r.efetiva_id === undefined ? r.area_id : r.efetiva_id) ?? null : null;
     const mexidas = new Map(manuais.current);
     setMarcadas((m) => aplicarSugestao(m, anterior, nova, mexidas).marcadas);
     sugerida.current = nova && !mexidas.has(nova) ? nova : null;
+    setOrigem(r?.area_id && nova !== r.area_id && !(nova && mexidas.has(nova)) ? { pretendida: r.area_id, efetiva: nova } : null);
   };
 
   return (
@@ -137,6 +155,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
               setUnidade(nova);
               setMarcadas(new Set());
               sugerida.current = null;
+              setOrigem(null);
               manuais.current = new Map();
               if (rotasPor[nova]) {
                 sugerir(escolha.current.tema, nova);
@@ -214,41 +233,72 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
             <p id="destino-sugerido" className="mt-1 text-xs text-info" data-testid="destino-sugerido" aria-live="polite">
               {rota?.area_id &&
                 `Sugestão: ${areas.find((a) => a.id === rota.area_id)?.caminho ?? "caixa"} (${MOTIVO[rota.motivo] ?? "pela configuração da entidade"}). Confira antes de iniciar.`}
+              {rota?.area_id && rota.efetiva_id !== undefined && rota.efetiva_id !== rota.area_id && (
+                <span className="block text-alerta">
+                  {rota.efetiva_id
+                    ? origem?.efetiva === rota.efetiva_id
+                      ? `↳ ${SELO_SEM_USUARIOS}: marcamos ${areas.find((a) => a.id === rota.efetiva_id)?.caminho ?? "a área de cima"}, que recebe por ela.`
+                      : `↳ ${SELO_SEM_USUARIOS}: quem recebe por ela é ${areas.find((a) => a.id === rota.efetiva_id)?.caminho ?? "a área de cima"}. Valem as áreas que você marcou.`
+                    : `↳ ${SELO_SEM_USUARIOS}, nem nas áreas de cima: o processo fica na sua área.`}
+                </span>
+              )}
             </p>
           </div>
         )}
 
         <fieldset>
           <legend className={rotuloCampo}>Áreas para providências</legend>
+          {origem && (origem.efetiva === null || marcadas.has(origem.efetiva)) && (
+            <input type="hidden" name="areas" value={origem.pretendida} data-testid="destino-pretendido" />
+          )}
           {!unidade ? (
             <p className="text-sm text-apagado">Escolha a unidade.</p>
           ) : (
             <div className="max-h-56 space-y-1.5 overflow-y-auto text-sm">
-              {daUnidade.map((a) => (
-                <label key={a.id} className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    name="areas"
-                    value={a.id}
-                    checked={marcadas.has(a.id)}
-                    onChange={(e) => {
-                      // Mexer numa caixa a torna escolha da pessoa: nenhuma sugestão a muda depois.
-                      const marcar = e.target.checked;
-                      manuais.current.set(a.id, marcar);
-                      if (sugerida.current === a.id) sugerida.current = null;
-                      setMarcadas((m) => {
-                        const n = new Set(m);
-                        if (marcar) n.add(a.id);
-                        else n.delete(a.id);
-                        return n;
-                      });
-                    }}
-                    aria-label={`Providências: ${a.caminho}`}
-                  />
-                  <span className="font-mono text-xs">{a.caminho}</span>
-                  <span className="truncate text-xs text-apagado">{a.nome}</span>
-                </label>
-              ))}
+              {daUnidade.map((a) => {
+                // Caixa sem usuários habilitados aparece apagada e não pode ser escolhida (decisão do Rafael).
+                const bloqueada = !!a.semPessoas && !marcadas.has(a.id);
+                return (
+                  <div key={a.id} data-bloqueada={bloqueada || undefined}>
+                    <label className={`flex items-center gap-2 ${bloqueada ? "cursor-not-allowed opacity-60" : ""}`}>
+                      <input
+                        type="checkbox"
+                        name={origem?.efetiva === a.id ? undefined : "areas"}
+                        value={a.id}
+                        checked={marcadas.has(a.id)}
+                        disabled={bloqueada}
+                        onChange={(e) => {
+                          // Mexer numa caixa a torna escolha da pessoa: nenhuma sugestão a muda depois.
+                          const marcar = e.target.checked;
+                          manuais.current.set(a.id, marcar);
+                          if (sugerida.current === a.id) sugerida.current = null;
+                          if (origem?.efetiva === a.id) setOrigem(null);
+                          setMarcadas((m) => {
+                            const n = new Set(m);
+                            if (marcar) n.add(a.id);
+                            else n.delete(a.id);
+                            return n;
+                          });
+                        }}
+                        aria-label={`Providências: ${a.caminho}`}
+                        aria-describedby={a.semPessoas ? `sem-usuarios-${a.id}` : undefined}
+                      />
+                      <span className="font-mono text-xs">{a.caminho}</span>
+                      <span className="truncate text-xs text-apagado">{a.nome}</span>
+                      {a.semPessoas && (
+                        <span id={`sem-usuarios-${a.id}`} className="shrink-0 rounded-full bg-alerta-suave px-1.5 text-[10px] text-alerta">
+                          {SELO_SEM_USUARIOS}
+                        </span>
+                      )}
+                    </label>
+                    {a.semPessoas && (
+                      <p className="ml-6 text-[11px] text-apagado" data-testid="vai-para">
+                        {a.vaiPara ? `↳ Quem recebe por ela agora: ${a.vaiPara}` : "↳ Ninguém recebe por ela agora"}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
               <p className="pt-1 text-xs text-apagado">
                 Sem área marcada, o processo fica na sua área ({minhaArea}), como no SEI. A diretoria e as áreas que
                 recebem ciência entram para conhecimento.

@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import type { EstadoForm } from "@/components/formulario";
 import { perfisAtuantes } from "@/lib/atuacao";
+import { mensagemDoEnvio, type ResultadoEnvio } from "@/lib/envio";
 import { mensagemDeErro, mensagemJaAtribuido } from "@/lib/erros";
 import { AVISO_ENTIDADE_TROCADA, perfilDeOutraEntidade } from "@/lib/entidade-do-formulario";
 import { obterSessao } from "@/lib/sessao";
@@ -57,7 +58,7 @@ export async function tramitarProcesso(_: EstadoForm, dados: FormData): Promise<
       retorno: dados.get("retorno") ?? "",
     });
   if (!r.success) return { mensagem: r.error.issues[0]?.message ?? "Confira os campos." };
-  const { error } = await supabase.rpc("tramitar", {
+  const { data, error } = await supabase.rpc("tramitar", {
     p_perfil: ids.perfil_id,
     p_processo: ids.processo_id,
     p_destinos: r.data.destinos,
@@ -67,7 +68,8 @@ export async function tramitarProcesso(_: EstadoForm, dados: FormData): Promise<
   });
   if (error) return { mensagem: mensagemDeErro(error) };
   refresh();
-  return { ok: true, mensagem: "Processo enviado." };
+  // Caixa sem ninguém: informa para onde foi, sem confirmação (o banco resolveu o destino).
+  return { ok: true, mensagem: mensagemDoEnvio(data as ResultadoEnvio | null) };
 }
 
 export async function concluirProcesso(_: EstadoForm, dados: FormData): Promise<EstadoForm> {

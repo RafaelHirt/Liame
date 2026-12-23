@@ -184,6 +184,15 @@ A resposta registra: a unidade representada, a diretoria originalmente competent
 
 **Banco:** coluna aditiva da caixa máxima por unidade (nula = Diretoria Executiva). Para o Corporativo, a configuração fica na entidade.
 
+## 9a. Ajustes depois da auditoria do PR #17 (decisões do Rafael, 23/12/2026)
+
+- **Nome:** "Caixas sem usuários habilitados" (menu e painel); selo "Sem usuários habilitados".
+- **Escolher caixa vazia é bloqueado:** na busca de destino e no "Iniciar processo", a caixa sem usuários habilitados aparece apagada, não pode ser marcada e mostra quem recebe por ela. A devolução de um retorno continua possível. A resolução automática fica só onde ninguém escolhe à mão: sugestão por tema (marca a caixa que recebe por ela), ciência automática e a volta à diretoria ou à caixa máxima ao concluir. O banco continua resolvendo, como rede de segurança (corrida entre a tela e a gravação).
+- **Quem define a caixa máxima:** implantação, a equipe Liame (no organograma do funil); entidade ativa, só a administração da entidade; suspensa, ninguém. A situação é relida com trava e a coluna só muda pela função (B2).
+- **Painel:** só administração e monitoras (a equipe Liame não vê processos); filtro por unidade e 50 por página no banco; providências e ciência contadas separadas; envios não entregues acompanhados por processo e destino (B1, I2, I3, S1).
+- **Reauditoria (82a51fd):** a sugestão por tema marca na tela quem recebe pela caixa vazia, mas envia ao servidor a caixa original, para registrar a substituição (se a pessoa mexer na caixa marcada, vale a escolha dela) (B3); só passagem para providências resolve uma providência não entregue (I2); o filtro por unidade do painel vale para as duas listas e inclui unidades só com envios não entregues (I3); segunda devolução no lugar da mesma caixa mantém a marca (I4).
+- **Outros:** autuação parcial mantém a área que iniciou aberta (I1); a marca de substituição zera a cada passagem nova (I4); a minuta de quem perdeu a competência fica só para leitura, com exclusão (I5); caixa máxima desativada continua visível no seletor (I6); o Testar usa a contagem do banco (I7); mensagens com o caminho completo (S2).
+
 ## 10. Fora do escopo e entrega
 
 - Fora do escopo: notificação (e-mail ou WhatsApp), que depende de decisão do Rafael, e mover processos já existentes (seção 6).

@@ -124,7 +124,7 @@ test.describe.serial("processo do dia a dia: busca por número, assumir e devolv
     await enviar.getByLabel("Retorno programado").fill(daquiA(5));
     await enviar.getByLabel(/Manter aberto na minha área/).check();
     await enviar.getByRole("button", { name: /^Encaminhar para \d+ áreas?$/ }).click();
-    await expect(page.getByRole("status")).toHaveText("Processo enviado.");
+    await expect(page.getByRole("status")).toHaveText(/^Processo enviado para /);
   });
 
   test("colega assume o processo sem responsável e a próxima ação vira \"Elaborar despacho\"", async ({ page }) => {
@@ -236,7 +236,7 @@ test("encaminhar para três áreas escolhidas em três buscas diferentes: as tr�
   await form.getByLabel("Enviar para HMTJ/HEAL/DITEC").check();
   await busca.fill("hcri");
   await form.getByRole("button", { name: "Encaminhar para 3 áreas" }).click();
-  await expect(page.getByRole("status")).toHaveText("Processo enviado.");
+  await expect(page.getByRole("status")).toHaveText(/^Processo enviado para /);
 
   // O que o banco gravou: as três áreas com providências abertas.
   await page.reload();
@@ -282,7 +282,7 @@ test("Enter na busca de áreas não encaminha; vários retornos aguardados avisa
     await form.getByLabel("Retorno programado").fill(daquiA(dias));
     await form.getByLabel(/Manter aberto na minha área/).check();
     await form.getByRole("button", { name: "Encaminhar para 1 área" }).click();
-    await expect(page.getByRole("status")).toHaveText("Processo enviado.");
+    await expect(page.getByRole("status")).toHaveText(/^Processo enviado para /);
   }
 
   // Início, contador "Aguardando": uma linha só; o mais próximo (GEPES) em destaque, e o aviso

@@ -26,6 +26,30 @@ type Detalhe = Record<string, unknown>;
 const lista = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const texto = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
 
+type Retrato = { sigla?: string; caminho?: string; nome?: string } | null;
+const sigla = (r: unknown): string => {
+  const x = r as Retrato;
+  return (x && (x.sigla || x.caminho)) || "?";
+};
+
+/**
+ * Frases dos redirecionamentos (caixa sem ninguém), a partir do retrato gravado no envio: o
+ * organograma mudar depois não altera a leitura.
+ */
+export function textoRedirecionamentos(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  return v.map((x) => {
+    const r = x as { pretendida?: Retrato; efetiva?: Retrato; participacao?: string };
+    const ciencia = r.participacao === "conhecimento";
+    if (!r.efetiva) {
+      return ciencia
+        ? `A ciência de ${sigla(r.pretendida)} não foi entregue: não havia usuários habilitados para receber.`
+        : `Não entregue a ${sigla(r.pretendida)}: não havia usuários habilitados para receber, nem na área de cima.`;
+    }
+    return `${ciencia ? "Ciência enviada" : "Enviado"} para ${sigla(r.efetiva)} porque ${sigla(r.pretendida)} ainda não tem usuários habilitados.`;
+  });
+}
+
 /** "A", "A e B", "A, B e C". */
 export function juntar(itens: string[]): string {
   if (itens.length <= 1) return itens[0] ?? "";
@@ -51,16 +75,38 @@ export function textoAndamento(acao: AcaoAndamento, detalhe: Detalhe = {}): stri
       const prov = lista(detalhe.providencias);
       const conh = lista(detalhe.conhecimento);
       const partes = [prov.length ? `para ${juntar(prov)} (providências)` : null, conh.length ? `para ${juntar(conh)} (conhecimento)` : null];
-      return `Encaminhado ${partes.filter(Boolean).join(" e ")}.`;
+      return [
+        `Encaminhado ${partes.filter(Boolean).join(" e ")}.`,
+        detalhe.ficou_na_origem
+          ? "Nenhuma das áreas escolhidas tinha usuários habilitados: o processo ficou na área que o iniciou."
+          : detalhe.origem_aberta
+            ? "Uma das áreas escolhidas não pôde receber: o processo continua aberto também na área que o iniciou."
+            : null,
+        ...textoRedirecionamentos(detalhe.redirecionamentos),
+      ]
+        .filter(Boolean)
+        .join(" ");
     }
     case "tramitado": {
       const destinos = juntar(lista(detalhe.destinos));
       const retorno = texto(detalhe.retorno);
       const devolvido = lista(detalhe.devolvido_para);
+      const cumpridos = Array.isArray(detalhe.retornos_cumpridos) ? detalhe.retornos_cumpridos : [];
+      // Devolução recebida por outra caixa (quem pediu ficou sem usuários habilitados).
+      const devolucoes = cumpridos
+        .map((x) => x as { solicitante?: Retrato; recebido_por?: Retrato })
+        .filter((x) => x.recebido_por && sigla(x.recebido_por) !== sigla(x.solicitante))
+        .map((x) => `Devolução pedida por ${sigla(x.solicitante)} recebida por ${sigla(x.recebido_por)}, pois ${sigla(x.solicitante)} estava sem usuários habilitados.`);
+      const redirecionados = textoRedirecionamentos(detalhe.redirecionamentos).filter(
+        (_, i) => !cumpridos.some((c) => sigla((c as { solicitante?: Retrato }).solicitante) === sigla((detalhe.redirecionamentos as { pretendida?: Retrato }[])[i]?.pretendida)),
+      );
+      const abriu = detalhe.manteve_aberto || detalhe.origem_aberta;
       return [
-        `Tramitado para ${destinos}${detalhe.manteve_aberto ? ", mantido aberto na área de origem" : ""}.`,
+        destinos ? `Tramitado para ${destinos}${abriu ? ", mantido aberto na área de origem" : ""}.` : "Envio registrado; o processo continua na área de origem.",
         retorno ? `Retorno programado até ${formatarDia(retorno)}.` : null,
         devolvido.length ? `Retorno devolvido para ${juntar(devolvido)}.` : null,
+        ...devolucoes,
+        ...redirecionados,
       ]
         .filter(Boolean)
         .join(" ");
@@ -74,13 +120,20 @@ export function textoAndamento(acao: AcaoAndamento, detalhe: Detalhe = {}): stri
     case "concluido_area":
       return "Concluído nesta área.";
     case "devolvido_diretoria":
+      if (detalhe.motivo === "caixa_maxima") {
+        return `Sem providências em aberto: enviado para ${texto(detalhe.diretoria) ?? "a caixa máxima"} (caixa máxima) para resposta ao órgão, pois ${sigla(detalhe.pretendida) === "?" ? "a unidade não tem diretoria" : `${(detalhe.pretendida as Retrato)?.caminho ?? sigla(detalhe.pretendida)} estava sem usuários habilitados`}.`;
+      }
       return `Sem providências em aberto: devolvido para ${texto(detalhe.diretoria) ?? "a diretoria"} para resposta ao órgão.`;
     case "respondido": {
       const orgao = texto(detalhe.orgao) ?? "o órgão";
       const atraso = typeof detalhe.atraso_dias === "number" ? detalhe.atraso_dias : 0;
+      const sub = detalhe.substituicao as { caixa_maxima?: Retrato; diretoria?: Retrato; unidade?: { sigla?: string } } | null | undefined;
+      const quem = sub
+        ? ` Elaborada pela caixa máxima (${sub.caixa_maxima?.nome ?? sigla(sub.caixa_maxima)}) em substituição à diretoria do ${sub.unidade?.sigla ?? "?"}, ${sub.diretoria ? "que estava sem usuários habilitados" : "que não está definida"}.`
+        : "";
       return detalhe.no_prazo === false && atraso > 0
-        ? `Resposta registrada para ${orgao}. Processo concluído com atraso de ${atraso} ${atraso === 1 ? "dia" : "dias"}.`
-        : `Resposta registrada para ${orgao}. Processo concluído dentro do prazo.`;
+        ? `Resposta registrada para ${orgao}.${quem} Processo concluído com atraso de ${atraso} ${atraso === 1 ? "dia" : "dias"}.`
+        : `Resposta registrada para ${orgao}.${quem} Processo concluído dentro do prazo.`;
     }
     case "redistribuido":
       return `Redistribuído de ${texto(detalhe.origem) ?? "?"} para ${texto(detalhe.destino) ?? "?"} (reorganização da estrutura).`;

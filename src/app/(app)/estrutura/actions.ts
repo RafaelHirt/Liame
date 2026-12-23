@@ -227,3 +227,32 @@ export async function pedirEspecialidade(_: EstadoForm, dados: FormData): Promis
   refresh();
   return { ok: true, mensagem: "Pedido enviado à equipe Liame." };
 }
+
+/**
+ * Caixa máxima (docs/PLANO-caixa-sem-ninguem.md, seção 9): recebe quando a diretoria da unidade (ou a
+ * Diretoria Executiva, no Corporativo) está sem usuários habilitados. Vazio = padrão (Diretoria
+ * Executiva). O banco valida (ativa, Corporativo ou a própria unidade, diferente da diretoria) e
+ * registra a troca.
+ */
+export async function definirCaixaMaxima(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
+  const { sessao, erro } = await exigirAdmin(dados);
+  if (!sessao) return erro;
+  const r = z
+    .object({
+      unidade_id: z.union([z.uuid(), z.literal("")]).transform((v) => v || null),
+      area_id: z.union([z.uuid(), z.literal("")]).transform((v) => v || null),
+    })
+    .safeParse({ unidade_id: dados.get("unidade_id") ?? "", area_id: dados.get("area_id") ?? "" });
+  if (!r.success) return { mensagem: "Pedido inválido." };
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("definir_caixa_maxima", {
+    p_entidade: sessao.entidade.id,
+    p_unidade: r.data.unidade_id,
+    p_area: r.data.area_id,
+  });
+  if (error) return { mensagem: mensagemDeErro(error) };
+  const res = data as { ok: boolean; erro?: string } | null;
+  if (!res?.ok) return { mensagem: mensagemDeErro({ hint: res?.erro ?? "sem_permissao" }) };
+  refresh();
+  return { ok: true, mensagem: "Caixa máxima salva." };
+}
