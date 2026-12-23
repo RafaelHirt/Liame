@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { mensagemDeErro } from "@/lib/erros";
+import { vencidaNoServidor, type RespostaLeituras } from "@/lib/acompanhar-leituras";
 import { MENSAGEM_INICIO, prazoDe, type Pendencia } from "@/lib/importacao";
 import { verificarArquivos } from "@/lib/importacao-servidor";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
@@ -153,18 +154,28 @@ export async function reaproveitarLeitura(entrada: { importacao_id: string; ante
 }
 
 /**
- * I2 da reauditoria do PR #14: situação e prazo de várias importações numa consulta só, para a
- * lista de unidades acompanhar as leituras (e parar quando o prazo vence).
+ * Situação de várias leituras numa consulta só, para a lista de unidades (reauditorias do PR #14).
+ * `vencida` é decidida aqui, com o horário em que a consulta começou: só é verdadeira se a leitura
+ * continuava pendente numa consulta iniciada depois do prazo. Falha da consulta volta como
+ * `ok: false` (diferente de lista vazia), para a tela manter o último estado e esperar mais.
  */
-export async function situacaoImportacoes(entrada: { ids: string[] }): Promise<{ id: string; situacao: string; prazo: string | null }[]> {
+export async function situacaoImportacoes(entrada: { ids: string[] }): Promise<RespostaLeituras> {
   const r = z.object({ ids: z.array(uuid).min(1).max(20) }).safeParse(entrada);
-  if (!r.success) return [];
+  if (!r.success) return { ok: false };
   const supabase = await cliente();
-  const { data } = await supabase
+  const inicio = Date.now();
+  const { data, error } = await supabase
     .from("importacao")
     .select("id, situacao, tentativa:importacao_tentativa!importacao_tentativa_atual(prazo)")
     .in("id", r.data.ids);
-  return (data ?? []).map((x) => ({ id: x.id as string, situacao: x.situacao as string, prazo: prazoDe(x.tentativa) }));
+  if (error || !data) return { ok: false };
+  return {
+    ok: true,
+    itens: data.map((x) => {
+      const prazo = prazoDe(x.tentativa);
+      return { id: x.id as string, situacao: x.situacao as string, prazo, vencida: vencidaNoServidor(x.situacao as string, prazo, inicio) };
+    }),
+  };
 }
 
 /** Situação atual, para acompanhar a leitura sem recarregar a página inteira. */

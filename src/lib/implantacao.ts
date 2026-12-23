@@ -1,4 +1,5 @@
 import "server-only";
+import { vencidaNoServidor } from "./acompanhar-leituras";
 import { prazoDe } from "./importacao";
 import type { SituacaoConvite, SituacaoPessoa } from "@/lib/funil";
 import { todasAsLinhas } from "@/lib/paginacao";
@@ -19,7 +20,8 @@ export type EntidadeFunil = {
   implantacao_etapa: number;
   criado_em: string;
 };
-export type ImportacaoFunil = { id: string; unidade_id: string | null; criar_unidade: boolean; situacao: string; criado_em: string; prazo: string | null };
+/** `vencida`: decidido no servidor ao carregar (leitura pendente com o prazo já vencido). */
+export type ImportacaoFunil = { id: string; unidade_id: string | null; criar_unidade: boolean; situacao: string; criado_em: string; prazo: string | null; vencida: boolean };
 export type UnidadeFunil = { id: string; sigla: string; nome: string; ativa: boolean };
 export type AreaFunil = {
   id: string;
@@ -71,6 +73,7 @@ export type Resumo = {
 
 export async function carregarImplantacao(id: string) {
   const supabase = await criarClienteServidor();
+  const inicioDaCarga = Date.now();
   const [entidade, painel, resumo, unidades, areas, padroes, cargos, pessoas, convites, temas, destinos, acompanham, importacoes] =
     await Promise.all([
       supabase.from("entidade").select("id, sigla, nome, cnpj, portal_transparencia, situacao, implantacao_etapa, criado_em").eq("id", id).maybeSingle(),
@@ -156,7 +159,10 @@ export async function carregarImplantacao(id: string) {
     acompanham,
     // Preenchido pela página só para a unidade em tela (I3 da auditoria do PR #11).
     sugeridos: [] as DestinoSugerido[],
-    importacoes: (importacoes.data ?? []).map(({ tentativa, ...i }) => ({ ...i, prazo: prazoDe(tentativa) })) as ImportacaoFunil[],
+    importacoes: (importacoes.data ?? []).map(({ tentativa, ...i }) => {
+      const prazo = prazoDe(tentativa);
+      return { ...i, prazo, vencida: vencidaNoServidor(i.situacao as string, prazo, inicioDaCarga) };
+    }) as ImportacaoFunil[],
   };
 }
 

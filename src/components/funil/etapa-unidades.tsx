@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ativarUnidade, criarUnidade, excluirUnidade, renomearUnidade } from "@/app/liame/(painel)/entidades/[id]/acoes";
 import { situacaoImportacoes } from "@/app/liame/(painel)/entidades/[id]/importacao-acoes";
+import { acompanharLeituras } from "@/lib/acompanhar-leituras";
 import { CORPORATIVO } from "@/lib/funil";
 import type { AreaFunil, EntidadeFunil, ImportacaoFunil, PessoaFunil, UnidadeFunil } from "@/lib/implantacao";
 import { botaoMini, botaoMiniPerigo, botaoPrimario, botaoSecundario, campo, cartao, chip, dica, Erro, rotuloCampo, useAcao } from "./comum";
@@ -203,15 +204,10 @@ export function EtapaUnidades({
   const [importar, setImportar] = useState<string | null>(null);
   const podeImportar = entidade.situacao !== "suspensa";
   // Leitura em andamento: a linha passa para "Pronta para conferir" sozinha, sem recarregar a página.
-  // I2 e I1 das reauditorias do PR #14: uma consulta para todas as leituras, nada com a aba oculta.
-  // "Leitura interrompida" só depois que o SERVIDOR confirma que a leitura segue pendente com o
-  // prazo vencido: ao chegar o prazo (ou ao voltar para a aba), faz uma última consulta, que usa o
-  // prazo atualizado devolvido; se já terminou, a página atualiza e mostra o resultado.
+  // Regras (consulta agrupada, uma por vez, servidor decide o vencimento, espera crescente em falha,
+  // nada com a aba oculta) em src/lib/acompanhar-leituras.ts.
   const router = useRouter();
-  const [interrompidas, setInterrompidas] = useState<Set<string>>(
-    // Dados recém-carregados do banco: lendo com prazo já vencido está interrompida.
-    () => new Set(importacoes.filter((i) => i.situacao === "lendo" && !!i.prazo && new Date(i.prazo).getTime() <= Date.now()).map((i) => i.id)),
-  );
+  const [interrompidas, setInterrompidas] = useState<Set<string>>(() => new Set(importacoes.filter((i) => i.situacao === "lendo" && i.vencida).map((i) => i.id)));
   const situacaoNaLista = (i: ImportacaoFunil) => (i.situacao === "lendo" && interrompidas.has(i.id) ? "interrompida" : i.situacao);
   const lendo = importacoes
     .filter((i) => i.situacao === "lendo" && !interrompidas.has(i.id))
@@ -225,35 +221,17 @@ export function EtapaUnidades({
         return [id!, prazo ? new Date(prazo).getTime() : Infinity] as const;
       }),
     );
-    let ativo = true;
-    let vence: ReturnType<typeof setTimeout> | undefined;
-    const agendarVencimento = () => {
-      if (vence) clearTimeout(vence);
-      const fim = Math.min(...prazos.values());
-      if (Number.isFinite(fim)) vence = setTimeout(consultar, Math.max(0, fim - Date.now()) + 500);
-    };
-    async function consultar() {
-      if (document.hidden || !ativo) return;
-      const r = await situacaoImportacoes({ ids: [...prazos.keys()] });
-      if (!ativo) return;
-      if (r.some((x) => x.situacao !== "lendo")) return router.refresh();
-      const vencidas: string[] = [];
-      for (const x of r) {
-        const prazo = x.prazo ? new Date(x.prazo).getTime() : Infinity;
-        prazos.set(x.id, prazo);
-        if (prazo <= Date.now()) vencidas.push(x.id);
-      }
-      if (vencidas.length) setInterrompidas((s) => new Set([...s, ...vencidas]));
-      else agendarVencimento();
-    }
-    const t = setInterval(consultar, 4000);
-    agendarVencimento();
-    const voltou = () => !document.hidden && consultar();
+    const acompanhamento = acompanharLeituras({
+      prazos,
+      consultar: (ids) => situacaoImportacoes({ ids }),
+      oculta: () => document.hidden,
+      aoMudar: () => router.refresh(),
+      aoInterromper: (ids) => setInterrompidas((s) => new Set([...s, ...ids])),
+    });
+    const voltou = () => acompanhamento.voltou();
     document.addEventListener("visibilitychange", voltou);
     return () => {
-      ativo = false;
-      clearInterval(t);
-      if (vence) clearTimeout(vence);
+      acompanhamento.parar();
       document.removeEventListener("visibilitychange", voltou);
     };
   }, [lendo, router]);
