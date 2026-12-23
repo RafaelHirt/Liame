@@ -313,7 +313,22 @@ const NAO_E_NOME = new Set(
     "administrativo administrativa assistencial operacional geral executivo executiva junior júnior pleno sênior senior " +
     "enfermagem plantão plantao plantonista noturno noturna diurno diurna hospitalar clínico clínica clinico clinica " +
     "financeiro financeira jurídico jurídica juridico juridica compras pessoal qualidade manutenção manutencao higienização " +
-    "higienizacao limpeza laboratório laboratorio radiologia farmácia farmacia nutrição nutricao recepção recepcao"
+    "higienizacao limpeza laboratório laboratorio radiologia farmácia farmacia nutrição nutricao recepção recepcao " +
+    // Áreas e termos hospitalares que formam cargos compostos ("Coordenador de Segurança do
+    // Paciente", "Analista de Tecnologia da Informação"): I2 da auditoria do PR #14.
+    "segurança seguranca paciente pacientes tecnologia informação informacao comunicação comunicacao controle interno " +
+    "interna externo externa planejamento ensino pesquisa educação educacao permanente gestão gestao pessoas recursos " +
+    "humanos materiais patrimônio patrimonio contratos convênios convenios custos faturamento ouvidoria epidemiologia " +
+    "vigilância vigilancia infecção infeccao urgência urgencia emergência emergencia ambulatório ambulatorio internação " +
+    "internacao centro cirúrgico cirurgico obstétrico obstetrico obstetrícia obstetricia terapia intensiva uti pronto " +
+    "socorro atendimento regulação regulacao leitos dados sistemas infraestrutura engenharia trabalho saúde saude " +
+    "ocupacional medicina social desenvolvimento humano relacionamento marketing almoxarifado logística logistica " +
+    "transporte rouparia lavanderia hotelaria dietética dietetica imagem diagnóstico diagnostico apoio assistência " +
+    "assistencia multiprofissional psicologia fisioterapia odontologia fonoaudiologia ocupacional enfermaria hemodiálise " +
+    "hemodialise oncologia pediatria neonatal neonatologia cardiologia ortopedia neurologia cirurgia anestesia " +
+    "anestesiologia esterilização esterilizacao material cme arquivo prontuário prontuario estatística estatistica " +
+    "processos projetos riscos compliance integridade governança governanca auditor tesouraria fiscal tributário " +
+    "tributario orçamento orcamento administração administracao operações operacoes serviços servicos"
   ).split(" "),
 );
 // Prenomes frequentes no Brasil (sem acento, em minúsculas): só reforçam a confiança de nomes de
@@ -343,22 +358,40 @@ const capitalizar = (t: string) =>
 
 function pareceNome(trecho: string): boolean {
   for (const m of capitalizar(trecho).matchAll(NOME)) {
-    // Cargo, caixa ou tabela no começo ("Gerente Administrativo Maria da Silva", "Enfermeira Ana
-    // Paula Costa"): pula essas palavras e continua procurando o nome no resto da sequência
-    // (I1 da conferência final). Só cargo ("Enfermeiro Supervisor") não sobra nada e passa.
-    let todas = m[0].split(/\s+/);
-    let i = 0;
-    while (i < todas.length && (NAO_E_NOME.has(todas[i]!.toLowerCase()) || CONECTIVOS.has(todas[i]!))) i++;
-    todas = todas.slice(i);
-    const palavras = todas.filter((p) => !CONECTIVOS.has(p));
-    if (palavras.length < 2) continue;
-    // Nome de pessoa tem até 6 palavras: o que vem antes disso é contexto (fica com as últimas).
-    const ultimas = palavras.slice(-6);
-    const temConectivo = todas.slice(todas.indexOf(ultimas[0]!)).some((p) => CONECTIVOS.has(p));
-    if (ultimas.length >= 3 || temConectivo || PRENOMES.has(semAcento(ultimas[0]!))) return true;
+    // A sequência é cortada nas palavras de cargo, área, caixa ou tabela, e cada pedaço que sobra é
+    // avaliado como possível nome: "Gerente Administrativo Maria da Silva" → "Maria da Silva" (I1
+    // da conferência final do PR #13); "Coordenador de Segurança do Paciente" → nada (I2 da
+    // auditoria do PR #14: cargo composto não é nome).
+    const pedacos: string[][] = [[]];
+    for (const p of m[0].split(/\s+/)) {
+      if (NAO_E_NOME.has(p.toLowerCase())) pedacos.push([]);
+      else pedacos[pedacos.length - 1]!.push(p);
+    }
+    for (const bruto of pedacos) {
+      let ini = 0;
+      let fim = bruto.length;
+      while (ini < fim && CONECTIVOS.has(bruto[ini]!)) ini++;
+      while (fim > ini && CONECTIVOS.has(bruto[fim - 1]!)) fim--;
+      const todas = bruto.slice(ini, fim);
+      const palavras = todas.filter((p) => !CONECTIVOS.has(p));
+      if (palavras.length < 2) continue;
+      // Nome de pessoa tem até 6 palavras: o que vem antes disso é contexto (fica com as últimas).
+      const ultimas = palavras.slice(-6);
+      const temConectivo = todas.slice(todas.indexOf(ultimas[0]!)).some((p) => CONECTIVOS.has(p));
+      if (ultimas.length >= 3 || temConectivo || PRENOMES.has(semAcento(ultimas[0]!))) return true;
+    }
   }
   return false;
 }
+
+// Página de assinatura eletrônica (I1 da auditoria do PR #14): o contexto de assinatura junto com
+// algum identificador de pessoa (e-mail, CPF mascarado ou não, endereço IP). Rodapé "assinado
+// eletronicamente por Fulano, Diretor" sem identificador não conta.
+const ASSINATURA =
+  /protocolo de assinaturas?|assinad[oa]s? (?:eletr[ôo]nica|digital)mente|rela[çc][ãa]o de signat[áa]rios|signat[áa]rios?\b|certificado de (?:assinatura|conclus[ãa]o)|log de assinaturas?|trilha de auditoria|registro de assinaturas?|hist[óo]rico de assinaturas?/i;
+const MASCARA = "[\\d*•xX]";
+const CPF_MASCARADO = new RegExp(`\\bCPF\\b[^\\d*•xX]{0,15}${MASCARA}{3}[.\\s]?${MASCARA}{3}[.\\s]?${MASCARA}{1,3}-?${MASCARA}{0,2}`, "i");
+const IP = /\b(?:\d{1,3}\.){3}\d{1,3}\b/;
 
 /** Algum valor em dinheiro vem logo depois (até 80 caracteres) de um nome de pessoa? */
 function remuneracaoIndividual(texto: string): boolean {
@@ -386,6 +419,9 @@ export function sinaisDeDadosPessoais(textoPdf: string): string | null {
   const telefones = new Set([...t.matchAll(/\(?\b\d{2}\)?\s?9?\d{4}-?\d{4}\b/g)].map((m) => m[0].replace(/\D/g, "")));
   if (telefones.size >= 5) return "telefones";
   if ([...t.matchAll(/matr[íi]cula\s*:?\s*\d{4,}/gi)].length >= 3) return "matrículas";
+  const mascarado = CPF_MASCARADO.exec(t);
+  if (mascarado && /[*•xX]/.test(mascarado[0].replace(/^CPF/i, ""))) return "CPF";
+  if (ASSINATURA.test(t) && (emails.size >= 1 || IP.test(t) || /\bCPF\b/i.test(t))) return "assinaturas";
   if (/\b(contracheque|holerite|folha de pagamento|proventos)\b/i.test(t) && (t.match(DINHEIRO) ?? []).length >= 3) {
     return "remuneração individual";
   }

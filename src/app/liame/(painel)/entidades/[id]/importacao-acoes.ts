@@ -3,7 +3,8 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { mensagemDeErro } from "@/lib/erros";
-import { MENSAGEM_INICIO, type Pendencia } from "@/lib/importacao";
+import { vencidaNoServidor, type RespostaLeituras } from "@/lib/acompanhar-leituras";
+import { MENSAGEM_INICIO, prazoDe, type Pendencia } from "@/lib/importacao";
 import { verificarArquivos } from "@/lib/importacao-servidor";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
 import { criarClienteServidor } from "@/lib/supabase/server";
@@ -57,6 +58,8 @@ export async function adicionarArquivo(entrada: {
   tipo: string;
   bytes: number;
   sha256: string;
+  paginas_originais?: number;
+  paginas_retiradas?: number[];
 }): Promise<ResultadoImportacao> {
   const r = z
     .object({
@@ -66,6 +69,8 @@ export async function adicionarArquivo(entrada: {
       tipo: z.enum(TIPOS_ACEITOS),
       bytes: z.number().int().min(1).max(LIMITE_ARQUIVO),
       sha256: z.string().regex(/^[0-9a-f]{64}$/),
+      paginas_originais: z.number().int().min(1).max(1000).optional(),
+      paginas_retiradas: z.array(z.number().int().min(1).max(1000)).max(999).optional(),
     })
     .safeParse(entrada);
   if (!r.success) return falha("Arquivo inválido: PDF, PNG, JPG ou WEBP de até 20 MB.");
@@ -77,6 +82,8 @@ export async function adicionarArquivo(entrada: {
     p_tipo: r.data.tipo,
     p_bytes: r.data.bytes,
     p_sha256: r.data.sha256,
+    p_paginas_originais: r.data.paginas_originais ?? null,
+    p_paginas_retiradas: r.data.paginas_retiradas ?? [],
   });
   const x = recusa(error, data);
   if (x) return x;
@@ -144,6 +151,31 @@ export async function reaproveitarLeitura(entrada: { importacao_id: string; ante
   if (x) return x;
   refresh();
   return { ok: true, mensagem: "Leitura anterior usada (sem nova cobrança)." };
+}
+
+/**
+ * Situação de várias leituras numa consulta só, para a lista de unidades (reauditorias do PR #14).
+ * `vencida` é decidida aqui, com o horário em que a consulta começou: só é verdadeira se a leitura
+ * continuava pendente numa consulta iniciada depois do prazo. Falha da consulta volta como
+ * `ok: false` (diferente de lista vazia), para a tela manter o último estado e esperar mais.
+ */
+export async function situacaoImportacoes(entrada: { ids: string[] }): Promise<RespostaLeituras> {
+  const r = z.object({ ids: z.array(uuid).min(1).max(20) }).safeParse(entrada);
+  if (!r.success) return { ok: false };
+  const supabase = await cliente();
+  const inicio = Date.now();
+  const { data, error } = await supabase
+    .from("importacao")
+    .select("id, situacao, tentativa:importacao_tentativa!importacao_tentativa_atual(prazo)")
+    .in("id", r.data.ids);
+  if (error || !data) return { ok: false };
+  return {
+    ok: true,
+    itens: data.map((x) => {
+      const prazo = prazoDe(x.tentativa);
+      return { id: x.id as string, situacao: x.situacao as string, prazo, vencida: vencidaNoServidor(x.situacao as string, prazo, inicio) };
+    }),
+  };
 }
 
 /** Situação atual, para acompanhar a leitura sem recarregar a página inteira. */

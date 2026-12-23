@@ -186,6 +186,28 @@ const aplicar = (id: string, itens: unknown) => r("public.aplicar_importacao($1,
 
 // ------------------------------------------------------------------------------------------------
 describe("envio", () => {
+  it("PR #14: páginas retiradas no navegador ficam registradas e conferidas; sinal 'assinaturas' aceito", async () => {
+    await cenario(async (quem) => {
+      const { ent, un } = await entidade(quem);
+      const id = (await r("public.criar_importacao($1, $2, false)", [ent, un])).id as string;
+      const add = (n: number, orig: number | null, ret: number[]) =>
+        `select public.adicionar_arquivo('${id}', 'organograma', 'x.pdf', 'application/pdf', 10, '${SHA(n)}', ${orig ?? "null"}, '{${ret.join(",")}}'::integer[])`;
+      await recusa(add(1, 3, [3, 3]), [], "importacao_arquivo_invalido"); // repetida
+      await recusa(add(1, 3, [4]), [], "importacao_arquivo_invalido"); // fora do total
+      await recusa(add(1, 2, [1, 2]), [], "importacao_arquivo_invalido"); // não sobra página
+      await recusa(add(1, null, [1]), [], "importacao_arquivo_invalido"); // sem o total
+      const a = (await c.query(add(1, 6, [6, 2]))).rows[0].adicionar_arquivo as { id: string };
+      expect(await um("select paginas_originais, paginas_retiradas from importacao_arquivo where id = $1", [a.id])).toEqual({ paginas_originais: 6, paginas_retiradas: [2, 6] });
+      // Sem os parâmetros novos (chamada antiga), nada retirado.
+      const b = await r("public.adicionar_arquivo($1, 'cargos', 'y.pdf', 'application/pdf', 10, $2)", [id, SHA(2)]);
+      expect(await um("select paginas_originais, paginas_retiradas from importacao_arquivo where id = $1", [b.id])).toEqual({ paginas_originais: null, paginas_retiradas: [] });
+      // O servidor pode registrar o sinal novo: a importação é descartada como nos outros sinais.
+      await armazenar(id);
+      await verificar(id, { sinal: "assinaturas" });
+      expect((await um("select situacao from importacao where id = $1", [id])).situacao).toBe("descartada");
+    });
+  });
+
   it("o banco define o caminho; tipo, tamanho e quantidade conferidos", async () => {
     await cenario(async (quem) => {
       const { ent, un } = await entidade(quem);

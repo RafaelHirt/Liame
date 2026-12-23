@@ -244,6 +244,42 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await pessoa.getByRole("button", { name: "Salvar pessoa" }).click();
   await expect(page.getByTestId("painel-caixa").locator('[data-pessoa="Bruno Incompleto Teste"]')).toContainText("Incompleto");
   await tela(page, "63-funil-4-organograma");
+  // Visão do organograma: ampliar, tela cheia (Esc sai) sem perder o painel da caixa.
+  const zoom = page.getByTestId("zoom-organograma");
+  const antes = await zoom.textContent();
+  await page.getByRole("button", { name: "Ampliar" }).click();
+  await expect(zoom).not.toHaveText(antes!);
+  // Ctrl + roda do mouse também amplia (S2 da reauditoria do PR #14).
+  const visual = page.getByTestId("organograma-visual");
+  await visual.hover({ position: { x: 300, y: 12 } });
+  const antesRoda = await zoom.textContent();
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -300);
+  await page.keyboard.up("Control");
+  await expect(zoom).not.toHaveText(antesRoda!);
+  // Arrastar o fundo move a visão e não muda nenhuma caixa de lugar.
+  await page.getByRole("button", { name: "100%" }).click();
+  for (let k = 0; k < 2; k++) await page.getByRole("button", { name: "Ampliar" }).click();
+  const tamanho = page.viewportSize()!;
+  await page.setViewportSize({ width: 700, height: 480 });
+  const rolagem = () => visual.evaluate((el) => [el.scrollLeft, el.scrollTop]);
+  await visual.evaluate((el) => el.scrollTo(0, 0));
+  await visual.hover({ position: { x: 320, y: 12 } });
+  const fundo = (await visual.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(fundo.x + 320 - 150, fundo.y + 12 - 120, { steps: 8 });
+  await page.mouse.up();
+  const [l1, t1] = await rolagem();
+  expect(l1! + t1!).toBeGreaterThan(0);
+  await page.setViewportSize(tamanho);
+  expect((await banco<{ ligada: string }>("select l.sigla as ligada from area a join area l on l.id = a.ligada_a_id where a.entidade_id = $1 and a.sigla = 'GEFIN'", [entidadeId]))[0]?.ligada).toBe("DIR");
+  await page.getByRole("button", { name: "Tela cheia" }).click();
+  await expect(page.getByTestId("organograma-tela-cheia")).toBeVisible();
+  await expect(page.getByTestId("painel-caixa")).toBeVisible();
+  await tela(page, "63b-funil-4-organograma-tela-cheia");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("organograma-tela-cheia")).toHaveCount(0);
+  await page.getByRole("button", { name: "Caber na tela" }).click();
 
   // Corporativo: a administradora fica lotada na Diretoria Executiva (I2: os dois vínculos).
   await page.getByRole("button", { name: "CORP", exact: true }).click();
@@ -828,6 +864,32 @@ function pdfComTexto(linhas: string[]): Buffer {
 }
 
 /** PDF fictício com várias páginas iguais (para o limite de páginas por importação). */
+/** PDF de várias páginas, cada uma com as suas linhas (fictício). */
+function pdfComPaginasDe(paginas: string[][]): Buffer {
+  const objetos = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${paginas.map((_, i) => `${4 + 2 * i} 0 R`).join(" ")}] /Count ${paginas.length} >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ...paginas.flatMap((linhas, i) => {
+      const c = `BT /F1 12 Tf 50 750 Td ${linhas.map((l, k) => `${k ? "0 -16 Td " : ""}(${l.replace(/[()\\]/g, "")}) Tj`).join(" ")} ET`;
+      return [
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${5 + 2 * i} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
+        `<< /Length ${c.length} >>\nstream\n${c}\nendstream`,
+      ];
+    }),
+  ];
+  let s = "%PDF-1.4\n";
+  const pos: number[] = [];
+  objetos.forEach((o, i) => {
+    pos.push(s.length);
+    s += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = s.length;
+  s += `xref\n0 ${objetos.length + 1}\n0000000000 65535 f \n${pos.map((p) => `${String(p).padStart(10, "0")} 00000 n \n`).join("")}`;
+  s += `trailer\n<< /Size ${objetos.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(s, "latin1");
+}
+
 function pdfComPaginas(paginas: number, texto: string): Buffer {
   const conteudo = `BT /F1 12 Tf 50 750 Td (${texto}) Tj ET`;
   const kids = Array.from({ length: paginas }, (_, i) => `${i + 5} 0 R`).join(" ");
@@ -862,8 +924,13 @@ test("importação com IA (simulada): lê o organograma, confere e cria a unidad
   await expect(page.getByTestId("aviso-funil")).toContainText("Portal salvo.");
 
   await page.goto(`/liame/entidades/${entidadeId}?etapa=2`);
-  await page.getByRole("button", { name: "Importar de documento" }).click();
-  await page.getByLabel("Onde importar").selectOption({ label: "Unidade nova (criar a partir do documento)" });
+  // Importar a partir da própria linha: o destino vem do botão clicado (Corporativo, unidade).
+  await page.getByRole("button", { name: "Importar documento do Corporativo" }).click();
+  await expect(page.getByTestId("explica-destino")).toContainText("Para: Corporativo");
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  // Unidade nova a partir do documento: botão no painel ao lado.
+  await page.getByRole("button", { name: "Importar documento para uma unidade nova" }).click();
+  await expect(page.getByTestId("explica-destino")).toContainText("Para: Unidade nova");
 
   // B1: PDF com CPF é barrado no navegador, antes de qualquer envio.
   await page.getByLabel("Escolher arquivos para importar").setInputFiles({
@@ -891,16 +958,26 @@ test("importação com IA (simulada): lê o organograma, confere e cria a unidad
   await page.getByRole("button", { name: "Tirar parte-1.pdf" }).click();
   await page.getByRole("button", { name: "Tirar parte-2.pdf" }).click();
 
-  // Organograma institucional (fictício): envio direto ao armazenamento e leitura simulada.
+  // Organograma institucional (fictício) com protocolo de assinaturas (CPF) na página 2: a página
+  // sai no navegador e o resto segue; envio direto ao armazenamento e leitura simulada.
   await page.getByLabel("Escolher arquivos para importar").setInputFiles({
     name: "organograma.pdf",
     mimeType: "application/pdf",
-    buffer: pdfComTexto(["Organograma (ficticio)", "Diretoria Geral", "Gerencia Administrativa", "Coordenacao de Compras"]),
+    buffer: pdfComPaginasDe([
+      ["Organograma (ficticio)", "Diretoria Geral", "Gerencia Administrativa", "Coordenacao de Compras"],
+      ["Protocolo de assinaturas (ficticio)", "Nome: Fulano de Tal - CPF/CNPJ: 529.982.247-25"],
+    ]),
   });
   await tela(page, "70-importar-documento");
   await page.getByRole("button", { name: "Enviar e ler" }).click();
   await expect(page).toHaveURL(/\/importacao\/[0-9a-f-]{36}$/, { timeout: 30_000 });
   await expect(page.getByText("Confira antes de gravar")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("destino-importacao")).toContainText("Destino: unidade nova");
+  await expect(page.getByTestId("paginas-retiradas")).toContainText("Página 2 retirada automaticamente por conter dados pessoais. 1 de 2 páginas usadas na leitura.");
+  await page.getByRole("region", { name: "Documento original" }).getByRole("button", { name: "Tela cheia" }).click();
+  await expect(page.getByTestId("documento-tela-cheia")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("documento-tela-cheia")).toHaveCount(0);
   await tela(page, "71-importacao-conferencia");
 
   // Conferência: unidade nova com outra sigla, Conselho fora, cargo só na unidade nova.
@@ -936,7 +1013,81 @@ test("importação com IA (simulada): lê o organograma, confere e cria a unidad
     [entidadeId],
   );
   expect(verif).toEqual([{ ok: true, paginas: 1, sem_texto: false, sinal: null }]);
+  const [arq] = await banco<{ nome: string; paginas_originais: number; paginas_retiradas: number[] }>(
+    "select f.nome, f.paginas_originais, f.paginas_retiradas from importacao_arquivo f join importacao i on i.id = f.importacao_id where i.entidade_id = $1 and i.situacao = 'aplicada'",
+    [entidadeId],
+  );
+  expect(arq).toEqual({ nome: "organograma.pdf", paginas_originais: 2, paginas_retiradas: [2] });
   expect(reg.find((r) => r.operacao === "importacao.leitura")?.depois).not.toContain("Gerência");
   await page.goto(`/liame/registro?entidade=${entidadeId}`);
   await expect(page.locator('[data-operacao="importacao.leitura"]').first()).toContainText("Liame (IA)");
+});
+
+test("importação pela linha da unidade: destino fixo; a lista acompanha a leitura e para quando o prazo vence", async ({ page }) => {
+  test.setTimeout(180_000);
+  test.skip(!entidadeId, "depende da jornada anterior");
+  const sigla = `HTI${sufixo}`;
+  const [unidade] = await banco<{ id: string }>("select id from unidade where entidade_id = $1 and sigla = $2", [entidadeId, sigla]);
+  test.skip(!unidade, "depende da importação anterior");
+  await entrarEquipe(page);
+  await page.goto(`/liame/entidades/${entidadeId}?etapa=2`);
+  await page.getByRole("button", { name: `Importar documento de ${sigla}` }).click();
+  await expect(page.getByTestId("explica-destino")).toContainText(`Para: ${sigla}`);
+  await page.getByLabel("Escolher arquivos para importar").setInputFiles({
+    name: "cargos.pdf",
+    mimeType: "application/pdf",
+    buffer: pdfComTexto(["Organograma (ficticio)", "Diretoria Geral", "Gerencia de Enfermagem"]),
+  });
+  await page.getByRole("button", { name: "Enviar e ler" }).click();
+  await expect(page).toHaveURL(/\/importacao\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+  await expect(page.getByText("Confira antes de gravar")).toBeVisible({ timeout: 60_000 });
+  const importacao = page.url().split("/").pop()!;
+  const [imp] = await banco<{ unidade_id: string; criar_unidade: boolean }>("select unidade_id, criar_unidade from importacao where id = $1", [importacao]);
+  expect(imp).toEqual({ unidade_id: unidade!.id, criar_unidade: false });
+
+  // Leitura em andamento (simulada no banco): a linha muda sozinha quando termina.
+  const lendo = (segundos: number) =>
+    banco(
+      `with t as (update importacao_tentativa set prazo = now() + make_interval(secs => $2) where id = (select tentativa_atual from importacao where id = $1))
+       update importacao set situacao = 'lendo' where id = $1`,
+      [importacao, segundos],
+    );
+  await lendo(120);
+  await page.goto(`/liame/entidades/${entidadeId}?etapa=2`);
+  const linha = page.locator(`[aria-label="Importações em andamento"] li`).filter({ hasText: sigla });
+  await expect(linha).toHaveAttribute("data-importacao", "lendo");
+  await banco("update importacao set situacao = 'proposta' where id = $1", [importacao]);
+  await expect(linha).toHaveAttribute("data-importacao", "proposta", { timeout: 15_000 });
+  await expect(linha).toContainText("Pronta para conferir");
+
+  // I1 da reauditoria em dd701f6: aba oculta, a leitura termina e o prazo vence; ao voltar, uma
+  // última consulta mostra o resultado (não "interrompida").
+  const aba = (oculta: boolean) =>
+    page.evaluate((o) => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => o });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, oculta);
+  await lendo(5);
+  await page.reload();
+  await expect(linha).toHaveAttribute("data-importacao", "lendo");
+  await aba(true);
+  await banco("update importacao set situacao = 'proposta' where id = $1", [importacao]);
+  await page.waitForTimeout(7_000);
+  await expect(linha).toHaveAttribute("data-importacao", "lendo");
+  await aba(false);
+  await expect(linha).toHaveAttribute("data-importacao", "proposta", { timeout: 10_000 });
+
+  // Prazo vencido com a lista aberta: mostra "Leitura interrompida" e as consultas param.
+  await lendo(6);
+  await page.reload();
+  await expect(linha).toHaveAttribute("data-importacao", "lendo");
+  await expect(linha).toHaveAttribute("data-importacao", "interrompida", { timeout: 15_000 });
+  await expect(linha).toContainText("Leitura interrompida");
+  let consultas = 0;
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.headers()["next-action"]) consultas++;
+  });
+  await page.waitForTimeout(9_000);
+  expect(consultas).toBe(0);
+  await banco("update importacao set situacao = 'proposta' where id = $1", [importacao]);
 });

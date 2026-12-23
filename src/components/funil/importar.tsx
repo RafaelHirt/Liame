@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { adicionarArquivo, confirmarEnvio, criarImportacao } from "@/app/liame/(painel)/entidades/[id]/importacao-acoes";
 import type { UnidadeFunil } from "@/lib/implantacao";
+import { retirarPaginasComDados } from "@/lib/retirar-paginas";
 import { clienteNavegador } from "@/lib/supabase/navegador";
 import {
   LIMITE_ARQUIVO,
@@ -11,28 +12,28 @@ import {
   LIMITE_PAGINAS,
   LIMITE_TOTAL,
   type Papel,
-  sinaisDeDadosPessoais,
   TIPOS_ACEITOS,
   type TipoArquivo,
 } from "../../../supabase/functions/_shared/importacao";
 import { botaoMini, botaoPrimario, botaoSecundario, campo, dica, Erro, Janela, rotuloCampo } from "./comum";
 
 type Item = { arquivo: File; papel: Papel };
-const NOVA = "nova";
-const CORP = "corp";
+/** Destino escolhido na própria linha (Corporativo, unidade) ou "unidade nova" no painel ao lado. */
+export const NOVA = "nova";
+export const CORP = "corp";
 const MB = 1024 * 1024;
 
-async function sha256(dados: ArrayBuffer) {
-  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", dados));
+async function sha256(dados: Uint8Array) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", dados as Uint8Array<ArrayBuffer>));
   return Array.from(h, (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-/** Texto e páginas do PDF, no navegador (o arquivo não sai da máquina se for recusado). */
-async function lerPdf(dados: ArrayBuffer): Promise<{ paginas: number; texto: string }> {
-  const { getDocumentProxy, extractText } = await import("unpdf");
-  const pdf = await getDocumentProxy(new Uint8Array(dados.slice(0)));
-  const { totalPages, text } = await extractText(pdf, { mergePages: true });
-  return { paginas: totalPages, texto: text };
+/** Para onde vai o que a IA ler: título da janela e explicação curta (destino padrão). */
+function sobreDestino(destino: string, unidades: UnidadeFunil[]): { titulo: string; texto: string } {
+  if (destino === CORP) return { titulo: "Corporativo", texto: "As caixas e os cargos lidos entram no Corporativo (a sede da entidade). Na conferência dá para ajustar." };
+  if (destino === NOVA) return { titulo: "Unidade nova", texto: "O Liame cria a unidade com o nome lido no documento, e as caixas e os cargos entram nela." };
+  const u = unidades.find((x) => x.id === destino);
+  return { titulo: u ? `${u.sigla} · ${u.nome}` : "Unidade", texto: "As caixas e os cargos lidos entram nesta unidade. Na conferência dá para ajustar." };
 }
 
 /**
@@ -42,18 +43,19 @@ async function lerPdf(dados: ArrayBuffer): Promise<{ paginas: number; texto: str
 export function ImportarDocumento({
   entidadeId,
   unidades,
-  destinoInicial,
+  destino,
   aberta,
   aoFechar,
 }: {
   entidadeId: string;
   unidades: UnidadeFunil[];
-  destinoInicial: string | null;
+  /** Corporativo (CORP), id da unidade ou unidade nova (NOVA): vem do botão clicado. */
+  destino: string;
   aberta: boolean;
   aoFechar: () => void;
 }) {
   const router = useRouter();
-  const [destino, setDestino] = useState(destinoInicial ?? CORP);
+  const sobre = sobreDestino(destino, unidades);
   const [itens, setItens] = useState<Item[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [etapa, setEtapa] = useState<string | null>(null);
@@ -77,25 +79,38 @@ export function ImportarDocumento({
     try {
       // 1. Conferência no navegador (aviso imediato; o servidor confere de novo os bytes armazenados).
       setEtapa("Conferindo os arquivos…");
-      const preparados: { item: Item; dados: ArrayBuffer; hash: string }[] = [];
+      const preparados: { item: Item; dados: Uint8Array; hash: string; paginas?: { originais: number; retiradas: number[] } }[] = [];
       for (const item of itens) {
-        const dados = await item.arquivo.arrayBuffer();
+        let dados: Uint8Array = new Uint8Array(await item.arquivo.arrayBuffer());
+        let paginas: { originais: number; retiradas: number[] } | undefined;
         if (item.arquivo.type === "application/pdf") {
-          let lido: { paginas: number; texto: string };
+          // Páginas com dados pessoais (ex.: protocolo de assinaturas com CPF) saem aqui, antes do
+          // envio, num PDF novo e conferido; o resto do documento segue. A conferência mostra quais
+          // páginas saíram.
+          let r: Awaited<ReturnType<typeof retirarPaginasComDados>>;
           try {
-            lido = await lerPdf(dados);
+            r = await retirarPaginasComDados(dados);
           } catch {
             return setErro(`${item.arquivo.name}: não consegui abrir este PDF (protegido por senha ou corrompido).`);
           }
-          if (lido.paginas > LIMITE_PAGINAS) {
-            return setErro(`${item.arquivo.name}: ${lido.paginas} páginas. Envie só as páginas do organograma ou do plano de cargos (até ${LIMITE_PAGINAS}).`);
+          if (!r.ok && r.motivo === "retirada_incompleta") {
+            return setErro(`${item.arquivo.name}: não consegui retirar com segurança as páginas com dados pessoais. Envie o arquivo sem essas páginas.`);
           }
-          const sinal = sinaisDeDadosPessoais(lido.texto);
-          if (sinal) {
-            return setErro(`${item.arquivo.name} parece ter dados pessoais (${sinal}). Envie a versão institucional, sem dados de pessoas.`);
+          if (!r.ok) {
+            return setErro(
+              r.pagina
+                ? `${item.arquivo.name}: a página ${r.pagina} parece ter ${r.sinal} de pessoa identificada. Envie o arquivo sem essa página.`
+                : `${item.arquivo.name} parece ter dados pessoais (${r.sinal}). Envie a versão institucional, sem dados de pessoas.`,
+            );
           }
+          if (r.paginas > LIMITE_PAGINAS) {
+            return setErro(`${item.arquivo.name}: ${r.paginas} páginas. Envie só as páginas do organograma ou do plano de cargos (até ${LIMITE_PAGINAS}).`);
+          }
+          dados = r.bytes;
+          if (r.retiradas.length) paginas = { originais: r.paginasOriginais, retiradas: r.retiradas.map((x) => x.pagina) };
         }
-        preparados.push({ item, dados, hash: await sha256(dados) });
+        if (dados.byteLength > LIMITE_ARQUIVO) return setErro(`${item.arquivo.name}: cada arquivo pode ter até 20 MB.`);
+        preparados.push({ item, dados, hash: await sha256(dados), paginas });
       }
       // 2. Registro no banco (que define os caminhos) e envio direto ao armazenamento privado.
       setEtapa("Enviando…");
@@ -112,7 +127,9 @@ export function ImportarDocumento({
           papel: p.item.papel,
           nome: p.item.arquivo.name,
           tipo: p.item.arquivo.type,
-          bytes: p.item.arquivo.size,
+          bytes: p.dados.byteLength,
+          paginas_originais: p.paginas?.originais,
+          paginas_retiradas: p.paginas?.retiradas,
           sha256: p.hash,
         });
         if (!reg.ok || !reg.caminho) return setErro(reg.ok ? "Não foi possível registrar o arquivo." : reg.mensagem);
@@ -141,20 +158,10 @@ export function ImportarDocumento({
 
   return (
     <Janela aberta={aberta} aoFechar={aoFechar} titulo="Importar de documento" subtitulo="A IA lê o organograma e o plano de cargos; você confere antes de gravar." largura="38rem">
-      <label className={rotuloCampo}>
-        Onde
-        <select value={destino} onChange={(e) => setDestino(e.target.value)} className={campo} aria-label="Onde importar">
-          <option value={CORP}>Corporativo</option>
-          {unidades
-            .filter((u) => u.ativa)
-            .map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.sigla} · {u.nome}
-              </option>
-            ))}
-          <option value={NOVA}>Unidade nova (criar a partir do documento)</option>
-        </select>
-      </label>
+      <div className="rounded-lg border border-marca/30 bg-marca-suave/40 px-3 py-2" data-testid="explica-destino">
+        <p className="text-sm font-semibold">Para: {sobre.titulo}</p>
+        <p className={dica}>{sobre.texto}</p>
+      </div>
 
       <div className="flex flex-col gap-2">
         <span className={rotuloCampo}>Arquivos (PDF, PNG, JPG ou WEBP · até 20 MB cada)</span>

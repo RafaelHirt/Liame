@@ -228,3 +228,9 @@ export function situacaoNaTela(
   if (tentativa?.situacao === "falhou") return { tipo: situacao, falha: tentativa.falha_tipo ?? "tecnica" };
   return { tipo: situacao, falha: null };
 }
+
+/** Prazo da tentativa atual (o PostgREST devolve o embutido como objeto ou lista). */
+export function prazoDe(t: unknown): string | null {
+  const x = Array.isArray(t) ? t[0] : t;
+  return x && typeof x === "object" && typeof (x as { prazo?: unknown }).prazo === "string" ? (x as { prazo: string }).prazo : null;
+}

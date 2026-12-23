@@ -51,7 +51,15 @@ export type DadosConferencia = {
   tentativa: { situacao: string; prazo: string; falha_tipo: FalhaLeitura | null } | null;
   unidades: { id: string; sigla: string; nome: string }[];
   areas: AreaRef[];
-  arquivos: { id: string; papel: "organograma" | "cargos"; nome: string; tipo: string; url: string }[];
+  arquivos: {
+    id: string;
+    papel: "organograma" | "cargos";
+    nome: string;
+    tipo: string;
+    url: string;
+    paginasOriginais?: number | null;
+    paginasRetiradas?: number[];
+  }[];
 };
 
 const CONSELHO = /conselho|assembleia|comit[eê]|ouvidoria|auditoria|consultori/i;
@@ -72,6 +80,13 @@ export function ConferenciaImportacao({ dados }: { dados: DadosConferencia }) {
       <div>
         <p className="font-mono text-xs uppercase tracking-wider text-apagado">Importar de documento · {dados.entidade.sigla}</p>
         <h1 className="text-2xl font-semibold tracking-tight">{titulo}</h1>
+        <p className="text-sm text-apagado" data-testid="destino-importacao">
+          {imp.destino.tipo === "corporativo"
+            ? "Destino: Corporativo. As caixas e os cargos entram na sede da entidade, não numa unidade."
+            : imp.destino.tipo === "nova_unidade"
+              ? "Destino: unidade nova, criada com o nome lido no documento."
+              : `Destino: unidade ${titulo}. As caixas e os cargos entram nela, não no Corporativo.`}
+        </p>
       </div>
       {imp.situacao === "proposta" && imp.proposta ? (
         <>
@@ -171,6 +186,14 @@ function Andamento({ dados, tipo, falha }: { dados: DadosConferencia; tipo: Situ
 function Documento({ arquivos }: { arquivos: DadosConferencia["arquivos"] }) {
   const [atual, setAtual] = useState(0);
   const [zoom, setZoom] = useState(1);
+  // Tela cheia para ler o documento com folga (pedido do Rafael: aproveitar a tela).
+  const [cheia, setCheia] = useState(false);
+  useEffect(() => {
+    if (!cheia) return;
+    const tecla = (e: KeyboardEvent) => e.key === "Escape" && setCheia(false);
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [cheia]);
   // I6 da auditoria do PR #13: cada carga do documento registra um acesso. O Next mantém a tela
   // anterior montada e oculta; os efeitos dela param ao ocultar, e o documento sai junto, para não
   // ser buscado de novo sem ninguém ver.
@@ -185,7 +208,7 @@ function Documento({ arquivos }: { arquivos: DadosConferencia["arquivos"] }) {
   const a = arquivos[atual];
   if (!a) return <p className={dica}>O documento original não está mais disponível.</p>;
   return (
-    <div className="flex flex-col gap-2">
+    <div className={`flex flex-col gap-2 ${cheia ? "fixed inset-0 z-40 bg-papel p-4" : ""}`} data-testid={cheia ? "documento-tela-cheia" : undefined}>
       <div className="flex flex-wrap items-center gap-1.5">
         {arquivos.length > 1 &&
           arquivos.map((x, n) => (
@@ -206,8 +229,19 @@ function Documento({ arquivos }: { arquivos: DadosConferencia["arquivos"] }) {
             </button>
           </span>
         )}
+        <button type="button" className={`${botaoMini} ${a.tipo === "application/pdf" ? "ml-auto" : ""}`} onClick={() => setCheia(!cheia)} aria-pressed={cheia}>
+          {cheia ? "Sair da tela cheia" : "Tela cheia"}
+        </button>
       </div>
-      <div className="h-[70vh] overflow-auto rounded-lg border border-linha bg-papel">
+      {!!a.paginasRetiradas?.length && a.paginasOriginais && (
+        // S1 da auditoria do PR #14: quais páginas saíram no navegador, sem botão nem confirmação.
+        <p className={dica} data-testid="paginas-retiradas">
+          {a.paginasRetiradas.length === 1 ? "Página" : "Páginas"} {a.paginasRetiradas.join(", ")}{" "}
+          {a.paginasRetiradas.length === 1 ? "retirada" : "retiradas"} automaticamente por conter dados pessoais.{" "}
+          {a.paginasOriginais - a.paginasRetiradas.length} de {a.paginasOriginais} páginas usadas na leitura.
+        </p>
+      )}
+      <div className={`${cheia ? "min-h-0 flex-1" : "h-[70vh]"} overflow-auto rounded-lg border border-linha bg-papel`}>
         {!visivel ? null : a.tipo === "application/pdf" ? (
           <iframe src={a.url} title={a.nome} className="size-full" />
         ) : (
@@ -306,7 +340,7 @@ function Editor({ dados, proposta }: { dados: DadosConferencia; proposta: Propos
       )}
       {imp.reaproveitada && <p className={dica}>Leitura reaproveitada de uma importação anterior com os mesmos arquivos.</p>}
       <div className="flex flex-wrap items-start gap-5">
-        <section className={`${cartao} flex min-w-0 flex-[1_1_340px] flex-col gap-3 p-4 lg:sticky lg:top-4`} aria-label="Documento original">
+        <section className={`${cartao} flex min-w-0 flex-[1_1_480px] flex-col gap-3 p-4 lg:sticky lg:top-4`} aria-label="Documento original">
           <p className="text-sm font-semibold">Documento original</p>
           <Documento arquivos={dados.arquivos} />
         </section>
