@@ -87,6 +87,9 @@ test.describe.serial("entrada simulada", () => {
       // Trabalhando pela GEMOD: nada da Entrada, nem pelo endereço com o perfil da GEMOD.
       await page.goto(`/processos?como=${GEMOD_JULIANA}`);
       await expect(menu(page).getByRole("link", { name: /^Entrada/ })).toHaveCount(0);
+      // ?como= que não é perfil da pessoa: recusa, sem escolher outro perfil por ela.
+      await page.goto("/entrada?como=00000000-0000-4000-8000-000000000000");
+      await expect(page.getByText(/A Entrada é do protocolo central/)).toBeVisible();
       await page.goto(`/entrada?como=${GEMOD_JULIANA}`);
       await expect(page.getByText(/A Entrada é do protocolo central/)).toBeVisible();
       await expect(page.getByTestId("entrada")).toHaveCount(0);
@@ -103,7 +106,8 @@ test.describe.serial("entrada simulada", () => {
   test("o protocolo recebe, abre (acesso registrado) e inicia o processo já preenchido", async ({ page }) => {
     await entrar(page, "marta@hmtj.liame.test");
     await simular(page, assunto, texto);
-    await expect(menu(page).getByRole("link", { name: /^Entrada/ })).toBeVisible();
+    // O número de novas vem pelo perfil da tela (I6 da reauditoria).
+    await expect(menu(page).getByRole("link", { name: /^Entrada/ }).getByLabel(/\d+ novas/)).toBeVisible();
     const item = page.getByTestId("entrada").locator("li", { hasText: assunto });
     await expect(item).toContainText("Para: HEAL");
     // Filtro por unidade (I3): "Não informada" esconde; HEAL mostra.
@@ -133,8 +137,24 @@ test.describe.serial("entrada simulada", () => {
     await expect(page.getByLabel("Texto do documento").filter({ visible: true })).toHaveValue(texto);
     await expect(page.getByLabel("Texto do documento").filter({ visible: true })).toHaveAttribute("readonly", "");
     await expect(page.getByLabel("Recebido em").filter({ visible: true })).toHaveAttribute("readonly", "");
-    await page.getByRole("checkbox", { name: "Providências: HMTJ/HEAL/GEMOD" }).check();
+    await page.getByRole("checkbox", { name: "Providências: HMTJ/HEAL/GEMOD" }).filter({ visible: true }).check();
+    await page.getByLabel("Prazo em dias").filter({ visible: true }).fill("10");
+    // mensagem_id adulterado: recusa, sem criar processo sem vínculo (I5).
+    // O campo é controlado pelo React: a adulteração é feita na requisição da ação.
+    const original = await page.locator('input[name="mensagem_id"]').last().inputValue();
+    await page.route("**/processos/novo**", async (rota) => {
+      const corpo = rota.request().postData();
+      if (rota.request().method() !== "POST" || !corpo?.includes(original)) return rota.continue();
+      await rota.continue({ postData: corpo.split(original).join("nao-e-uuid") });
+    });
+    await page.getByRole("button", { name: "Iniciar processo" }).filter({ visible: true }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Mensagem não encontrada." })).toBeVisible();
+    expect(await banco("select 1 from processo where assunto = $1", [assunto])).toHaveLength(0);
+    await page.unrouteAll();
+    // Depois de uma recusa o React limpa o formulário: escolhe de novo.
     // A navegação no cliente deixa a tela anterior montada (oculta): só o que está visível.
+    await page.locator('select[name="unidade_id"]').filter({ visible: true }).selectOption(HEAL);
+    await page.getByRole("checkbox", { name: "Providências: HMTJ/HEAL/GEMOD" }).filter({ visible: true }).check();
     await page.getByLabel("Prazo em dias").filter({ visible: true }).fill("10");
     await page.getByRole("button", { name: "Iniciar processo" }).filter({ visible: true }).click();
     await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}/);

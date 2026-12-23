@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diaDaMensagem, itemEntrada, situacaoDaBusca, textoPara, textoSituacao } from "./entrada";
+import { diaDaMensagem, itemEntrada, perfilQueConta, situacaoDaBusca, textoPara, textoSituacao } from "./entrada";
 
 describe("entrada simulada", () => {
   it("dia da mensagem no fuso de São Paulo", () => {
@@ -16,12 +16,16 @@ describe("entrada simulada", () => {
     expect(textoSituacao({ situacao: "nova", motivo: null, processo: null })).toBe("Nova");
   });
 
-  it("menu: Entrada só no perfil em uso que confere", () => {
-    const e = { perfis: ["p-direx", "p-admin"], novas: 3 };
+  it("menu: Entrada só no perfil em uso que confere; contador só por ele", () => {
+    const e = { perfis: ["p-direx", "p-admin"] };
     expect(itemEntrada(null, null)).toBeNull();
-    expect(itemEntrada({ perfis: [], novas: 0 }, null)).toBeNull();
-    expect(itemEntrada(e, "p-gemod")).toBeNull();
-    expect(itemEntrada(e, "p-admin")).toEqual({ href: "/entrada?como=p-admin", rotulo: "Entrada", contador: 3 });
-    expect(itemEntrada(e, null)?.href).toBe("/entrada?como=p-direx");
+    expect(itemEntrada({ perfis: [] }, null)).toBeNull();
+    expect(itemEntrada(e, "p-gemod", 3)).toBeNull();
+    expect(itemEntrada(e, "p-admin", 3)).toEqual({ href: "/entrada?como=p-admin", rotulo: "Entrada", contador: 3 });
+    // Tela sem perfil: o item leva o primeiro perfil, sem número.
+    expect(itemEntrada(e, null, 3)).toEqual({ href: "/entrada?como=p-direx", rotulo: "Entrada" });
+    expect(perfilQueConta(e, "p-gemod")).toBeNull();
+    expect(perfilQueConta(e, null)).toBeNull();
+    expect(perfilQueConta(e, "p-direx")).toBe("p-direx");
   });
 });

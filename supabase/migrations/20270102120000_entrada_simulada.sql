@@ -151,10 +151,12 @@ revoke all on function privado.caixa_do_protocolo(uuid) from public;
 -- perfil sem área nunca "coincide" com o nulo (B1 da auditoria do PR #20).
 create function privado.pode_conferir_perfil(p public.perfil) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select privado.perfil_vigente(p, 'operacao')
+  -- coalesce: sem protocolo efetivo, a comparação dá NULL, e quem testa com "if not" deixaria passar
+  -- (B1 da reauditoria do PR #20). O resultado é sempre true ou false.
+  select coalesce(privado.perfil_vigente(p, 'operacao')
      and (p.papel = 'admin_entidade'
           or (p.papel in ('diretor', 'area') and p.area_id is not null
-              and p.area_id = privado.caixa_do_protocolo(p.entidade_id)))
+              and p.area_id = privado.caixa_do_protocolo(p.entidade_id))), false)
 $$;
 revoke all on function privado.pode_conferir_perfil(public.perfil) from public;
 
@@ -404,7 +406,7 @@ begin
   if not found then
     raise exception 'Mensagem não encontrada' using errcode = 'check_violation', hint = 'mensagem_invalida';
   end if;
-  if not privado.pode_conferir_perfil(v_perfil) then
+  if privado.pode_conferir_perfil(v_perfil) is not true then
     raise exception 'Só o protocolo e a administração tratam a Entrada' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
   end if;
   if m.situacao <> 'nova' then

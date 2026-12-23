@@ -57,16 +57,12 @@ async function Topo() {
 
 async function NavegacaoDaSessao() {
   const s = await obterSessao({ uso: "estrutura" });
-  // Entrada simulada: perfis da pessoa que conferem (null quando desligada) e as novas, contadas
-  // pelo perfil em uso (o primeiro deles; a contagem é a mesma para todos).
+  // Entrada simulada: só os perfis da pessoa que conferem (null quando desligada). O número de novas
+  // é buscado pelo menu com o perfil da tela (I6 da reauditoria do PR #20).
   const supabase = await criarClienteServidor();
   const { data: perfis } = await supabase.rpc("entrada_perfis", { p_entidade: s.entidade.id });
-  let entrada: EntradaDoMenu = null;
   const lista = (perfis as string[] | null) ?? [];
-  if (lista.length > 0) {
-    const { data: novas } = await (await criarClienteServidor(lista[0])).rpc("entrada_novas", { p_entidade: s.entidade.id });
-    entrada = { perfis: lista, novas: (novas as number | null) ?? 0 };
-  }
+  const entrada: EntradaDoMenu = lista.length > 0 ? { perfis: lista } : null;
   return <Navegacao soEstrutura={s.entidade.situacao !== "ativa"} entrada={entrada} />;
 }
 

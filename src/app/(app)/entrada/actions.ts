@@ -72,3 +72,16 @@ export async function marcarNaoProcesso(_: EstadoForm, dados: FormData): Promise
   refresh();
   return { ok: true, mensagem: "Registrado: não é processo." };
 }
+
+/**
+ * Número de novas para o menu, pelo perfil da tela (I6 da reauditoria do PR #20). O banco confere
+ * que é o perfil em uso e que ele confere; senão null.
+ */
+export async function contarNovas(perfilId: string): Promise<number | null> {
+  const r = z.uuid().safeParse(perfilId);
+  if (!r.success) return null;
+  const s = await obterSessao();
+  if (!s.perfisNaEntidade.some((p) => p.id === r.data)) return null;
+  const { data } = await (await criarClienteServidor(r.data)).rpc("entrada_novas", { p_entidade: s.entidade.id });
+  return (data as number | null) ?? null;
+}

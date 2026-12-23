@@ -265,8 +265,10 @@ Senha de todos: `LiameDemo2026`.
   permissões da caixa máxima, e só com a simulação ligada); a caixa efetiva segue `resolver_caixas`.
   Confere quem está lotado (com área não nula) na caixa efetiva do protocolo e a administração
   (`privado.pode_conferir_perfil`), sempre **pelo perfil em uso** (`privado.pode_conferir` usa
-  `perfil_em_uso()`; nunca a soma dos perfis). As telas da Entrada levam `?como=`; o menu mostra a
-  Entrada só quando a tela está num perfil de `entrada_perfis` (`itemEntrada`). Seletores da caixa do
+  `perfil_em_uso()`; nunca a soma dos perfis; `pode_conferir_perfil` nunca devolve NULL e o
+  tratamento recusa tudo que não for `true`). As telas da Entrada levam `?como=` (inválido = recusa,
+  nunca outro perfil); o menu mostra a Entrada só quando a tela está num perfil de `entrada_perfis`
+  (`itemEntrada`) e conta as novas só por esse perfil (`contarNovas`). Seletores da caixa do
   protocolo e telas de simular somem com a simulação desligada (`entrada_simulada_ligada`). Limites
   da mensagem iguais aos do Iniciar processo (assunto 200, número 80); filtro por unidade
   (`p_unidade`/`p_sem_unidade`).

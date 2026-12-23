@@ -71,14 +71,24 @@ export function textoSituacao(m: Pick<MensagemResumo, "situacao" | "motivo" | "p
 }
 
 /**
- * Entrada no menu: perfis da pessoa que conferem e o número de novas. O item aparece só quando a
- * tela está num desses perfis (perfil em uso, B2 da auditoria do PR #20) ou, numa tela sem perfil,
- * com o primeiro deles; o endereço leva o perfil.
+ * Entrada no menu: perfis da pessoa que conferem (só ids, sem dado de mensagem). O item aparece só
+ * quando a tela está num desses perfis (perfil em uso, B2 da auditoria do PR #20) ou, numa tela sem
+ * perfil, com o primeiro deles; o endereço leva o perfil. O número de novas só é buscado quando o
+ * perfil da tela confere (`contaNovas`; I6 da reauditoria), nunca por outro perfil.
  */
-export type EntradaDoMenu = { perfis: string[]; novas: number } | null;
+export type EntradaDoMenu = { perfis: string[] } | null;
 
-export function itemEntrada(entrada: EntradaDoMenu, perfilDaTela: string | null) {
+export function itemEntrada(entrada: EntradaDoMenu, perfilDaTela: string | null, novas?: number | null) {
   if (!entrada || entrada.perfis.length === 0) return null;
   if (perfilDaTela && !entrada.perfis.includes(perfilDaTela)) return null;
-  return { href: `/entrada?como=${perfilDaTela ?? entrada.perfis[0]}`, rotulo: "Entrada", contador: entrada.novas };
+  return {
+    href: `/entrada?como=${perfilDaTela ?? entrada.perfis[0]}`,
+    rotulo: "Entrada",
+    ...(perfilDaTela && novas != null ? { contador: novas } : {}),
+  };
+}
+
+/** Perfil pelo qual o menu conta as novas: só o da tela, e só se ele confere. */
+export function perfilQueConta(entrada: EntradaDoMenu, perfilDaTela: string | null): string | null {
+  return entrada && perfilDaTela && entrada.perfis.includes(perfilDaTela) ? perfilDaTela : null;
 }

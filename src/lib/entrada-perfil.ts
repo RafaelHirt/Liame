@@ -11,8 +11,9 @@ export async function perfilDaEntrada(s: Sessao, como: string | null | undefined
   const { data } = await supabase.rpc("entrada_perfis", { p_entidade: s.entidade.id });
   const perfis = data as string[] | null;
   if (perfis === null) return { ligada: false, perfil: null };
-  const escolhido = como ? s.perfisNaEntidade.find((p) => p.id === como) : undefined;
-  const perfil = escolhido ?? s.perfisNaEntidade.find((p) => p.id === perfis[0]) ?? null;
+  // ?como= que não é perfil da pessoa: nenhum perfil (a tela recusa), nunca outro escolhido por nós.
+  if (como) return { ligada: true, perfil: s.perfisNaEntidade.find((p) => p.id === como) ?? null };
+  const perfil = s.perfisNaEntidade.find((p) => p.id === perfis[0]) ?? null;
   return { ligada: true, perfil };
 }
 

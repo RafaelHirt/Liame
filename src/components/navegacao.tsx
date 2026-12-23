@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { usePerfilDaTela } from "@/components/perfil-da-tela";
-import { type EntradaDoMenu, itemEntrada } from "@/lib/entrada";
+import { useEffect, useState } from "react";
+import { contarNovas } from "@/app/(app)/entrada/actions";
+import { type EntradaDoMenu, itemEntrada, perfilQueConta } from "@/lib/entrada";
 
 export type { EntradaDoMenu };
 
@@ -46,15 +48,16 @@ const GRUPOS: { titulo?: string; itens: Item[] }[] = [
 ];
 
 /** Menu com o item atual marcado. Sem pathname (pré-renderização), nenhum item fica marcado. */
-export function ListaNavegacao({ atual, soEstrutura = false, entrada = null, perfilDaTela = null }: {
+export function ListaNavegacao({ atual, soEstrutura = false, entrada = null, perfilDaTela = null, novas = null }: {
   atual: string;
   soEstrutura?: boolean;
   entrada?: EntradaDoMenu;
   perfilDaTela?: string | null;
+  novas?: number | null;
 }) {
   // Entidade em implantação (Fase 2.5a): só a estrutura, até a ativação.
   const base = soEstrutura ? GRUPOS.filter((g) => g.titulo === "Estrutura") : GRUPOS;
-  const item: Item | null = soEstrutura ? null : itemEntrada(entrada, perfilDaTela);
+  const item: Item | null = soEstrutura ? null : itemEntrada(entrada, perfilDaTela, novas);
   const grupos = item ? base.map((g, i) => (i === 0 ? { ...g, itens: [g.itens[0]!, item, ...g.itens.slice(1)] } : g)) : base;
   return (
     <nav aria-label="Principal" className="space-y-6">
@@ -101,5 +104,29 @@ export function ListaNavegacao({ atual, soEstrutura = false, entrada = null, per
 }
 
 export function Navegacao({ soEstrutura = false, entrada = null }: { soEstrutura?: boolean; entrada?: EntradaDoMenu }) {
-  return <ListaNavegacao atual={usePathname()} soEstrutura={soEstrutura} entrada={entrada} perfilDaTela={usePerfilDaTela()} />;
+  const atual = usePathname();
+  const perfilDaTela = usePerfilDaTela();
+  const quem = soEstrutura ? null : perfilQueConta(entrada, perfilDaTela);
+  const [novas, setNovas] = useState<{ perfil: string; n: number | null } | null>(null);
+  // Recontado ao trocar de tela ou de perfil; só pelo perfil da tela que confere.
+  useEffect(() => {
+    if (!quem) return;
+    let vale = true;
+    contarNovas(quem).then(
+      (n) => vale && setNovas({ perfil: quem, n }),
+      () => vale && setNovas({ perfil: quem, n: null }),
+    );
+    return () => {
+      vale = false;
+    };
+  }, [quem, atual]);
+  return (
+    <ListaNavegacao
+      atual={atual}
+      soEstrutura={soEstrutura}
+      entrada={entrada}
+      perfilDaTela={perfilDaTela}
+      novas={quem && novas?.perfil === quem ? novas.n : null}
+    />
+  );
 }

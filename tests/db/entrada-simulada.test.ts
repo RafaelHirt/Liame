@@ -348,6 +348,37 @@ describe("auditoria do PR #20", () => {
     });
   });
 
+  it("B1 (reauditoria): cadeia do protocolo vazia e perfil técnico lotado fora dela: não inicia nem descarta", async () => {
+    await cenario(async (quem) => {
+      const id = await mensagem();
+      await dono("update perfil set ativo = false where area_id = $1", [A.DIREX]);
+      expect((await dono("select privado.caixa_do_protocolo($1) as p", [HMTJ]))[0].p).toBeNull();
+      // Resultado sempre definido (nunca NULL).
+      expect((await dono("select privado.pode_conferir_perfil(p) as r from perfil p where p.id = $1", [PF.juliana]))[0].r).toBe(false);
+      await quem(U.juliana, PF.juliana);
+      await recusa(AUTUAR_MSG, [PF.juliana, id, HEAL, ID.orgao.SUPLAN, [A.HEAL_GEMOD]], "sem_permissao");
+      await recusa("select public.marcar_nao_processo($1, $2, 'duplicada')", [PF.juliana, id], "sem_permissao");
+      await recusa("select public.abrir_mensagem($1, $2)", [HMTJ, id], "sem_permissao");
+      expect(await situacao(id)).toMatchObject({ situacao: "nova", processo_id: null, motivo: null });
+      // A administração continua tratando.
+      await quem(U.marta, PF.marta);
+      expect((await c.query("select public.entrada($1) as e", [HMTJ])).rows[0].e.protocolo).toBeNull();
+    });
+  });
+
+  it("trigger da caixa do protocolo também no insert", async () => {
+    await cenario(async () => {
+      // Antes da FK: a regra do trigger recusa caixa de unidade já na criação da entidade.
+      await expect((async () => { await c.query("reset role"); await tenta("insert into entidade (sigla, nome, caixa_protocolo_id) values ('TSTX', 'Entidade fictícia', $1)", [A.HEAL_GEFIN]); })())
+        .rejects.toMatchObject({ hint: "caixa_protocolo_corporativo" });
+      // Pela requisição, entidade não é inserida direto (sem grant; criar_entidade não recebe a caixa).
+      await c.query("set local role authenticated");
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: EQUIPE, role: "authenticated", aal: "aal2" })]);
+      await expect(tenta("insert into entidade (sigla, nome, caixa_protocolo_id) values ('TSTY', 'Entidade fictícia', $1)", [A.DIREX]))
+        .rejects.toMatchObject({ code: "42501" });
+    });
+  });
+
   it("B2: a Entrada vale só para o perfil em uso, nunca pela soma dos perfis", async () => {
     await cenario(async (quem) => {
       const id = await mensagem();
