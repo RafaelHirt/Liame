@@ -236,7 +236,9 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
               {rota?.area_id && rota.efetiva_id !== undefined && rota.efetiva_id !== rota.area_id && (
                 <span className="block text-alerta">
                   {rota.efetiva_id
-                    ? `↳ ${SELO_SEM_USUARIOS}: marcamos ${areas.find((a) => a.id === rota.efetiva_id)?.caminho ?? "a área de cima"}, que recebe por ela.`
+                    ? origem?.efetiva === rota.efetiva_id
+                      ? `↳ ${SELO_SEM_USUARIOS}: marcamos ${areas.find((a) => a.id === rota.efetiva_id)?.caminho ?? "a área de cima"}, que recebe por ela.`
+                      : `↳ ${SELO_SEM_USUARIOS}: quem recebe por ela é ${areas.find((a) => a.id === rota.efetiva_id)?.caminho ?? "a área de cima"}. Valem as áreas que você marcou.`
                     : `↳ ${SELO_SEM_USUARIOS}, nem nas áreas de cima: o processo fica na sua área.`}
                 </span>
               )}

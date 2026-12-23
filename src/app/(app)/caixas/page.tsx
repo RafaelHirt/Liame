@@ -212,8 +212,8 @@ async function Conteudo({ busca }: { busca: Promise<Busca> }) {
                   </p>
                   <p className="mt-0.5 text-xs text-apagado">
                     {formatarDataHora(x.em)} · enviado por <span className="font-mono">{x.origem}</span> para{" "}
-                    {(x.pretendidas ?? []).map((p) => p.caminho ?? p.sigla ?? "?").join(", ")}: nem a caixa nem as de cima tinham pessoas
-                    habilitadas. A área de origem continua com o processo aberto.
+                    {(x.pretendidas ?? []).map((p) => p.caminho ?? p.sigla ?? "?").join(", ")}: nem a caixa nem as de cima tinham usuários
+                    habilitados. A área de origem continua com o processo aberto.
                   </p>
                 </li>
               ))}

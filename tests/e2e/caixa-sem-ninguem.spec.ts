@@ -155,6 +155,8 @@ test.describe.serial("caixa sem usuários habilitados", () => {
     await expect(page.getByTestId("destino-pretendido")).toHaveCount(1);
     await gefin.uncheck();
     await expect(page.getByTestId("destino-pretendido")).toHaveCount(0);
+    await expect(page.getByTestId("destino-sugerido")).toContainText("Valem as áreas que você marcou.");
+    await expect(page.getByTestId("destino-sugerido")).not.toContainText("marcamos");
     await page.getByRole("checkbox", { name: "Providências: HMTJ/HCRI/GAS" }).check();
     await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
     await page.getByLabel("Assunto").fill(`Sugestão desmarcada (teste ${sigla})`);
