@@ -131,7 +131,7 @@ create function privado.resolver_caixas(p_entidade uuid, p_areas uuid[], p_simul
 returns setof privado.resolucao
 language sql stable security definer set search_path = '' as $$
   with recursive
-  alvo as (
+  alvo as materialized (
     select a.id, a.unidade_id from public.area a where a.id = any (p_areas) and a.entidade_id = p_entidade
   ),
   subida (pretendida, area, nivel, visitadas) as (
@@ -166,7 +166,7 @@ language sql stable security definer set search_path = '' as $$
     join public.entidade e on e.id = p_entidade
     left join public.unidade u on u.id = p.unidade_id
   ),
-  com_alguem as (
+  com_alguem as materialized (
     select x.id from privado.areas_com_alguem(
       array(select distinct c.area from candidatas c where c.area is not null), p_simular) as x(id)
   ),
@@ -856,6 +856,10 @@ begin
   if p_tipo = 'oficio_resposta' and v_perfil.area_id is distinct from privado.caixa_que_responde(v_proc.id) then
     raise exception 'Só a diretoria da unidade responde ao órgão (ou a caixa máxima, enquanto a diretoria estiver sem pessoas habilitadas)'
       using errcode = 'insufficient_privilege', hint = 'so_diretoria_responde';
+  end if;
+  -- Só quem responde e tem o processo aberto para providências (ciência não basta), como na finalização.
+  if p_tipo = 'oficio_resposta' and not privado.pode_comandar(v_perfil, v_proc) then
+    raise exception 'O processo não está aberto para providências na sua área' using errcode = 'insufficient_privilege', hint = 'nao_aberto_na_area';
   end if;
   if char_length(btrim(coalesce(p_texto, ''))) < 3 then
     raise exception 'Escreva o texto antes de salvar' using errcode = 'check_violation', hint = 'texto_vazio';
