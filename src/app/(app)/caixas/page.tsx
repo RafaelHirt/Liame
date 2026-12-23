@@ -5,6 +5,8 @@ import { Cabecalho, Caminho, Carregando, Cartao, Selo } from "@/components/ui";
 import { formatarDataHora } from "@/lib/formato";
 import {
   NOME_PAINEL,
+  rotuloDoFiltro,
+  unidadesDoFiltro,
   type Pagina,
   type PainelCaixas,
   faixaDaPagina,
@@ -79,7 +81,8 @@ async function Conteudo({ busca }: { busca: Promise<Busca> }) {
   const caixas = [...painel.caixas].sort((x, y) => (pendenciasDaCaixa(y) > 0 ? 1 : 0) - (pendenciasDaCaixa(x) > 0 ? 1 : 0));
   const resumo = painel.resumo_unidades;
   const filtradas = painel.substituicoes.itens;
-  const siglaFiltro = resumo.find((u) => u.id === unidadeFiltro)?.sigla;
+  const filtro = unidadesDoFiltro(painel);
+  const siglaFiltro = filtro.find((u) => u.id === unidadeFiltro)?.sigla;
   const aqui = linkPainel({ unidade: unidadeFiltro, sub: pagSub, nao: pagNao });
 
   return (
@@ -87,12 +90,12 @@ async function Conteudo({ busca }: { busca: Promise<Busca> }) {
       <Cabecalho
         contexto={s.entidade.sigla}
         titulo={NOME_PAINEL}
-        descricao="Uma caixa sem pessoas habilitadas não recebe: o que iria para ela vai para a área de cima. Os processos que já estavam nela não se movem sozinhos."
+        descricao="Uma caixa sem usuários habilitados não recebe: o que iria para ela vai para a área de cima. Os processos que já estavam nela não se movem sozinhos."
       />
       <div className="space-y-6">
-        <Cartao titulo="Caixas sem pessoas habilitadas">
+        <Cartao titulo="Caixas agora">
           {caixas.length === 0 ? (
-            <p className="text-sm text-apagado">Todas as caixas ativas têm pessoas habilitadas.</p>
+            <p className="text-sm text-apagado">Todas as caixas ativas têm usuários habilitados.</p>
           ) : (
             <ul className="divide-y divide-linha-2" data-testid="caixas-vazias">
               {caixas.map((c) => (
@@ -127,31 +130,33 @@ async function Conteudo({ busca }: { busca: Promise<Busca> }) {
           )}
         </Cartao>
 
+        {(filtro.length > 0 || unidadeFiltro) && (
+          <nav aria-label="Filtrar por unidade" className="flex flex-wrap gap-2 text-sm" data-testid="filtro-unidades">
+            <Link
+              href={linkPainel({})}
+              aria-current={!unidadeFiltro ? "page" : undefined}
+              className="rounded-full border border-linha px-3 py-1 aria-[current=page]:border-marca aria-[current=page]:bg-marca-suave"
+            >
+              Todas
+            </Link>
+            {filtro.map((u) => (
+              <Link
+                key={u.id}
+                href={linkPainel({ unidade: u.id })}
+                aria-current={unidadeFiltro === u.id ? "page" : undefined}
+                className="rounded-full border border-linha px-3 py-1 aria-[current=page]:border-marca aria-[current=page]:bg-marca-suave"
+              >
+                {rotuloDoFiltro(u)}
+              </Link>
+            ))}
+          </nav>
+        )}
+
         <Cartao titulo="Recebidos no lugar de outra caixa">
           {resumo.length === 0 && !unidadeFiltro ? (
             <p className="text-sm text-apagado">Nenhum processo aberto foi recebido em substituição.</p>
           ) : (
             <>
-              <nav aria-label="Filtrar por unidade" className="mb-3 flex flex-wrap gap-2 text-sm">
-                <Link
-                  href={linkPainel({})}
-                  aria-current={!unidadeFiltro ? "page" : undefined}
-                  className="rounded-full border border-linha px-3 py-1 aria-[current=page]:border-marca aria-[current=page]:bg-marca-suave"
-                >
-                  Todas
-                </Link>
-                {resumo.map((u) => (
-                  <Link
-                    key={u.id}
-                    href={linkPainel({ unidade: u.id })}
-                    aria-current={unidadeFiltro === u.id ? "page" : undefined}
-                    className="rounded-full border border-linha px-3 py-1 aria-[current=page]:border-marca aria-[current=page]:bg-marca-suave"
-                  >
-                    {u.sigla} · {u.total}
-                    {u.prontos > 0 && ` (${u.prontos} já podem voltar)`}
-                  </Link>
-                ))}
-              </nav>
               {filtradas.length === 0 && <p className="text-sm text-apagado">Nenhum processo desta unidade foi recebido em substituição.</p>}
               <ul className="divide-y divide-linha-2" data-testid="substituicoes">
                 {filtradas.map((x) => (
@@ -172,7 +177,7 @@ async function Conteudo({ busca }: { busca: Promise<Busca> }) {
                           · já pode ir para <span className="font-mono">{x.iria_agora.caminho}</span>
                         </>
                       ) : (
-                        " · a caixa de origem continua sem pessoas habilitadas"
+                        " · a caixa de origem continua sem usuários habilitados"
                       )}
                     </p>
                   </li>

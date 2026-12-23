@@ -55,7 +55,7 @@ export type LinhaArea = {
   recebida_em: string | null;
   atribuida_a: string | null;
   atribuida_nome: string | null;
-  /** A passagem atual chegou no lugar desta caixa, que estava sem pessoas habilitadas. */
+  /** A passagem atual chegou no lugar desta caixa, que estava sem usuários habilitados. */
   substitui_area_id: string | null;
 };
 

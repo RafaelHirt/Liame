@@ -139,6 +139,33 @@ test.describe.serial("caixa sem usuários habilitados", () => {
     await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}/);
     const p = new URL(page.url()).pathname.split("/").pop()!;
     expect(await providencias(p)).toEqual(["GEFIN"]);
+    // B3 da reauditoria: o servidor recebeu a caixa do tema e registrou a substituição.
+    expect(await banco("select pa.substitui_area_id from processo_area pa join area a on a.id = pa.area_id where pa.processo_id = $1 and a.sigla = 'GEFIN'", [p]))
+      .toEqual([{ substitui_area_id: area }]);
+    await expect(page.getByText(new RegExp(`porque \\S*${sigla} ainda não tem usuários habilitados`)).first()).toBeVisible();
+  });
+
+  test("desmarcar a caixa que a sugestão marcou: vale a escolha da pessoa, sem substituição", async ({ page }) => {
+    await entrar(page, "marta@hmtj.liame.test");
+    await page.goto(`/processos/novo?como=${MARTA_DIREX}`);
+    await page.locator('select[name="unidade_id"]').selectOption(HCRI);
+    await page.getByLabel("Tema (opcional)").selectOption({ label: "Financeiro" });
+    const gefin = page.getByRole("checkbox", { name: "Providências: HMTJ/HCRI/GEFIN" });
+    await expect(gefin).toBeChecked();
+    await expect(page.getByTestId("destino-pretendido")).toHaveCount(1);
+    await gefin.uncheck();
+    await expect(page.getByTestId("destino-pretendido")).toHaveCount(0);
+    await page.getByRole("checkbox", { name: "Providências: HMTJ/HCRI/GAS" }).check();
+    await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
+    await page.getByLabel("Assunto").fill(`Sugestão desmarcada (teste ${sigla})`);
+    await page.getByLabel("Texto do documento").fill("Ofício fictício do teste da caixa sem usuários habilitados.");
+    await page.getByLabel("Prazo em dias").fill("10");
+    await page.getByRole("button", { name: "Iniciar processo" }).click();
+    await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}/);
+    const p = new URL(page.url()).pathname.split("/").pop()!;
+    expect(await providencias(p)).toEqual(["GAS"]);
+    expect(await banco("select count(*)::int as n from processo_area where processo_id = $1 and substitui_area_id is not null", [p]))
+      .toEqual([{ n: 0 }]);
   });
 
   test("com a primeira pessoa habilitada, a caixa volta a receber e sai do painel", async ({ page }) => {

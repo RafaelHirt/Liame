@@ -671,10 +671,14 @@ begin
       perform privado.entregar(v_proc, privado.pretendida_de(
         array(select r from unnest(v_res) r where r.pretendida = any (v_cumprir)), v_area), v_area, 'providencias');
     else
-      -- Já aberta lá: o processo chega de novo (nova passagem, em vermelho).
-      update public.processo_area set ciclo = ciclo + 1, papel = 'providencias',
-        substitui_area_id = (select case when p is distinct from v_area then p end
-                             from privado.pretendida_de(array(select r from unnest(v_res) r where r.pretendida = any (v_cumprir)), v_area) p)
+      -- Já aberta lá: o processo chega de novo (nova passagem, em vermelho). Como em entregar, a
+      -- passagem nova (que zera a marca) e a substituição são gravadas em duas alterações: uma
+      -- segunda devolução no lugar da mesma caixa mantém a marca (I4 da reauditoria do PR #17).
+      update public.processo_area set ciclo = ciclo + 1, papel = 'providencias'
+      where processo_id = v_proc.id and area_id = v_area;
+      update public.processo_area
+      set substitui_area_id = (select case when p is distinct from v_area then p end
+                               from privado.pretendida_de(array(select r from unnest(v_res) r where r.pretendida = any (v_cumprir)), v_area) p)
       where processo_id = v_proc.id and area_id = v_area;
     end if;
   end loop;
@@ -1197,6 +1201,7 @@ declare
   v_resumo jsonb;
   v_nao jsonb;
   v_nao_total integer;
+  v_resumo_nao jsonb;
 begin
   if not v_admin then
     v_unidades := array(select x from privado.unidades_monitoradas() x
@@ -1206,7 +1211,7 @@ begin
     end if;
   end if;
   if not exists (select 1 from public.entidade e where e.id = p_entidade and e.situacao = 'ativa') then
-    return jsonb_build_object('caixas', '[]'::jsonb, 'resumo_unidades', '[]'::jsonb,
+    return jsonb_build_object('caixas', '[]'::jsonb, 'resumo_unidades', '[]'::jsonb, 'resumo_nao_entregues', '[]'::jsonb,
       'substituicoes', jsonb_build_object('itens', '[]'::jsonb, 'total', 0, 'pagina', 1, 'por_pagina', v_tam),
       'nao_entregues', jsonb_build_object('itens', '[]'::jsonb, 'total', 0, 'pagina', 1, 'por_pagina', v_tam));
   end if;
@@ -1291,34 +1296,51 @@ begin
     select pd.* from pend pd
     join public.processo p on p.id = pd.processo_id
     where p.concluido_em is null and (v_admin or p.unidade_id = any (v_unidades))
-      and (p_unidade is null or p.unidade_id = p_unidade)
-      -- Resolvida: o destino recebeu depois (passagem aberta depois do envio) ...
+      -- Resolvida: o destino recebeu PARA PROVIDÊNCIAS depois do envio (uma passagem só para
+      -- ciência não resolve; I2 da reauditoria do PR #17) ...
+      and not exists (select 1 from public.evento_area ev
+                      where ev.processo_id = pd.processo_id and ev.area_id = pd.pretendida
+                        and ev.evento = 'entrada' and ev.papel = 'providencias' and ev.em > pd.criado_em)
       and not exists (select 1 from public.processo_area pa
-                      where pa.processo_id = pd.processo_id and pa.area_id = pd.pretendida and pa.aberta_em > pd.criado_em)
+                      where pa.processo_id = pd.processo_id and pa.area_id = pd.pretendida
+                        and pa.aberta and pa.papel = 'providencias' and pa.aberta_em > pd.criado_em)
       -- ... ou um envio posterior para ele foi entregue, direto ou pela área de cima (ordem do histórico).
       and not exists (select 1 from public.andamento a2
                       where a2.processo_id = pd.processo_id and a2.ordem > pd.ordem
                         and a2.acao in ('encaminhado', 'tramitado')
                         and coalesce(a2.detalhe->'atendidas', '[]'::jsonb) ? pd.pretendida::text)
   ),
-  por_processo as (
+  todos as (
     select ab.processo_id, max(ab.criado_em) as em,
            (array_agg(ab.ator_rotulo order by ab.criado_em desc))[1] as origem,
            jsonb_agg(ab.retrato order by ab.retrato->>'caminho') as pretendidas
     from abertas ab group by ab.processo_id
+  ),
+  -- Resumo por unidade sobre o conjunto inteiro (o filtro da tela inclui as unidades que só têm
+  -- envios não entregues; I3 da reauditoria do PR #17); a lista e o total, só da unidade filtrada.
+  resumo as (
+    select u.id, u.sigla, count(*) as total
+    from todos t join public.processo p on p.id = t.processo_id join public.unidade u on u.id = p.unidade_id
+    group by u.id, u.sigla
+  ),
+  por_processo as (
+    select t.* from todos t join public.processo p on p.id = t.processo_id
+    where p_unidade is null or p.unidade_id = p_unidade
   )
-  select (select count(*) from por_processo),
+  select (select coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'sigla', r.sigla, 'total', r.total) order by r.sigla), '[]'::jsonb) from resumo r),
+         (select count(*) from por_processo),
          (select coalesce(jsonb_agg(x.linha order by x.nup), '[]'::jsonb) from (
             select p.nup, jsonb_build_object('processo_id', p.id, 'nup', p.nup, 'assunto', p.assunto,
                                              'origem', pp.origem, 'em', pp.em, 'pretendidas', pp.pretendidas) as linha
             from por_processo pp join public.processo p on p.id = pp.processo_id
             order by p.nup
             offset (greatest(p_pagina_nao, 1) - 1) * v_tam limit v_tam) x)
-  into v_nao_total, v_nao;
+  into v_resumo_nao, v_nao_total, v_nao;
 
   return jsonb_build_object(
     'caixas', v_caixas,
     'resumo_unidades', v_resumo,
+    'resumo_nao_entregues', v_resumo_nao,
     'substituicoes', jsonb_build_object('itens', v_subst, 'total', v_subst_total, 'pagina', greatest(p_pagina_sub, 1), 'por_pagina', v_tam),
     'nao_entregues', jsonb_build_object('itens', v_nao, 'total', v_nao_total, 'pagina', greatest(p_pagina_nao, 1), 'por_pagina', v_tam));
 end $$;

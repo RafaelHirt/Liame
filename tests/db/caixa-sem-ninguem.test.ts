@@ -252,6 +252,37 @@ describe("tramitar com a resolução (seção 3)", () => {
     });
   });
 
+  it("reauditoria I2 e I3: passagem só para ciência não resolve a providência pendente; o filtro inclui a unidade só com pendências", async () => {
+    await cenario(async (quem) => {
+      const e8 = await novaArea("E8", HEAL);
+      await esvaziar(A.HEAL_DIR);
+      await esvaziar(A.DIREX);
+      await quem(U.juliana);
+      await c.query(TRAMITAR, [PF.juliana, P.METAS, [e8], true, null]);
+      // O envio frustrado fica uma hora no passado (na mesma transação, now() não anda).
+      await dono(`set local session_replication_role = replica;
+        update andamento set criado_em = criado_em - interval '1 hour' where processo_id = '${P.METAS}' and acao = 'tramitado';
+        set local session_replication_role = origin;`);
+      await quem(U.marta);
+      const painel = async (unidade: string | null = null) =>
+        (await c.query("select public.painel_caixas($1, $2) as p", [HMTJ, unidade])).rows[0].p;
+      expect((await painel()).resumo_nao_entregues).toEqual([{ id: HEAL, sigla: "HEAL", total: 1 }]);
+      // Filtro em outra unidade: a lista fica vazia, mas a unidade com pendência continua no filtro.
+      const outra = await painel(HCRI);
+      expect(outra.nao_entregues.total).toBe(0);
+      expect(outra.resumo_nao_entregues).toEqual([{ id: HEAL, sigla: "HEAL", total: 1 }]);
+      // A caixa passa a ter alguém e recebe só para ciência: a providência continua pendente.
+      await lotar(U.roberto, e8, HEAL);
+      await dono("select privado.abrir_na_area(p, $2, 'conhecimento') from processo p where p.id = $1", [P.METAS, e8]);
+      expect((await linha(P.METAS, e8)).papel).toBe("conhecimento");
+      expect((await painel()).nao_entregues.total).toBe(1);
+      // Recebe para providências: resolvida.
+      await dono("select privado.abrir_na_area(p, $2, 'providencias') from processo p where p.id = $1", [P.METAS, e8]);
+      expect((await linha(P.METAS, e8)).papel).toBe("providencias");
+      expect(await painel()).toMatchObject({ nao_entregues: { total: 0 }, resumo_nao_entregues: [] });
+    });
+  });
+
   it("superior igual ao remetente: não fecha a última participação; nenhum destino possível não é erro", async () => {
     await cenario(async (quem) => {
       const e4 = await novaArea("E4", HEAL, A.HEAL_GEMOD);
@@ -287,6 +318,23 @@ describe("tramitar com a resolução (seção 3)", () => {
       expect(await dono("select situacao from retorno_programado where processo_id = $1 and area_origem_id = $2", [P.METAS, aa]))
         .toEqual([{ situacao: "devolvido" }]);
       expect(await dono("select ciclo from processo_area where processo_id = $1 and area_id = $2", [P.METAS, A.HEAL_GEMOD])).toEqual([{ ciclo: 1 }]);
+    });
+  });
+
+  it("reauditoria I4: segunda devolução no lugar da mesma caixa mantém a marca de substituição", async () => {
+    await cenario(async (quem) => {
+      await esvaziar(A.HEAL_DIR);
+      await quem(U.roberto);
+      await c.query(TRAMITAR, [PF.roberto, P.MANUTENCAO, [A.HEAL_DIR], false, null]);
+      expect(await linha(P.MANUTENCAO, A.DIREX)).toEqual({ aberta: true, papel: "providencias", substitui_area_id: A.HEAL_DIR });
+      // A GEFIN recebe de novo e volta a dever retorno à diretoria vazia; a DIREX continua aberta.
+      await dono("select privado.abrir_na_area(p, $2, 'providencias') from processo p where p.id = $1", [P.MANUTENCAO, A.HEAL_GEFIN]);
+      await dono("insert into retorno_programado (entidade_id, processo_id, area_origem_id, area_destino_id, data) values ($1, $2, $3, $4, $5)",
+        [HMTJ, P.MANUTENCAO, A.HEAL_DIR, A.HEAL_GEFIN, dia(5)]);
+      const antes = (await dono("select ciclo from processo_area where processo_id = $1 and area_id = $2", [P.MANUTENCAO, A.DIREX]))[0].ciclo;
+      await c.query(TRAMITAR, [PF.roberto, P.MANUTENCAO, [A.HEAL_DIR], false, null]);
+      expect(await dono("select ciclo, substitui_area_id from processo_area where processo_id = $1 and area_id = $2", [P.MANUTENCAO, A.DIREX]))
+        .toEqual([{ ciclo: antes + 1, substitui_area_id: A.HEAL_DIR }]);
     });
   });
 
@@ -336,6 +384,38 @@ describe("autuação e conclusão (seção 3)", () => {
       const id2 = (await c.query(AUTUAR, [PF.juliana, HEAL, ID.orgao.SUPLAN, [A.HEAL_GEFIN]])).rows[0].id;
       expect(await abertas(id2)).toEqual(["HMTJ/HEAL/GAS:conhecimento", "HMTJ/HEAL/GEFIN:providencias"]);
       expect(await ultimo(id2, "encaminhado")).toMatchObject({ ficou_na_origem: false, origem_aberta: false });
+    });
+  });
+
+  it("reauditoria B3: autuar com a caixa original do tema registra a substituição; sem ninguém, a tentativa fica no painel", async () => {
+    await cenario(async (quem) => {
+      const tema = await novaArea("TM", HEAL, A.HEAL_GEFIN); // a tela marca a GEFIN, mas envia a TM
+      await quem(U.juliana);
+      const id = (await c.query(AUTUAR, [PF.juliana, HEAL, ID.orgao.SUPLAN, [tema]])).rows[0].id;
+      expect(await linha(id, A.HEAL_GEFIN)).toEqual({ aberta: true, papel: "providencias", substitui_area_id: tema });
+      expect((await ultimo(id, "encaminhado")).redirecionamentos).toEqual(expect.arrayContaining([expect.objectContaining({
+        pretendida: expect.objectContaining({ id: tema }), efetiva: expect.objectContaining({ id: A.HEAL_GEFIN }), motivo: "superior",
+      })]));
+      await quem(U.marta);
+      const p1 = (await c.query("select public.painel_caixas($1) as p", [HMTJ])).rows[0].p;
+      expect(p1.substituicoes.itens).toEqual(expect.arrayContaining([expect.objectContaining({
+        processo_id: id, caixa: expect.objectContaining({ id: A.HEAL_GEFIN }), no_lugar_de: expect.objectContaining({ id: tema }),
+      })]));
+    });
+    await cenario(async (quem) => {
+      // Ninguém pode receber pelo tema: o processo fica na área de quem inicia e a tentativa aparece no painel.
+      const tema = await novaArea("TN", HEAL);
+      await esvaziar(A.HEAL_DIR);
+      await esvaziar(A.DIREX);
+      await quem(U.juliana);
+      const id = (await c.query(AUTUAR, [PF.juliana, HEAL, ID.orgao.SUPLAN, [tema]])).rows[0].id;
+      expect(await abertas(id)).toEqual(["HMTJ/HEAL/GAS:conhecimento", "HMTJ/HEAL/GEMOD:providencias"]);
+      expect(await ultimo(id, "encaminhado")).toMatchObject({ ficou_na_origem: true });
+      await quem(U.marta);
+      const p2 = (await c.query("select public.painel_caixas($1) as p", [HMTJ])).rows[0].p;
+      expect(p2.nao_entregues.itens).toEqual(expect.arrayContaining([expect.objectContaining({
+        processo_id: id, pretendidas: [expect.objectContaining({ id: tema })],
+      })]));
     });
   });
 

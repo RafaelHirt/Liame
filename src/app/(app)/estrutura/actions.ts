@@ -230,7 +230,7 @@ export async function pedirEspecialidade(_: EstadoForm, dados: FormData): Promis
 
 /**
  * Caixa máxima (docs/PLANO-caixa-sem-ninguem.md, seção 9): recebe quando a diretoria da unidade (ou a
- * Diretoria Executiva, no Corporativo) está sem pessoas habilitadas. Vazio = padrão (Diretoria
+ * Diretoria Executiva, no Corporativo) está sem usuários habilitados. Vazio = padrão (Diretoria
  * Executiva). O banco valida (ativa, Corporativo ou a própria unidade, diferente da diretoria) e
  * registra a troca.
  */

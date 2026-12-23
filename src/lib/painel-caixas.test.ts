@@ -29,3 +29,19 @@ describe("painel das caixas sem usuários habilitados", () => {
     expect(linkPainel({ unidade: "u1", sub: 2, nao: 1 })).toBe("/caixas?unidade=u1&sub=2");
   });
 });
+
+describe("unidadesDoFiltro (I3 da reauditoria do PR #17)", () => {
+  it("inclui unidade que só tem envios não entregues", async () => {
+    const { unidadesDoFiltro, rotuloDoFiltro } = await import("./painel-caixas");
+    const u = unidadesDoFiltro({
+      resumo_unidades: [{ id: "a", sigla: "HMTJ", total: 3, prontos: 1 }],
+      resumo_nao_entregues: [
+        { id: "b", sigla: "HCRI", total: 2 },
+        { id: "a", sigla: "HMTJ", total: 1 },
+      ],
+    });
+    expect(u.map((x) => x.sigla)).toEqual(["HCRI", "HMTJ"]);
+    expect(rotuloDoFiltro(u[0]!)).toBe("HCRI · 2 não entregues");
+    expect(rotuloDoFiltro(u[1]!)).toBe("HMTJ · 3 recebidos (1 já pode voltar) · 1 não entregue");
+  });
+});

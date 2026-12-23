@@ -15,7 +15,7 @@ type AreaOpcao = {
   nome: string;
   unidade_id: string | null;
   e_diretoria: boolean;
-  /** Caixa sem pessoas habilitadas: aparece, mas o banco encaminha para a caixa efetiva. */
+  /** Caixa sem usuários habilitados: aparece, mas o banco encaminha para a caixa efetiva. */
   semPessoas?: boolean;
   /** Caminho da caixa que recebe no lugar dela (nulo: ninguém recebe, o processo fica na sua área). */
   vaiPara?: string | null;
@@ -51,6 +51,10 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
   // quando as rotas de uma unidade chegam (I3 da 2ª auditoria do PR #11): resposta atrasada de uma
   // unidade que já não está escolhida é descartada, e a sugestão usa o tema do momento.
   const sugerida = useRef<string | null>(null);
+  // B3 da reauditoria do PR #17: quando a sugestão do tema cai numa caixa sem usuários habilitados,
+  // a tela marca quem recebe por ela, mas o servidor recebe a caixa original (pretendida), para
+  // registrar a substituição no histórico e no painel. Mexer na caixa marcada desfaz isso.
+  const [origem, setOrigem] = useState<{ pretendida: string; efetiva: string | null } | null>(null);
   // Caixas mexidas à mão na unidade escolhida (true = marcou, false = desmarcou): a sugestão não as muda.
   const manuais = useRef(new Map<string, boolean>());
   const escolha = useRef({ unidade: unidades.length === 1 ? unidades[0]!.id : "", tema: "" });
@@ -71,6 +75,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
     const mexidas = new Map(manuais.current);
     setMarcadas((m) => aplicarSugestao(m, anterior, nova, mexidas).marcadas);
     sugerida.current = nova && !mexidas.has(nova) ? nova : null;
+    setOrigem(r?.area_id && nova !== r.area_id && !(nova && mexidas.has(nova)) ? { pretendida: r.area_id, efetiva: nova } : null);
   };
 
   return (
@@ -150,6 +155,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
               setUnidade(nova);
               setMarcadas(new Set());
               sugerida.current = null;
+              setOrigem(null);
               manuais.current = new Map();
               if (rotasPor[nova]) {
                 sugerir(escolha.current.tema, nova);
@@ -240,6 +246,9 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
 
         <fieldset>
           <legend className={rotuloCampo}>Áreas para providências</legend>
+          {origem && (origem.efetiva === null || marcadas.has(origem.efetiva)) && (
+            <input type="hidden" name="areas" value={origem.pretendida} data-testid="destino-pretendido" />
+          )}
           {!unidade ? (
             <p className="text-sm text-apagado">Escolha a unidade.</p>
           ) : (
@@ -252,7 +261,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
                     <label className={`flex items-center gap-2 ${bloqueada ? "cursor-not-allowed opacity-60" : ""}`}>
                       <input
                         type="checkbox"
-                        name="areas"
+                        name={origem?.efetiva === a.id ? undefined : "areas"}
                         value={a.id}
                         checked={marcadas.has(a.id)}
                         disabled={bloqueada}
@@ -261,6 +270,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
                           const marcar = e.target.checked;
                           manuais.current.set(a.id, marcar);
                           if (sugerida.current === a.id) sugerida.current = null;
+                          if (origem?.efetiva === a.id) setOrigem(null);
                           setMarcadas((m) => {
                             const n = new Set(m);
                             if (marcar) n.add(a.id);

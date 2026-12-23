@@ -36,6 +36,8 @@ export type ResumoUnidade = { id: string; sigla: string; total: number; prontos:
 export type PainelCaixas = {
   caixas: CaixaVazia[];
   resumo_unidades: ResumoUnidade[];
+  /** Envios não entregues por unidade, sobre o conjunto inteiro (I3 da reauditoria). */
+  resumo_nao_entregues?: { id: string; sigla: string; total: number }[];
   substituicoes: Pagina<Substituicao>;
   nao_entregues: Pagina<NaoEntregue>;
 };
@@ -82,4 +84,29 @@ export function linkPainel(q: { unidade?: string | null; sub?: number; nao?: num
   if (q.nao && q.nao > 1) p.set("nao", String(q.nao));
   const s = p.toString();
   return s ? `/caixas?${s}` : "/caixas";
+}
+
+export type UnidadeDoFiltro = { id: string; sigla: string; recebidos: number; prontos: number; naoEntregues: number };
+
+/**
+ * Unidades do filtro do painel: as que têm recebidos em substituição e as que só têm envios não
+ * entregues (I3 da reauditoria do PR #17), em ordem de sigla.
+ */
+export function unidadesDoFiltro(p: Pick<PainelCaixas, "resumo_unidades" | "resumo_nao_entregues">): UnidadeDoFiltro[] {
+  const m = new Map<string, UnidadeDoFiltro>();
+  for (const u of p.resumo_unidades) m.set(u.id, { id: u.id, sigla: u.sigla, recebidos: u.total, prontos: u.prontos, naoEntregues: 0 });
+  for (const u of p.resumo_nao_entregues ?? []) {
+    const x = m.get(u.id) ?? { id: u.id, sigla: u.sigla, recebidos: 0, prontos: 0, naoEntregues: 0 };
+    x.naoEntregues = u.total;
+    m.set(u.id, x);
+  }
+  return [...m.values()].sort((a, b) => a.sigla.localeCompare(b.sigla, "pt-BR"));
+}
+
+/** Rótulo do filtro: "HCRI · 3 recebidos (1 já pode voltar) · 2 não entregues". */
+export function rotuloDoFiltro(u: UnidadeDoFiltro): string {
+  const partes = [u.sigla];
+  if (u.recebidos > 0) partes.push(`${u.recebidos} ${u.recebidos === 1 ? "recebido" : "recebidos"}${u.prontos > 0 ? ` (${u.prontos} já ${u.prontos === 1 ? "pode" : "podem"} voltar)` : ""}`);
+  if (u.naoEntregues > 0) partes.push(`${u.naoEntregues} não ${u.naoEntregues === 1 ? "entregue" : "entregues"}`);
+  return partes.join(" · ");
 }

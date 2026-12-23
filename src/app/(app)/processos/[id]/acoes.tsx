@@ -75,7 +75,7 @@ export function AcoesProcesso(props: {
   atribuicao: { pessoas: { user_id: string; nome: string }[]; atual: string | null } | null;
   pendencias: string[];
   acao: ProximaAcao;
-  /** Resposta pela caixa máxima: "Respondendo pelo HEAL · Diretoria da unidade sem pessoas habilitadas". */
+  /** Resposta pela caixa máxima: "Respondendo pelo HEAL · Diretoria da unidade sem usuários habilitados". */
   substituicao: string | null;
   /** Recebido no lugar de outra caixa, que já voltou a receber. */
   encaminharDeVolta: { id: string; caminho: string } | null;

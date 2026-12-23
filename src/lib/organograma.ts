@@ -136,7 +136,7 @@ export function contarNos(nos: NoOrg[]): { areas: number; niveis: number } {
 
 /**
  * Selo discreto da caixa máxima (seção 9 do PLANO-caixa-sem-ninguem): quantas unidades (e se o
- * Corporativo) ela atende quando a diretoria está sem pessoas habilitadas.
+ * Corporativo) ela atende quando a diretoria está sem usuários habilitados.
  */
 export function rotuloCaixaMaxima(unidades: number, corporativo: boolean): string | null {
   if (unidades === 0 && !corporativo) return null;

@@ -16,10 +16,10 @@ const POR_MOTIVO: Record<string, string> = {
   sem_destino: "Escolha pelo menos uma área que ainda não tenha o processo aberto.",
   destino_invalido: "Área de destino inválida ou inativa.",
   diretoria_responde: "A diretoria conclui o processo respondendo ao órgão.",
-  unidade_sem_diretoria: "A unidade não tem diretoria ativa nem caixa máxima com pessoas habilitadas. Defina-as no organograma.",
+  unidade_sem_diretoria: "A unidade não tem diretoria ativa nem caixa máxima com usuários habilitados. Defina-as no organograma.",
   sem_quem_responda:
-    "A diretoria e a caixa máxima da unidade estão sem pessoas habilitadas. O processo continua na sua área até alguém ser habilitado.",
-  destino_sem_pessoas: "A caixa de destino está sem pessoas habilitadas. Escolha uma caixa com alguém lotado.",
+    "A diretoria e a caixa máxima da unidade estão sem usuários habilitados. O processo continua na sua área até alguém ser habilitado.",
+  destino_sem_pessoas: "A caixa de destino está sem usuários habilitados. Escolha uma caixa com alguém lotado.",
   caixa_maxima_inativa: "A caixa máxima precisa estar ativa.",
   entidade_suspensa: "A entidade está suspensa: a caixa máxima não pode ser alterada agora.",
   organograma_em_alteracao: "O organograma está sendo alterado neste momento. Tente de novo.",
@@ -40,7 +40,7 @@ const POR_MOTIVO: Record<string, string> = {
   nao_participou: "O processo não passou pela sua área.",
   ja_aberto: "O processo já está aberto na sua área.",
   so_diretoria_responde:
-    "Só a diretoria da unidade do processo responde ao órgão (ou a caixa máxima, enquanto a diretoria estiver sem pessoas habilitadas).",
+    "Só a diretoria da unidade do processo responde ao órgão (ou a caixa máxima, enquanto a diretoria estiver sem usuários habilitados).",
   tipo_invalido: "Tipo de minuta inválido.",
   conteudo_restrito: "O conteúdo dos documentos é só das áreas por onde o processo passou.",
   area_com_retornos:
