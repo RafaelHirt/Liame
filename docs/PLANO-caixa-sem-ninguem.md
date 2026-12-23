@@ -4,7 +4,7 @@
 
 **Hoje:** a caixa fica ativa desde a criação (inclusive a importada pela IA) e recebe processos mesmo vazia. `privado.validar_destinos` só confere se a área está ativa e é da entidade. O único cuidado é o aviso "Caixas sem ninguém", que não bloqueia, na liberação da entidade.
 
-v2: incorpora a auditoria do Codex em db6930e (B1, B2, I1–I8, S1–S3) e a decisão do Rafael sobre a **caixa máxima** (seção 9), no lugar de D1 e D2. v3: incorpora a reauditoria em 7c68feb (B1, B2, I1–I7, S1–S3).
+v2: incorpora a auditoria do Codex em db6930e (B1, B2, I1–I8, S1–S3) e a decisão do Rafael sobre a **caixa máxima** (seção 9), no lugar de D1 e D2. v3: incorpora a reauditoria em 7c68feb (B1, B2, I1–I7, S1–S3). Aprovado pelo Codex em 7b80083, com dois ajustes para a implementação (I1 e S1, abaixo).
 
 ## 1. Quem conta como "alguém" (I1)
 
@@ -126,6 +126,9 @@ Cada linha leva à redistribuição, que já existe. Os **novos** envios seguem 
   - lotação e resposta simultâneas: resultado transacional consistente;
   - a monitora vê os indicadores e não redistribui;
   - a diretoria volta a funcionar: novos processos vão para ela, os antigos ficam onde estão e aparecem no painel;
+  - a Diretoria Executiva substitui duas unidades ao mesmo tempo e tem processos próprios: o painel separa por unidade; a lista filtrada não inclui os próprios;
+  - a competência volta para uma unidade sem afetar a outra;
+  - resposta pela caixa máxima com pendências abertas: exige a justificativa excepcional atual; sem pendências, não pede justificativa;
   - retorno para uma caixa que esvaziou: o retorno original é cumprido;
   - retorno que geraria autocobrança: sem ciclo nem cobrança;
   - histórico estruturado e intacto depois de mudar o organograma;
@@ -163,6 +166,7 @@ Hoje qualquer área com o processo aberto escreve e finaliza **despacho**. Só a
 - A competência volta para a diretoria imediatamente.
 - Os processos que estão na caixa máxima **ficam onde estão** (sem movimentação automática).
 - A caixa máxima continua podendo encaminhá-los. A tela destaca "Encaminhar para a Diretoria do HEAL", sem etapa nova, e o painel lista esses processos (seção 6).
+- **Atalho do painel (I1 da conferência em 7b80083):** leva à **lista filtrada** só dos processos recebidos em substituição àquela unidade, com o encaminhamento individual que já existe. **Não** usa `redistribuir_processos`, que move tudo o que está aberto na caixa (inclusive os processos próprios da Diretoria Executiva e os de outras unidades). A redistribuição integral continua para a sua finalidade original. Sem operação em lote nesta fase.
 - Novos processos voltam a ir para a diretoria.
 
 **Minutas existentes (I5 da v2)**
@@ -173,6 +177,7 @@ Hoje qualquer área com o processo aberto escreve e finaliza **despacho**. Só a
 **Interface (I2 da v2)**
 - A tela do processo, a próxima ação recomendada e as pendências da resposta usam a competência devolvida pelo banco, não a comparação direta com a diretoria (`page.tsx`, `proxima-acao.ts`).
 - Quando a resposta é feita pela caixa máxima, aparece a indicação discreta "Respondendo pelo HEAL · Diretoria da unidade sem pessoas habilitadas", sem justificativa nem confirmação.
+- **Justificativa (S1 da conferência em 7b80083):** a substituição em si não pede justificativa. A regra atual continua igual: responder com providências ou retornos pendentes exige a justificativa excepcional, seja quem for a caixa que responde.
 
 **Histórico estruturado (S2)**
 A resposta registra: a unidade representada, a diretoria originalmente competente, a caixa máxima usada, o autor, o motivo, a data e a hora. Exemplo de texto: "Ofício nº 127/2026 elaborado pela Diretoria Executiva em substituição à Diretoria do HEAL, que estava sem pessoas habilitadas".
