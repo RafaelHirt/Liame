@@ -1,8 +1,23 @@
-# Plano: trocar de usuário na homologação (v2)
+# Plano: trocar de usuário na homologação (v3)
 
 Pedido do Rafael (23/12/2026): na homologação, clicar no próprio nome e passar para outro usuário
 de teste, sem sair e entrar de novo a cada vez, para testar o fluxo entre áreas (protocolo →
 área → diretoria) com rapidez.
+
+## v3: o que mudou (reauditoria do Codex em 43a8fb0, PEDIR MUDANÇAS)
+
+Nada muda para quem testa: login e segundo fator da equipe, um clique por troca, oito horas, volta
+com novo segundo fator. Tudo abaixo é interno.
+
+| Ponto | Mudança |
+|---|---|
+| B1 ordem da sessão | a sessão assumida é criada **no servidor, sem cookie**: a Edge Function gera o link de uso único e o troca ela mesma por tokens (cliente em memória). Com o `session_id` do token em mãos, grava numa transação a conta assumida, o `auth_session_id` e o registro administrativo. Só depois disso os tokens vão ao servidor do Next, que grava os cookies. Se a gravação falhar, a função encerra na hora a sessão recém-criada (`auth.admin.signOut` daquele token) e nada chega ao navegador. Mesmo se esse encerramento falhar, a sessão não serve: o banco só aceita sessão de conta fictícia registrada como atual de uma sessão de teste vigente (seção 2) |
+| B2 isolamento | conta fictícia é **exclusiva de uma entidade**: `conta_ficticia.user_id` é chave primária; marcar recusa conta com perfil em outra entidade; trigger em `perfil` recusa criar ou mover perfil de conta fictícia para outra entidade. Durante a sessão, a checagem central (abaixo) confere a cada requisição: sessão de teste vigente, conta ainda fictícia, entidade não suspensa. A troca entre caixas da mesma entidade (GEMOD ↔ Diretoria) segue livre |
+| B2 RLS com `auth.uid()` | em vez de mexer política por política, uma **checagem central antes de toda requisição** da API (`pgrst.db_pre_request` → `privado.antes_da_requisicao()`), que recusa a sessão de conta fictícia que não for a atual de uma sessão de teste vigente. Cobre as políticas que usam `auth.uid()` direto e as funções `security definer`. O Storage não passa pela API: política restritiva (`as restrictive`) em `storage.objects` com a mesma checagem. Teste de inventário: falha se surgir política nova em tabela de `public` ou `storage` que use `auth.uid()` sem estar coberta |
+| I1 responsável real | a checagem central põe a sessão de teste na requisição (`set_config('liame.sessao_teste', id, true)`). Gatilhos `after insert` em `andamento`, `acesso_documento`, `acesso_mensagem`, `evento_area`, `marcador_evento` e `registro_administrativo` gravam em `privado.acao_teste (sessao_teste_id, tabela, linha_id, em)` quando há sessão de teste. Como cada pessoa da equipe tem a sua sessão de teste (e a sua sessão do Supabase), duas pessoas na mesma conta fictícia ficam distintas. As tabelas existentes não mudam; o histórico operacional continua mostrando a pessoa fictícia; o responsável real fica só na auditoria da equipe |
+| I2 sessão anterior | `sessao_teste.sessao_atual` guarda o `auth_session_id` da conta em uso. A cada troca ele muda na mesma transação, e a checagem central só aceita o atual: a sessão anterior para de funcionar na hora, mesmo com o token ainda dentro da validade. A revogação no Supabase continua, como limpeza |
+| I3 só na homologação | a Edge Function confere que o projeto em que roda é o de homologação (referência fixa no código, comparada com a `SUPABASE_URL` que o Supabase injeta) e recusa em qualquer outro, mesmo com a chave ligada. A variável do navegador só esconde o menu. `entrada_simulada` e `troca_de_usuario` continuam independentes |
+| Sugestões | faixa com sigla da entidade e caminho completo da caixa; tempo restante discreto; contas usadas por último no topo; busca por nome e sigla da caixa. Nada disso acrescenta passo |
 
 ## v2: o que mudou (auditoria do Codex em 7fb91e4, PEDIR MUDANÇAS)
 
@@ -20,25 +35,34 @@ de teste, sem sair e entrar de novo a cada vez, para testar o fluxo entre áreas
   **Ausente = desligada.** A Edge Function não é publicada em produção. A variável do navegador só
   esconde o menu.
 - **Destino permitido, tudo obrigatório:** e-mail terminado em `.liame.test`; conta cadastrada como
-  fictícia para aquela entidade; perfil ativo na entidade da sessão de teste; não é da equipe
-  Liame; entidade não suspensa; recurso ligado.
+  fictícia **só** daquela entidade (sem perfil em outra); perfil ativo na entidade da sessão de
+  teste; não é da equipe Liame; entidade não suspensa; recurso ligado; projeto de homologação.
 - **Quem começa:** a equipe Liame, ativa, com segundo fator (aal2). Começar cria a sessão de teste
   (uma entidade, 8 horas). Durante ela, a troca entre contas fictícias da mesma entidade é um clique.
 
 ## 2. Banco
 
-- `privado.conta_ficticia (user_id, entidade_id, marcada_por, marcada_em)`, alterada só por
-  `marcar_conta_ficticia` / `desmarcar_conta_ficticia` (equipe com aal2, conta `.liame.test`, com
-  registro). Sem acesso direto.
-- `privado.sessao_teste (id, equipe_user_id, entidade_id, iniciada_em, vence_em, encerrada_em,
-  motivo_encerramento)`; `vence_em = iniciada_em + 8 horas`, imutável.
+- `privado.conta_ficticia (user_id primary key, entidade_id, marcada_por, marcada_em)`, alterada só
+  por `marcar_conta_ficticia` / `desmarcar_conta_ficticia` (equipe com aal2, conta `.liame.test`,
+  sem perfil em outra entidade, com registro). Sem acesso direto. Trigger em `perfil`: conta
+  fictícia não ganha perfil em outra entidade. Desmarcar encerra as sessões de teste que a usam.
+- `privado.sessao_teste (id, equipe_user_id, entidade_id, iniciada_em, vence_em, sessao_atual,
+  encerrada_em, motivo_encerramento)`; `vence_em = iniciada_em + 8 horas`, imutável;
+  `sessao_atual` = `auth_session_id` da conta em uso.
 - `privado.sessao_teste_conta (sessao_teste_id, user_id, auth_session_id, em)`: cada sessão do
   Supabase criada por troca.
 - `privado.sessao_teste_vigente(id)`: não encerrada, não vencida, equipe ativa, entidade não
   suspensa, recurso ligado.
-- **Bloqueio no banco:** as funções de acesso (`perfil_vigente`, `entidades_acesso_pleno`,
-  `unidades_monitoradas`, `e_equipe_liame`) negam quando o `session_id` do token pertence a uma
-  sessão de teste que não está vigente. Assim, o token que ainda não expirou não serve para nada.
+- `privado.acao_teste (sessao_teste_id, tabela, linha_id, em)`, só por gatilho; leitura só pela
+  equipe com aal2.
+- **Bloqueio no banco (checagem central):** `privado.antes_da_requisicao()`, configurada como
+  `pgrst.db_pre_request`, roda antes de toda requisição da API. Se o usuário do token é conta
+  fictícia, a requisição só passa quando o `session_id` do token é a `sessao_atual` de uma sessão de
+  teste vigente, a conta segue fictícia e a entidade não está suspensa; senão, erro
+  `sessao_teste_encerrada`. Passando, grava `liame.sessao_teste` na requisição. A mesma condição
+  (`privado.sessao_permitida()`) entra numa política restritiva de `storage.objects` e nas funções
+  de acesso (`perfil_vigente`, `entidades_acesso_pleno`, `unidades_monitoradas`, `e_equipe_liame`),
+  como segunda barreira. Contas que não são fictícias não mudam em nada.
 - Desativar a equipe, suspender a entidade ou desligar o recurso encerra as sessões de teste
   abertas (trigger), e a revogação das sessões do Supabase acontece na próxima chamada da função
   ou no encerramento explícito.
@@ -53,15 +77,20 @@ de teste, sem sair e entrar de novo a cada vez, para testar o fluxo entre áreas
    - quem pede: equipe com aal2 (começa uma sessão de teste) **ou** conta fictícia cuja sessão do
      Supabase está registrada numa sessão de teste vigente (troca dentro dela);
    - confere o destino (seção 1);
-   - numa transação: registra a conta assumida e o registro administrativo ("<equipe> entrou como
-     <conta> para teste"); falhou, nada acontece;
-   - gera o link de uso único e devolve só o código ao servidor do Next, que troca a sessão na hora
-     (nada vai para a URL, o histórico do navegador, a tela ou o log; erros genéricos);
-   - revoga a sessão anterior (da equipe, ao começar; da conta anterior, nas trocas).
+   - confere que roda no projeto de homologação;
+   - gera o link de uso único e o troca ela mesma por tokens, num cliente em memória (nada vai para
+     cookie, URL, tela ou log);
+   - numa transação: grava a conta assumida com o `session_id` do token novo, troca a
+     `sessao_atual` e grava o registro administrativo ("<equipe> entrou como <conta> para teste");
+   - falhou: encerra a sessão recém-criada e devolve erro genérico; nada chega ao navegador;
+   - deu certo: devolve os tokens só ao servidor do Next, que grava os cookies;
+   - revoga no Supabase a sessão anterior (da equipe, ao começar; da conta anterior, nas trocas),
+     que o banco já recusa desde a transação.
 3. Cookie da sessão de teste: só o identificador, `HttpOnly`, `Secure`, `SameSite=Strict`, sem
    poder nenhum sozinho (vale só junto com uma sessão registrada).
-4. Faixa fixa: "Você está como <nome> (<caixa>) · teste de <equipe> até <hora> · Trocar · Voltar para
-   mim".
+4. Faixa fixa: "Você está como <nome> · <entidade> · <caminho da caixa> · teste de <equipe>, termina
+   em <tempo restante> · Trocar · Voltar para mim". Na lista do "Entrar como…", as contas usadas por
+   último vêm primeiro, com busca por nome e sigla da caixa.
 5. **Voltar para mim** ou **Sair**: encerra a sessão de teste, revoga as sessões assumidas e leva
    ao login da equipe com o e-mail preenchido; o segundo fator é pedido de novo.
 6. **Vencimento:** na primeira ação depois de 8 horas, o banco já nega; a tela mostra "O teste
@@ -74,6 +103,15 @@ de teste, sem sair e entrar de novo a cada vez, para testar o fluxo entre áreas
   equipe desativada ou de entidade suspensa; token de sessão encerrada negado pelas funções de
   acesso; `vence_em` não muda com as trocas; duas sessões de teste simultâneas de pessoas
   diferentes, cada uma com a sua autoria; registro obrigatório (falha desfaz a troca).
+- **Banco (v3):** sessão de conta fictícia não registrada recusada pela checagem central; sessão
+  anterior recusada logo depois da troca, com o token ainda válido; conta com perfil em outra
+  entidade não é marcada; perfil novo em outra entidade recusado; desmarcar a conta ou suspender a
+  entidade recusa a requisição seguinte; leitura direta de `perfil` (política com `auth.uid()`)
+  recusada para sessão encerrada; Storage recusado para sessão encerrada; duas pessoas da equipe na
+  mesma conta fictícia, cada ação em `acao_teste` com a sessão de teste certa; teste de inventário
+  das políticas com `auth.uid()`.
+- **Edge Function (unidade):** falha ao gravar encerra a sessão criada e não devolve tokens;
+  projeto diferente do de homologação recusa.
 - **E2E (local):** equipe entra como protocolo, inicia processo, troca para a área, encaminha,
   troca para a diretoria, responde; "Voltar para mim" pede o segundo fator; sessão de teste
   vencida (relógio do banco adiantado no teste) leva ao login.
@@ -82,5 +120,8 @@ de teste, sem sair e entrar de novo a cada vez, para testar o fluxo entre áreas
 
 - O recurso fica desligado no banco; ligar na homologação e publicar a função lá só depois do
   merge e com OK do Rafael. Nunca em produção.
-- Ordem: entrada simulada primeiro (cria `privado.configuracao`), troca depois.
+- Ordem: entrada simulada primeiro (cria `privado.configuracao`, já na `main` e aplicada na
+  homologação), troca depois.
+- Antes de implementar, confirmo no Supabase local que `pgrst.db_pre_request` funciona com o
+  `session_id` do token; se não funcionar como descrito, paro e trago a alternativa antes de seguir.
 - Entrega: um PR próprio, rascunho, auditado pelo Codex.
