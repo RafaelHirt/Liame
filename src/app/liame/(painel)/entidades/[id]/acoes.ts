@@ -276,6 +276,18 @@ export async function definirCaixaMaximaFunil(entrada: { entidade_id: string; un
   return { ok: true, mensagem: "Caixa máxima salva." };
 }
 
+/** Caixa do protocolo central (entrada simulada), escolhida pela equipe na implantação. */
+export async function definirCaixaProtocoloFunil(entrada: { entidade_id: string; area_id: string | null }): Promise<Resultado> {
+  const r = z.object({ entidade_id: uuid, area_id: uuidNulo }).safeParse(entrada);
+  if (!r.success) return falha(primeira(r.error));
+  const supabase = await cliente();
+  const { data, error } = await supabase.rpc("definir_caixa_protocolo", { p_entidade: r.data.entidade_id, p_area: r.data.area_id });
+  const x = recusa(error, data);
+  if (x) return x;
+  refresh();
+  return { ok: true, mensagem: "Caixa do protocolo salva." };
+}
+
 export async function salvarPessoa(entrada: {
   entidade_id: string;
   id: string | null;

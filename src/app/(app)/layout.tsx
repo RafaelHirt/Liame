@@ -57,7 +57,10 @@ async function Topo() {
 
 async function NavegacaoDaSessao() {
   const s = await obterSessao({ uso: "estrutura" });
-  return <Navegacao soEstrutura={s.entidade.situacao !== "ativa"} />;
+  // Entrada simulada: null quando desligada no banco ou para quem não confere (o item some).
+  const supabase = await criarClienteServidor();
+  const { data: entrada } = await supabase.rpc("entrada_novas", { p_entidade: s.entidade.id });
+  return <Navegacao soEstrutura={s.entidade.situacao !== "ativa"} entrada={(entrada as number | null) ?? null} />;
 }
 
 /** Entidade em implantação: a administração configura a estrutura; nada operacional até a ativação. */
@@ -75,7 +78,7 @@ async function AvisoImplantacao() {
 export default function LayoutApp({ children }: LayoutProps<"/">) {
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[248px_1fr]">
-      <aside className="nao-imprimir bg-lateral px-4 py-6 text-white md:sticky md:top-0 md:h-dvh">
+      <aside className="nao-imprimir bg-lateral px-4 py-6 text-white md:sticky md:top-0 md:h-dvh md:overflow-y-auto">
         <Marca className="mb-8 px-3 text-base" />
         <Suspense fallback={<ListaNavegacao atual="" />}>
           <NavegacaoDaSessao />

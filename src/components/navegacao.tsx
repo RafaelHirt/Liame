@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-type Item = { href: string; rotulo: string; emBreve?: boolean };
+type Item = { href: string; rotulo: string; emBreve?: boolean; contador?: number };
 
 const GRUPOS: { titulo?: string; itens: Item[] }[] = [
   {
@@ -42,9 +42,14 @@ const GRUPOS: { titulo?: string; itens: Item[] }[] = [
 ];
 
 /** Menu com o item atual marcado. Sem pathname (pré-renderização), nenhum item fica marcado. */
-export function ListaNavegacao({ atual, soEstrutura = false }: { atual: string; soEstrutura?: boolean }) {
+export function ListaNavegacao({ atual, soEstrutura = false, entrada = null }: { atual: string; soEstrutura?: boolean; entrada?: number | null }) {
   // Entidade em implantação (Fase 2.5a): só a estrutura, até a ativação.
-  const grupos = soEstrutura ? GRUPOS.filter((g) => g.titulo === "Estrutura") : GRUPOS;
+  const base = soEstrutura ? GRUPOS.filter((g) => g.titulo === "Estrutura") : GRUPOS;
+  // Entrada do protocolo (entrada simulada): só para quem confere, com o número de novas.
+  const grupos =
+    entrada === null || soEstrutura
+      ? base
+      : base.map((g, i) => (i === 0 ? { ...g, itens: [g.itens[0]!, { href: "/entrada", rotulo: "Entrada", contador: entrada }, ...g.itens.slice(1)] } : g));
   return (
     <nav aria-label="Principal" className="space-y-6">
       {grupos.map((g, i) => (
@@ -70,9 +75,14 @@ export function ListaNavegacao({ atual, soEstrutura = false }: { atual: string; 
                     aria-current={
                       atual === item.href || (item.href === "/processos" && /^\/processos\/(?!novo$)/.test(atual)) ? "page" : undefined
                     }
-                    className="block rounded-lg px-3 py-2 text-white/80 hover:bg-white/5 hover:text-white aria-[current=page]:bg-white/10 aria-[current=page]:text-white"
+                    className="flex items-center justify-between rounded-lg px-3 py-2 text-white/80 hover:bg-white/5 hover:text-white aria-[current=page]:bg-white/10 aria-[current=page]:text-white"
                   >
                     {item.rotulo}
+                    {!!item.contador && (
+                      <span className="rounded-full bg-white/15 px-2 text-[11px] font-semibold" aria-label={`${item.contador} novas`}>
+                        {item.contador}
+                      </span>
+                    )}
                   </Link>
                 </li>
               ),
@@ -84,6 +94,6 @@ export function ListaNavegacao({ atual, soEstrutura = false }: { atual: string; 
   );
 }
 
-export function Navegacao({ soEstrutura = false }: { soEstrutura?: boolean }) {
-  return <ListaNavegacao atual={usePathname()} soEstrutura={soEstrutura} />;
+export function Navegacao({ soEstrutura = false, entrada = null }: { soEstrutura?: boolean; entrada?: number | null }) {
+  return <ListaNavegacao atual={usePathname()} soEstrutura={soEstrutura} entrada={entrada} />;
 }

@@ -35,6 +35,7 @@ import {
 } from "@/lib/processos";
 import { diasEntre, formatarDia, hojeISO, restante, rotuloPrazo, situacao } from "@/lib/prazo";
 import { obterSessao, type Perfil } from "@/lib/sessao";
+import { criarClienteServidor } from "@/lib/supabase/server";
 import { AcoesProcesso } from "./acoes";
 import type { AreaDestino } from "./destinos";
 import { FerramentasDaArea } from "./ferramentas";
@@ -90,7 +91,9 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
   ]);
   if (!dados) notFound();
   // Ferramentas da área (só a área vê); relacionados aparecem para qualquer perfil que vê o processo.
-  const [relacionados, ferramentas] = await Promise.all([
+  // Entrada simulada: a mensagem de origem aparece só para quem confere a Entrada (o banco decide).
+  const supabaseOrigem = await criarClienteServidor();
+  const [relacionados, ferramentas, origem] = await Promise.all([
     listarRelacionados(leitura.id, id),
     perfil
       ? Promise.all([
@@ -104,6 +107,9 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
           listarModelos(perfil.id, { tipo: "oficio_resposta" }),
         ])
       : null,
+    supabaseOrigem
+      .rpc("mensagem_do_processo", { p_processo: id })
+      .then(({ data }) => (data as { id: string; remetente_nome: string; recebida_em: string } | null) ?? null),
   ]);
   const { processo: p, documentos, andamento, linhas, retornos, rascunhos } = dados;
 
@@ -211,6 +217,15 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
             <Selo tom="info">{p.orgao_sigla}</Selo>
             {p.numero_documento && <span>{p.numero_documento}</span>}
           </p>
+          {origem && (
+            <p className="mt-1 text-xs text-apagado" data-testid="origem-processo">
+              Iniciado a partir da{" "}
+              <Link href={`/entrada/${origem.id}`} prefetch={false} className="text-marca underline">
+                mensagem de {origem.remetente_nome}
+              </Link>{" "}
+              recebida em {formatarDataHora(origem.recebida_em)}.
+            </p>
+          )}
         </div>
         <Selo tom={sit.tom}>{sit.rotulo}</Selo>
       </div>

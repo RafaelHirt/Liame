@@ -21,6 +21,8 @@ export type EntidadeFunil = {
   criado_em: string;
   /** Caixa máxima do Corporativo (nula = Diretoria Executiva). */
   caixa_maxima_id: string | null;
+  /** Caixa do protocolo central (entrada simulada); nula = Diretoria Executiva. */
+  caixa_protocolo_id: string | null;
 };
 /** `vencida`: decidido no servidor ao carregar (leitura pendente com o prazo já vencido). */
 export type ImportacaoFunil = { id: string; unidade_id: string | null; criar_unidade: boolean; situacao: string; criado_em: string; prazo: string | null; vencida: boolean };
@@ -89,7 +91,7 @@ export async function carregarImplantacao(id: string) {
   const inicioDaCarga = Date.now();
   const [entidade, painel, resumo, unidades, areas, padroes, cargos, pessoas, convites, temas, destinos, acompanham, importacoes] =
     await Promise.all([
-      supabase.from("entidade").select("id, sigla, nome, cnpj, portal_transparencia, situacao, implantacao_etapa, criado_em, caixa_maxima_id").eq("id", id).maybeSingle(),
+      supabase.from("entidade").select("id, sigla, nome, cnpj, portal_transparencia, situacao, implantacao_etapa, criado_em, caixa_maxima_id, caixa_protocolo_id").eq("id", id).maybeSingle(),
       supabase.rpc("painel_implantacao", { p_entidade: id }),
       supabase.rpc("resumo_implantacao", { p_entidade: id }).maybeSingle(),
       todasAsLinhas<UnidadeFunil>((de, ate) =>

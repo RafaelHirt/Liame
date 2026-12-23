@@ -14,6 +14,7 @@ import { criarArea, criarOrgao, criarUnidade, pedirEspecialidade, salvarArea } f
 import { BotaoAtivo } from "./botao-ativo";
 import { BotaoDiretoria } from "./botao-diretoria";
 import { SeletorCaixaMaxima } from "./caixa-maxima";
+import { SeletorCaixaProtocolo } from "./caixa-protocolo";
 import { RedistribuirProcessos } from "./redistribuir";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -183,11 +184,12 @@ async function Conteudo() {
     todasAsLinhas<{ id: string; caixa_maxima_id: string | null }>((de, ate) =>
       supabase.from("unidade").select("id, caixa_maxima_id").eq("entidade_id", s.entidade.id).order("id").range(de, ate),
     ),
-    supabase.from("entidade").select("caixa_maxima_id").eq("id", s.entidade.id).maybeSingle(),
+    supabase.from("entidade").select("caixa_maxima_id, caixa_protocolo_id").eq("id", s.entidade.id).maybeSingle(),
   ]);
   const dex = todas.find((a) => a.e_diretoria_executiva && a.ativa)?.id ?? null;
   const cmDaUnidade = new Map(cmUnidades.map((u) => [u.id, u.caixa_maxima_id]));
   const cmCorporativo = (cmEntidade.data?.caixa_maxima_id as string | null | undefined) ?? null;
+  const protocolo = (cmEntidade.data?.caixa_protocolo_id as string | null | undefined) ?? null;
   const atendidas = new Map<string, { unidades: number; corporativo: boolean }>();
   const atende = (area: string | null, corporativo: boolean) => {
     if (!area) return;
@@ -251,6 +253,12 @@ async function Conteudo() {
             <SeletorCaixaMaxima unidadeId={null} atual={cmCorporativo} opcoes={opcoesCaixaMaxima(null, cmCorporativo)} rotulo={s.entidade.sigla} />
           ) : (
             <p className="mt-4 text-xs text-apagado">Caixa máxima do Corporativo: {caminhoDaCaixa(cmCorporativo)}</p>
+          )}
+          {/* Protocolo central (entrada simulada): uma caixa do Corporativo, ativa (o banco revalida). */}
+          {s.eAdmin ? (
+            <SeletorCaixaProtocolo atual={protocolo} opcoes={opcoesCaixaMaxima(null, protocolo)} />
+          ) : (
+            <p className="mt-2 text-xs text-apagado">Protocolo: {caminhoDaCaixa(protocolo)}</p>
           )}
           {s.eAdmin && (
             <details className="mt-4 rounded-lg border border-dashed border-linha p-4">

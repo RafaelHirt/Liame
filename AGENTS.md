@@ -257,6 +257,20 @@ Senha de todos: `LiameDemo2026`.
   `definir_caixa_maxima`. O painel `/caixas` ("Caixas sem usuários habilitados") é da administração
   e das monitoras (nunca da equipe Liame), paginado no banco. Lotação (`perfil`) trava a área
   (`privado.trava_lotacao`) para não correr com um envio.
+- Entrada simulada (`docs/PLANO-entrada-simulada.md` v2): caixa de entrada para testar o fluxo sem
+  e-mail real. Desligada por padrão: só liga com `privado.configuracao` ('entrada_simulada' = true;
+  o seed local liga; homologação hospedada só com OK do Rafael; produção nunca). Um protocolo
+  central por entidade (decisão do Rafael): `entidade.caixa_protocolo_id`, uma caixa ativa do
+  Corporativo (nula = Diretoria Executiva), troca só por `definir_caixa_protocolo` (mesmas
+  permissões da caixa máxima); a caixa efetiva segue `resolver_caixas`. Confere quem está lotado na
+  caixa efetiva do protocolo (diretor/área) e a administração (`privado.pode_conferir_perfil`).
+  `mensagem_entrada` guarda o original imutável (sem delete; tratar só a partir de 'nova', com
+  `for update`); abrir (`abrir_mensagem`) registra em `acesso_mensagem`. A lista (`entrada`) não traz
+  o texto; links com `prefetch={false}`. Iniciar é `autuar_mensagem` (chama `autuar` com o texto e a
+  data da mensagem, marca 'iniciada' na mesma transação); "Não é processo" é um clique no motivo
+  (`marcar_nao_processo`). Simular envio: administração ou equipe (`simular_mensagem`), aviso fixo de
+  dados fictícios, sem confirmação. O processo mostra a mensagem de origem só a quem confere
+  (`mensagem_do_processo`).
 - Autuação (iniciar processo): exige área; sem área marcada, o processo fica na própria área
   (gerado, recebido e atribuído a quem iniciou). A diretoria ativa da unidade sempre recebe para conhecimento (com ou sem
   `recebe_ciencia`), salvo se já recebe para providências; demais áreas, só com `recebe_ciencia`.
