@@ -682,7 +682,7 @@ export function Quadro({
           </p>
         )}
         {etapa === 4 && <CaixaMaximaFunil dados={dados} unidadeId={unidadeId} />}
-        {etapa === 4 && unidadeId === null && <CaixaProtocoloFunil dados={dados} />}
+        {etapa === 4 && unidadeId === null && dados.entradaLigada && <CaixaProtocoloFunil dados={dados} />}
         {etapa === 6 && (
           <TabelaRotas ctx={ctx} tema={temaTeste} aoEscolher={setTemaTeste} />
         )}

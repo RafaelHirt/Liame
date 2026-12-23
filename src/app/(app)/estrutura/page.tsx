@@ -160,7 +160,7 @@ async function Conteudo() {
   const admin = s.perfisNaEntidade.find((p) => p.papel === "admin_entidade");
   const supabase = await criarClienteServidor(admin?.id);
   // Listas inteiras, página a página (uma entidade grande passa de 1.000 áreas).
-  const [abertas, todas, especialidades, pessoas, cmUnidades, cmEntidade] = await Promise.all([
+  const [abertas, todas, especialidades, pessoas, cmUnidades, cmEntidade, entradaLigada] = await Promise.all([
     admin
       ? todasAsLinhas<{ area_id: string; abertos: number }>((de, ate) =>
           supabase.from("vw_area_processos").select("area_id, abertos").eq("entidade_id", s.entidade.id).order("area_id").range(de, ate),
@@ -185,6 +185,7 @@ async function Conteudo() {
       supabase.from("unidade").select("id, caixa_maxima_id").eq("entidade_id", s.entidade.id).order("id").range(de, ate),
     ),
     supabase.from("entidade").select("caixa_maxima_id, caixa_protocolo_id").eq("id", s.entidade.id).maybeSingle(),
+    supabase.rpc("entrada_simulada_ligada").then(({ data }) => data === true),
   ]);
   const dex = todas.find((a) => a.e_diretoria_executiva && a.ativa)?.id ?? null;
   const cmDaUnidade = new Map(cmUnidades.map((u) => [u.id, u.caixa_maxima_id]));
@@ -255,11 +256,12 @@ async function Conteudo() {
             <p className="mt-4 text-xs text-apagado">Caixa máxima do Corporativo: {caminhoDaCaixa(cmCorporativo)}</p>
           )}
           {/* Protocolo central (entrada simulada): uma caixa do Corporativo, ativa (o banco revalida). */}
-          {s.eAdmin ? (
-            <SeletorCaixaProtocolo atual={protocolo} opcoes={opcoesCaixaMaxima(null, protocolo)} />
-          ) : (
-            <p className="mt-2 text-xs text-apagado">Protocolo: {caminhoDaCaixa(protocolo)}</p>
-          )}
+          {entradaLigada &&
+            (s.eAdmin ? (
+              <SeletorCaixaProtocolo atual={protocolo} opcoes={opcoesCaixaMaxima(null, protocolo)} />
+            ) : (
+              <p className="mt-2 text-xs text-apagado">Protocolo: {caminhoDaCaixa(protocolo)}</p>
+            ))}
           {s.eAdmin && (
             <details className="mt-4 rounded-lg border border-dashed border-linha p-4">
               <summary className="cursor-pointer text-sm font-medium text-marca">Nova área da entidade</summary>

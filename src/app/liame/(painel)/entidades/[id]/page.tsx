@@ -92,6 +92,11 @@ async function Conteudo({ params, busca }: { params: Promise<{ id: string }>; bu
           <Link href={`/liame/registro?entidade=${e.id}`} className="text-sm text-marca hover:underline">
             Registro administrativo
           </Link>
+          {dados.entradaLigada && e.situacao !== "suspensa" && (
+            <Link href={`/liame/entidades/${e.id}/simular`} className="text-sm text-marca hover:underline">
+              Simular envio do órgão
+            </Link>
+          )}
         </div>
       </div>
 

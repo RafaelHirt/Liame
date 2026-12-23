@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { BuscaTopo } from "@/components/busca-topo";
 import { Marca } from "@/components/marca";
-import { ListaNavegacao, Navegacao } from "@/components/navegacao";
+import { type EntradaDoMenu, ListaNavegacao, Navegacao } from "@/components/navegacao";
 import { type AreaDoMenu, MenuUsuario } from "@/components/menu-usuario";
 import { eAtuante } from "@/lib/atuacao";
 import { ROTULO_PAPEL } from "@/lib/formato";
@@ -57,10 +57,17 @@ async function Topo() {
 
 async function NavegacaoDaSessao() {
   const s = await obterSessao({ uso: "estrutura" });
-  // Entrada simulada: null quando desligada no banco ou para quem não confere (o item some).
+  // Entrada simulada: perfis da pessoa que conferem (null quando desligada) e as novas, contadas
+  // pelo perfil em uso (o primeiro deles; a contagem é a mesma para todos).
   const supabase = await criarClienteServidor();
-  const { data: entrada } = await supabase.rpc("entrada_novas", { p_entidade: s.entidade.id });
-  return <Navegacao soEstrutura={s.entidade.situacao !== "ativa"} entrada={(entrada as number | null) ?? null} />;
+  const { data: perfis } = await supabase.rpc("entrada_perfis", { p_entidade: s.entidade.id });
+  let entrada: EntradaDoMenu = null;
+  const lista = (perfis as string[] | null) ?? [];
+  if (lista.length > 0) {
+    const { data: novas } = await (await criarClienteServidor(lista[0])).rpc("entrada_novas", { p_entidade: s.entidade.id });
+    entrada = { perfis: lista, novas: (novas as number | null) ?? 0 };
+  }
+  return <Navegacao soEstrutura={s.entidade.situacao !== "ativa"} entrada={entrada} />;
 }
 
 /** Entidade em implantação: a administração configura a estrutura; nada operacional até a ativação. */

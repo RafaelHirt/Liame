@@ -48,7 +48,9 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
   let mensagem: MensagemOrigem | undefined;
   let unidadeInicial: string | undefined;
   if (idMensagem) {
-    const { data: m, error: erroMsg } = await supabase.rpc("abrir_mensagem", { p_entidade: s.entidade.id, p_mensagem: idMensagem });
+    // Pelo perfil em uso (B2 da auditoria do PR #20): o mesmo que vai iniciar o processo.
+    const doPerfil = await criarClienteServidor(perfil.id);
+    const { data: m, error: erroMsg } = await doPerfil.rpc("abrir_mensagem", { p_entidade: s.entidade.id, p_mensagem: idMensagem });
     const msg = m as MensagemAberta | null;
     if (erroMsg || !msg || msg.situacao !== "nova") {
       return (
@@ -56,7 +58,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
           <Cabecalho titulo="Iniciar processo" />
           <p className="rounded-lg bg-info-suave px-4 py-3 text-sm text-info">
             {msg && msg.situacao !== "nova" ? "Esta mensagem já foi tratada." : "Não foi possível abrir a mensagem."}{" "}
-            <Link href="/entrada" className="underline">Voltar à Entrada</Link>
+            <Link href={`/entrada?como=${perfil.id}`} className="underline">Voltar à Entrada</Link>
           </p>
         </>
       );

@@ -10,6 +10,8 @@ test.skip(!process.env.E2E_SUPABASE, "requer Supabase local em execução (npx s
 const SENHA = "LiameDemo2026"; // senha FICTÍCIA do seed local
 const HEAL = "20000000-0000-4000-8000-000000000001";
 const DIR_HEAL = "30000000-0000-4000-8000-000000000002";
+const GEMOD_JULIANA = "60000000-0000-4000-8000-000000000003";
+const DIREX_MARTA = "60000000-0000-4000-8000-000000000008";
 
 async function banco<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
   const c = new Client({ connectionString: process.env.DATABASE_URL });
@@ -75,12 +77,41 @@ test.describe.serial("entrada simulada", () => {
     await expect(page.getByText("A Entrada é do protocolo central e da administração da entidade.")).toBeVisible();
   });
 
+  test("perfil em uso: com duas lotações, a Entrada aparece só pela área do protocolo", async ({ page }) => {
+    // Juliana também lotada na DIREX (protocolo padrão), só neste teste (B2 da auditoria do PR #20).
+    const [{ id: naDirex }] = (await banco<{ id: string }>(
+      "insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ('50000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000001', 'area', null, '30000000-0000-4000-8000-000000000001', 'Juliana Costa') returning id",
+    )) as [{ id: string }];
+    try {
+      await entrar(page, "juliana@hmtj.liame.test");
+      // Trabalhando pela GEMOD: nada da Entrada, nem pelo endereço com o perfil da GEMOD.
+      await page.goto(`/processos?como=${GEMOD_JULIANA}`);
+      await expect(menu(page).getByRole("link", { name: /^Entrada/ })).toHaveCount(0);
+      await page.goto(`/entrada?como=${GEMOD_JULIANA}`);
+      await expect(page.getByText(/A Entrada é do protocolo central/)).toBeVisible();
+      await expect(page.getByTestId("entrada")).toHaveCount(0);
+      // Pela DIREX: vê a Entrada, e o menu leva o perfil.
+      await page.goto(`/entrada?como=${naDirex}`);
+      await expect(page.getByRole("heading", { name: "Entrada" })).toBeVisible();
+      await expect(menu(page).getByRole("link", { name: /^Entrada/ })).toHaveAttribute("href", `/entrada?como=${naDirex}`);
+    } finally {
+      // Some da lista de usuários (outros testes contam as linhas da Juliana).
+      await banco("delete from perfil where id = $1", [naDirex]).catch(() => banco("update perfil set ativo = false where id = $1", [naDirex]));
+    }
+  });
+
   test("o protocolo recebe, abre (acesso registrado) e inicia o processo já preenchido", async ({ page }) => {
     await entrar(page, "marta@hmtj.liame.test");
     await simular(page, assunto, texto);
     await expect(menu(page).getByRole("link", { name: /^Entrada/ })).toBeVisible();
     const item = page.getByTestId("entrada").locator("li", { hasText: assunto });
     await expect(item).toContainText("Para: HEAL");
+    // Filtro por unidade (I3): "Não informada" esconde; HEAL mostra.
+    const filtro = page.getByTestId("filtro-unidade");
+    await filtro.getByRole("link", { name: "Não informada" }).click();
+    await expect(page.getByTestId("entrada").locator("li", { hasText: assunto })).toHaveCount(0);
+    await filtro.getByRole("link", { name: "HEAL", exact: true }).click();
+    await expect(item).toBeVisible();
     // A lista mostra só o cabeçalho; o texto abre na mensagem.
     await expect(page.getByTestId("entrada")).not.toContainText(texto);
     await tela(page, "entrada-01-lista");
@@ -113,7 +144,7 @@ test.describe.serial("entrada simulada", () => {
     await expect(andamento(page)).toContainText("HMTJ/HEAL/GEMOD");
 
     // A mensagem saiu das novas e aponta para o processo.
-    await page.goto("/entrada?situacao=iniciada");
+    await page.goto(`/entrada?situacao=iniciada&como=${DIREX_MARTA}`);
     await expect(page.getByTestId("entrada").locator("li", { hasText: assunto })).toContainText(/Processo /);
     const [m] = await banco<{ situacao: string; processo_id: string }>("select situacao, processo_id from mensagem_entrada where id = $1", [mensagem]);
     expect(m!.situacao).toBe("iniciada");
@@ -154,13 +185,18 @@ test.describe.serial("entrada simulada", () => {
     const outro = `Propaganda de fornecedor ${sufixo}`;
     await entrar(page, "marta@hmtj.liame.test");
     await simular(page, outro, "Mensagem que não é processo (fictícia).");
+    // Passar o mouse na lista não abre nem pré-carrega a mensagem: nenhum acesso registrado.
+    const [{ id: msg }] = (await banco<{ id: string }>("select id from mensagem_entrada where assunto = $1", [outro])) as [{ id: string }];
+    await page.getByTestId("entrada").getByRole("link", { name: outro }).hover();
+    await page.waitForTimeout(1500);
+    expect(await banco("select 1 from acesso_mensagem where mensagem_id = $1", [msg])).toHaveLength(0);
     await page.getByTestId("entrada").locator("li", { hasText: outro }).getByRole("link", { name: outro }).click();
     await page.getByText("Não é processo ▾").click();
     await page.getByRole("button", { name: "Não pertence à entidade" }).click();
     // Tratada, os botões saem; a situação mostra o motivo.
     await expect(page.getByTestId("situacao-mensagem")).toHaveText("Não é processo · Não pertence à entidade");
     await expect(page.getByRole("main").getByRole("link", { name: "Iniciar processo" })).toHaveCount(0);
-    await page.goto("/entrada?situacao=nao_processo");
+    await page.goto(`/entrada?situacao=nao_processo&como=${DIREX_MARTA}`);
     await expect(page.getByTestId("entrada")).toContainText(outro);
   });
 

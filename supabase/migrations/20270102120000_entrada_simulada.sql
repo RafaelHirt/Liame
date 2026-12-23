@@ -42,7 +42,10 @@ language plpgsql security definer set search_path = '' as $$
 declare
   v public.area%rowtype;
 begin
-  if new.caixa_protocolo_id is not distinct from old.caixa_protocolo_id then
+  if tg_op = 'INSERT' and new.caixa_protocolo_id is null then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and new.caixa_protocolo_id is not distinct from old.caixa_protocolo_id then
     return new;
   end if;
   -- Só por definir_caixa_protocolo (fora das requisições, migrações e seed passam).
@@ -62,7 +65,7 @@ begin
   end if;
   return new;
 end $$;
-create trigger entidade_caixa_protocolo before update of caixa_protocolo_id on public.entidade
+create trigger entidade_caixa_protocolo before insert or update of caixa_protocolo_id on public.entidade
   for each row execute function privado.valida_caixa_protocolo();
 
 -- Mesmas regras da caixa máxima: implantação, equipe; ativa, administração; suspensa, ninguém.
@@ -72,6 +75,8 @@ declare
   v_area uuid := p_area;
   v_situacao public.situacao_entidade;
 begin
+  -- Configuração de homologação: só existe com a simulação ligada (I2 da auditoria do PR #20).
+  perform privado.exige_simulacao();
   select e.situacao into v_situacao from public.entidade e where e.id = p_entidade for no key update;
   if v_situacao is null or not privado.pode_definir_caixa_maxima(p_entidade, v_situacao) then
     return privado.recusar(p_entidade, 'caixa_protocolo.definir',
@@ -141,22 +146,47 @@ $$;
 revoke all on function privado.caixa_do_protocolo(uuid) from public;
 
 -- Quem confere: perfil vigente (operação) da administração da entidade ou lotado na caixa do
--- protocolo. Monitora e equipe Liame nunca (B1 da auditoria do PR #18).
+-- protocolo. Monitora e equipe Liame nunca (B1 da auditoria do PR #18). Diretoria e área precisam de
+-- área: sem protocolo efetivo (cadeia toda sem usuários habilitados), ninguém lotado confere, e um
+-- perfil sem área nunca "coincide" com o nulo (B1 da auditoria do PR #20).
 create function privado.pode_conferir_perfil(p public.perfil) returns boolean
 language sql stable security definer set search_path = '' as $$
   select privado.perfil_vigente(p, 'operacao')
      and (p.papel = 'admin_entidade'
-          or (p.papel in ('diretor', 'area') and p.area_id is not distinct from privado.caixa_do_protocolo(p.entidade_id)))
+          or (p.papel in ('diretor', 'area') and p.area_id is not null
+              and p.area_id = privado.caixa_do_protocolo(p.entidade_id)))
 $$;
 revoke all on function privado.pode_conferir_perfil(public.perfil) from public;
 
+-- Leitura da Entrada só pelo perfil em uso (regra da Fase 2.2), nunca pela soma dos perfis (B2 da
+-- auditoria do PR #20): quem está na GEMOD não vê a Entrada por ter também um perfil no protocolo.
 create function privado.pode_conferir(p_entidade uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select exists (select 1 from public.perfil p
-                 where p.user_id = (select auth.uid()) and p.entidade_id = p_entidade
-                   and privado.pode_conferir_perfil(p))
+  select coalesce((select privado.pode_conferir_perfil(p) from public.perfil p
+                   where p.id = privado.perfil_em_uso() and p.user_id = (select auth.uid())
+                     and p.entidade_id = p_entidade), false)
 $$;
 revoke all on function privado.pode_conferir(uuid) from public;
+
+-- Perfis da própria pessoa que conferem a Entrada (sem dado de mensagem): o menu mostra a Entrada
+-- quando a tela está num deles e leva o perfil no endereço. Os com área primeiro.
+create function public.entrada_perfis(p_entidade uuid) returns uuid[]
+language sql stable security definer set search_path = '' as $$
+  select case when privado.recurso_ligado('entrada_simulada') then
+    (select coalesce(array_agg(p.id order by (p.area_id is null), p.id), '{}'::uuid[]) from public.perfil p
+     where p.user_id = (select auth.uid()) and p.entidade_id = p_entidade and privado.pode_conferir_perfil(p))
+  end
+$$;
+revoke all on function public.entrada_perfis(uuid) from public, anon;
+grant execute on function public.entrada_perfis(uuid) to authenticated;
+
+-- A tela sabe se a simulação está ligada (seletores e telas de homologação somem sem ela).
+create function public.entrada_simulada_ligada() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select privado.recurso_ligado('entrada_simulada')
+$$;
+revoke all on function public.entrada_simulada_ligada() from public, anon;
+grant execute on function public.entrada_simulada_ligada() to authenticated;
 
 -- ================================================================ 3. mensagens
 
@@ -170,8 +200,9 @@ create table public.mensagem_entrada (
   orgao_id         uuid not null,
   remetente_nome   text not null check (char_length(btrim(remetente_nome)) between 2 and 120),
   remetente_email  text not null check (char_length(remetente_email) <= 200 and remetente_email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
-  assunto          text not null check (char_length(btrim(assunto)) between 3 and 300),
-  numero_documento text check (numero_documento is null or char_length(numero_documento) <= 100),
+  -- Mesmos limites do Iniciar processo (I1 da auditoria do PR #20): nada é cortado ao iniciar.
+  assunto          text not null check (char_length(btrim(assunto)) between 3 and 200),
+  numero_documento text check (numero_documento is null or char_length(numero_documento) <= 80),
   texto            text not null check (char_length(btrim(texto)) between 10 and 100000),
   recebida_em      timestamptz not null default now(),
   simulada         boolean not null default true check (simulada),
@@ -288,8 +319,19 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function privado.retrato_mensagem(public.mensagem_entrada) from public;
 
--- Lista (só metadados) e contadores, para quem confere; null para os demais.
-create function public.entrada(p_entidade uuid, p_situacao public.situacao_mensagem default 'nova', p_pagina integer default 1)
+create function privado.mensagem_no_filtro(p_para uuid, p_unidade uuid, p_sem_unidade boolean) returns boolean
+language sql immutable set search_path = '' as $$
+  select case when coalesce(p_sem_unidade, false) then p_para is null
+              when p_unidade is not null then p_para = p_unidade
+              else true end
+$$;
+revoke all on function privado.mensagem_no_filtro(uuid, uuid, boolean) from public;
+
+-- Lista (só metadados) e contadores, para quem confere pelo perfil em uso; null para os demais.
+-- Filtro por unidade (I3 da auditoria do PR #20): p_unidade nula = todas; p_sem_unidade = só as
+-- sem "para" informado. Contagens e total seguem o filtro.
+create function public.entrada(p_entidade uuid, p_situacao public.situacao_mensagem default 'nova', p_pagina integer default 1,
+                               p_unidade uuid default null, p_sem_unidade boolean default false)
 returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -306,17 +348,20 @@ begin
                    'nova', count(*) filter (where m.situacao = 'nova'),
                    'iniciada', count(*) filter (where m.situacao = 'iniciada'),
                    'nao_processo', count(*) filter (where m.situacao = 'nao_processo'))
-                 from public.mensagem_entrada m where m.entidade_id = p_entidade),
+                 from public.mensagem_entrada m where m.entidade_id = p_entidade
+                   and privado.mensagem_no_filtro(m.para_unidade_id, p_unidade, p_sem_unidade)),
     'pagina', greatest(p_pagina, 1), 'por_pagina', v_tam,
-    'total', (select count(*) from public.mensagem_entrada m where m.entidade_id = p_entidade and m.situacao = p_situacao),
+    'total', (select count(*) from public.mensagem_entrada m where m.entidade_id = p_entidade and m.situacao = p_situacao
+                and privado.mensagem_no_filtro(m.para_unidade_id, p_unidade, p_sem_unidade)),
     'itens', (select coalesce(jsonb_agg(privado.retrato_mensagem(x) order by x.recebida_em desc, x.ordem desc), '[]'::jsonb)
               from (select m.* from public.mensagem_entrada m
                     where m.entidade_id = p_entidade and m.situacao = p_situacao
+                      and privado.mensagem_no_filtro(m.para_unidade_id, p_unidade, p_sem_unidade)
                     order by m.recebida_em desc, m.ordem desc
                     offset (greatest(p_pagina, 1) - 1) * v_tam limit v_tam) x));
 end $$;
-revoke all on function public.entrada(uuid, public.situacao_mensagem, integer) from public, anon;
-grant execute on function public.entrada(uuid, public.situacao_mensagem, integer) to authenticated;
+revoke all on function public.entrada(uuid, public.situacao_mensagem, integer, uuid, boolean) from public, anon;
+grant execute on function public.entrada(uuid, public.situacao_mensagem, integer, uuid, boolean) to authenticated;
 
 -- Contador do menu: null quando desligada ou sem permissão (o menu some), sem erro.
 create function public.entrada_novas(p_entidade uuid) returns integer

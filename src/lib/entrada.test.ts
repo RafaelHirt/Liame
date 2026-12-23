@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diaDaMensagem, situacaoDaBusca, textoPara, textoSituacao } from "./entrada";
+import { diaDaMensagem, itemEntrada, situacaoDaBusca, textoPara, textoSituacao } from "./entrada";
 
 describe("entrada simulada", () => {
   it("dia da mensagem no fuso de São Paulo", () => {
@@ -14,5 +14,14 @@ describe("entrada simulada", () => {
     expect(textoSituacao({ situacao: "nao_processo", motivo: "duplicada", processo: null })).toBe("Não é processo · Duplicada");
     expect(textoSituacao({ situacao: "iniciada", motivo: null, processo: { id: "p", nup: "LIA-2026.000001" } })).toBe("Processo LIA-2026.000001");
     expect(textoSituacao({ situacao: "nova", motivo: null, processo: null })).toBe("Nova");
+  });
+
+  it("menu: Entrada só no perfil em uso que confere", () => {
+    const e = { perfis: ["p-direx", "p-admin"], novas: 3 };
+    expect(itemEntrada(null, null)).toBeNull();
+    expect(itemEntrada({ perfis: [], novas: 0 }, null)).toBeNull();
+    expect(itemEntrada(e, "p-gemod")).toBeNull();
+    expect(itemEntrada(e, "p-admin")).toEqual({ href: "/entrada?como=p-admin", rotulo: "Entrada", contador: 3 });
+    expect(itemEntrada(e, null)?.href).toBe("/entrada?como=p-direx");
   });
 });

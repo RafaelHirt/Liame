@@ -148,7 +148,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
                 required
                 minLength={3}
                 maxLength={200}
-                defaultValue={mensagem?.assunto.slice(0, 200) ?? ""}
+                defaultValue={mensagem?.assunto ?? ""}
                 aria-describedby="orientacao-dados-pessoais"
                 className={estiloCampo}
               />

@@ -262,13 +262,20 @@ Senha de todos: `LiameDemo2026`.
   o seed local liga; homologação hospedada só com OK do Rafael; produção nunca). Um protocolo
   central por entidade (decisão do Rafael): `entidade.caixa_protocolo_id`, uma caixa ativa do
   Corporativo (nula = Diretoria Executiva), troca só por `definir_caixa_protocolo` (mesmas
-  permissões da caixa máxima); a caixa efetiva segue `resolver_caixas`. Confere quem está lotado na
-  caixa efetiva do protocolo (diretor/área) e a administração (`privado.pode_conferir_perfil`).
+  permissões da caixa máxima, e só com a simulação ligada); a caixa efetiva segue `resolver_caixas`.
+  Confere quem está lotado (com área não nula) na caixa efetiva do protocolo e a administração
+  (`privado.pode_conferir_perfil`), sempre **pelo perfil em uso** (`privado.pode_conferir` usa
+  `perfil_em_uso()`; nunca a soma dos perfis). As telas da Entrada levam `?como=`; o menu mostra a
+  Entrada só quando a tela está num perfil de `entrada_perfis` (`itemEntrada`). Seletores da caixa do
+  protocolo e telas de simular somem com a simulação desligada (`entrada_simulada_ligada`). Limites
+  da mensagem iguais aos do Iniciar processo (assunto 200, número 80); filtro por unidade
+  (`p_unidade`/`p_sem_unidade`).
   `mensagem_entrada` guarda o original imutável (sem delete; tratar só a partir de 'nova', com
   `for update`); abrir (`abrir_mensagem`) registra em `acesso_mensagem`. A lista (`entrada`) não traz
   o texto; links com `prefetch={false}`. Iniciar é `autuar_mensagem` (chama `autuar` com o texto e a
   data da mensagem, marca 'iniciada' na mesma transação); "Não é processo" é um clique no motivo
-  (`marcar_nao_processo`). Simular envio: administração ou equipe (`simular_mensagem`), aviso fixo de
+  (`marcar_nao_processo`); `mensagem_id` presente e inválido é recusado. Simular envio: administração
+  (`/entrada/simular`) ou equipe (`/liame/entidades/[id]/simular`, sem ver a Entrada), aviso fixo de
   dados fictícios, sem confirmação. O processo mostra a mensagem de origem só a quem confere
   (`mensagem_do_processo`).
 - Autuação (iniciar processo): exige área; sem área marcada, o processo fica na própria área

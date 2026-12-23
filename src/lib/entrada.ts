@@ -69,3 +69,16 @@ export function textoSituacao(m: Pick<MensagemResumo, "situacao" | "motivo" | "p
   if (m.situacao === "nao_processo") return `Não é processo · ${m.motivo ? ROTULO_MOTIVO[m.motivo] : "?"}`;
   return "Nova";
 }
+
+/**
+ * Entrada no menu: perfis da pessoa que conferem e o número de novas. O item aparece só quando a
+ * tela está num desses perfis (perfil em uso, B2 da auditoria do PR #20) ou, numa tela sem perfil,
+ * com o primeiro deles; o endereço leva o perfil.
+ */
+export type EntradaDoMenu = { perfis: string[]; novas: number } | null;
+
+export function itemEntrada(entrada: EntradaDoMenu, perfilDaTela: string | null) {
+  if (!entrada || entrada.perfis.length === 0) return null;
+  if (perfilDaTela && !entrada.perfis.includes(perfilDaTela)) return null;
+  return { href: `/entrada?como=${perfilDaTela ?? entrada.perfis[0]}`, rotulo: "Entrada", contador: entrada.novas };
+}

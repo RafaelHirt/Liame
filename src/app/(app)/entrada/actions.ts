@@ -16,8 +16,9 @@ const esquemaSimular = z.object({
   orgao_id: z.uuid({ message: "Escolha o órgão que envia." }),
   remetente_nome: z.string().trim().min(2, "Informe o nome de quem envia.").max(120),
   remetente_email: z.email({ message: "Informe um e-mail fictício válido." }).max(200),
-  assunto: z.string().trim().min(3, "Informe o assunto.").max(300),
-  numero_documento: z.string().trim().max(100).transform((v) => v || null),
+  // Mesmos limites do Iniciar processo (I1 da auditoria do PR #20).
+  assunto: z.string().trim().min(3, "Informe o assunto.").max(200, "Assunto com até 200 caracteres."),
+  numero_documento: z.string().trim().max(80, "Nº do documento com até 80 caracteres.").transform((v) => v || null),
   texto: z.string().trim().min(10, "Escreva o texto do ofício (fictício).").max(100000),
 });
 

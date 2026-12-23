@@ -89,7 +89,7 @@ export type Resumo = {
 export async function carregarImplantacao(id: string) {
   const supabase = await criarClienteServidor();
   const inicioDaCarga = Date.now();
-  const [entidade, painel, resumo, unidades, areas, padroes, cargos, pessoas, convites, temas, destinos, acompanham, importacoes] =
+  const [entidade, painel, resumo, unidades, areas, padroes, cargos, pessoas, convites, temas, destinos, acompanham, importacoes, entradaLigada] =
     await Promise.all([
       supabase.from("entidade").select("id, sigla, nome, cnpj, portal_transparencia, situacao, implantacao_etapa, criado_em, caixa_maxima_id, caixa_protocolo_id").eq("id", id).maybeSingle(),
       supabase.rpc("painel_implantacao", { p_entidade: id }),
@@ -145,6 +145,8 @@ export async function carregarImplantacao(id: string) {
         .in("situacao", ["enviando", "enviado", "lendo", "proposta", "erro"])
         .order("criado_em", { ascending: false })
         .limit(20),
+      // Entrada simulada: o seletor da caixa do protocolo só aparece com ela ligada (I2 do PR #20).
+      supabase.rpc("entrada_simulada_ligada").then(({ data }) => data === true),
     ]).catch(() => {
       throw new Error("Não foi possível carregar a implantação.");
     });
@@ -176,6 +178,7 @@ export async function carregarImplantacao(id: string) {
     sugeridos: [] as DestinoSugerido[],
     // Preenchido pela página nas etapas que mostram quem recebe (I7 da auditoria do PR #17).
     contagem: {} as Record<string, ContagemCaixa>,
+    entradaLigada,
     importacoes: (importacoes.data ?? []).map(({ tentativa, ...i }) => {
       const prazo = prazoDe(tentativa);
       return { ...i, prazo, vencida: vencidaNoServidor(i.situacao as string, prazo, inicioDaCarga) };

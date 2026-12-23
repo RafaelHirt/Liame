@@ -144,13 +144,16 @@ describe("quem simula e quem confere", () => {
       expect((await c.query("select public.entrada_novas($1) as n", [HMTJ])).rows[0].n).toBe(1);
       await c.query("select public.marcar_nao_processo($1, $2, 'sem_documento')", [pr, id]);
       expect(await situacao(id)).toMatchObject({ situacao: "nao_processo", motivo: "sem_documento" });
-      // A antiga (Diretoria Executiva) não trata mais; a administração continua vendo.
+      // A antiga (Diretoria Executiva) não confere mais; a administração (pelo perfil dela) continua.
       const id2 = await mensagem();
       await quem(U.marta, PF.marta_direx);
+      expect((await c.query("select public.entrada($1) as e", [HMTJ])).rows[0].e).toBeNull();
+      await quem(U.marta, PF.marta);
       expect((await c.query("select public.entrada($1) as e", [HMTJ])).rows[0].e.protocolo.id).toBe(prot);
       // Protocolo sem usuários habilitados: sobe até a Diretoria Executiva.
       await dono("update perfil set ativo = false where id = $1", [pr]);
       expect((await c.query("select public.entrada($1) as e", [HMTJ])).rows[0].e.protocolo.id).toBe(A.DIREX);
+      await quem(U.marta, PF.marta_direx);
       await c.query("select public.marcar_nao_processo($1, $2, 'outro')", [PF.marta_direx, id2]);
       // Registro da troca (antes e depois).
       expect(await dono("select antes->>'caixa_protocolo_id' as antes, depois->>'caixa_protocolo_id' as depois from registro_administrativo where alvo_tabela = 'entidade' and alvo_id = $1 order by id desc limit 1", [HMTJ]))
@@ -324,5 +327,117 @@ describe("concorrência com duas sessões (B2)", () => {
 
   it("não é processo × não é processo: o primeiro motivo fica", async () => {
     expect(await corrida((s) => descartar(s, "nao_pertence"), (s) => descartar(s, "outro"))).toMatchObject({ situacao: "nao_processo", motivo: "nao_pertence" });
+  });
+});
+
+describe("auditoria do PR #20", () => {
+  it("B1: diretor sem área não confere quando toda a cadeia do protocolo está sem usuários habilitados", async () => {
+    await cenario(async (quem) => {
+      const id = await mensagem();
+      const dir = (await dono("insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'diretor', null, null, 'Carlos sem área') returning id",
+        [U.carlos, HMTJ]))[0].id;
+      // DIREX sem ninguém e sem caixa máxima: protocolo efetivo nulo.
+      await dono("update perfil set ativo = false where area_id = $1", [A.DIREX]);
+      expect((await dono("select privado.caixa_do_protocolo($1) as p", [HMTJ]))[0].p).toBeNull();
+      await quem(U.carlos, dir);
+      expect((await c.query("select public.entrada($1) as e", [HMTJ])).rows[0].e).toBeNull();
+      expect((await c.query("select public.entrada_novas($1) as n", [HMTJ])).rows[0].n).toBeNull();
+      await recusa("select public.abrir_mensagem($1, $2)", [HMTJ, id], "sem_permissao");
+      await recusa("select public.marcar_nao_processo($1, $2, 'duplicada')", [dir, id], "sem_permissao");
+      expect((await c.query("select public.entrada_perfis($1) as p", [HMTJ])).rows[0].p).toEqual([]);
+    });
+  });
+
+  it("B2: a Entrada vale só para o perfil em uso, nunca pela soma dos perfis", async () => {
+    await cenario(async (quem) => {
+      const id = await mensagem();
+      // Juliana: GEMOD da HEAL e também lotada na DIREX (protocolo padrão); e numa segunda caixa do Corporativo.
+      const jd = (await dono("insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'area', null, $3, 'Juliana na DIREX') returning id",
+        [U.juliana, HMTJ, A.DIREX]))[0].id;
+      const outra = (await dono("insert into area (entidade_id, unidade_id, sigla, nome) values ($1, null, 'JUR', 'Jurídico (fictício)') returning id", [HMTJ]))[0].id;
+      const jj = (await dono("insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'area', null, $3, 'Juliana no Jurídico') returning id",
+        [U.juliana, HMTJ, outra]))[0].id;
+      for (const perfil of [PF.juliana, jj, null]) {
+        await quem(U.juliana, perfil);
+        expect((await c.query("select public.entrada($1) as e", [HMTJ])).rows[0].e).toBeNull();
+        expect((await c.query("select public.entrada_novas($1) as n", [HMTJ])).rows[0].n).toBeNull();
+        await recusa("select public.abrir_mensagem($1, $2)", [HMTJ, id], "sem_permissao");
+      }
+      // Os perfis que conferem aparecem para o menu (só os da própria pessoa).
+      expect((await c.query("select public.entrada_perfis($1) as p", [HMTJ])).rows[0].p).toEqual([jd]);
+      // Pela GEMOD, não trata nem com o perfil do protocolo no parâmetro (perfil divergente).
+      await quem(U.juliana, PF.juliana);
+      await recusa("select public.marcar_nao_processo($1, $2, 'duplicada')", [jd, id], "perfil_divergente");
+      // Pela DIREX, vê, abre e trata com o mesmo perfil.
+      await quem(U.juliana, jd);
+      expect((await c.query("select public.entrada_novas($1) as n", [HMTJ])).rows[0].n).toBe(1);
+      await c.query("select public.abrir_mensagem($1, $2)", [HMTJ, id]);
+      const pid = (await c.query(AUTUAR_MSG, [jd, id, HEAL, ID.orgao.SUPLAN, [A.HEAL_GEMOD]])).rows[0].id;
+      expect((await c.query("select public.mensagem_do_processo($1) as m", [pid])).rows[0].m).toMatchObject({ id });
+      // A origem no processo também segue o perfil em uso.
+      await quem(U.juliana, PF.juliana);
+      expect((await c.query("select public.mensagem_do_processo($1) as m", [pid])).rows[0].m).toBeNull();
+    });
+  });
+
+  it("I1: limites iguais aos do Iniciar processo (assunto 200, número 80)", async () => {
+    await cenario(async (quem) => {
+      await quem(U.marta);
+      const sim = "select public.simular_mensagem($1, null, $2, 'Remetente Fictício', 'remetente@orgao.liame.test', $3, $4, 'Texto fictício do ofício simulado.') as id";
+      const id = (await c.query(sim, [HMTJ, ID.orgao.SUPLAN, "a".repeat(200), "n".repeat(80)])).rows[0].id;
+      await expect(tenta(sim, [HMTJ, ID.orgao.SUPLAN, "a".repeat(201), null])).rejects.toMatchObject({ code: "23514" });
+      await expect(tenta(sim, [HMTJ, ID.orgao.SUPLAN, "Assunto fictício", "n".repeat(81)])).rejects.toMatchObject({ code: "23514" });
+      // No limite, inicia sem cortar nada.
+      await quem(U.marta, PF.marta_direx);
+      const pid = (await c.query(`select public.autuar_mensagem($1, $2, $3, $4, 'Solicitação de informações', $5, null, $6, 'corridos', 10, null, $7::uuid[], null) as id`,
+        [PF.marta_direx, id, HEAL, ID.orgao.SUPLAN, "a".repeat(200), "n".repeat(80), [A.HEAL_GEMOD]])).rows[0].id;
+      expect((await dono("select assunto, numero_documento from processo where id = $1", [pid]))[0]).toEqual({ assunto: "a".repeat(200), numero_documento: "n".repeat(80) });
+    });
+  });
+
+  it("I2: com a simulação desligada, a caixa do protocolo não é configurada; o trigger cobre insert", async () => {
+    await cenario(async (quem) => {
+      const prot = (await dono("insert into area (entidade_id, unidade_id, sigla, nome) values ($1, null, 'PROT', 'Protocolo (fictício)') returning id", [HMTJ]))[0].id;
+      await dono("delete from privado.configuracao where chave = 'entrada_simulada'");
+      await quem(U.marta);
+      expect((await c.query("select public.entrada_simulada_ligada() as l")).rows[0].l).toBe(false);
+      expect((await c.query("select public.entrada_perfis($1) as p", [HMTJ])).rows[0].p).toBeNull();
+      await recusa("select public.definir_caixa_protocolo($1, $2)", [HMTJ, prot], "simulacao_desligada");
+    });
+  });
+
+  it("I3: filtro por unidade, incluindo unidade não informada; contagens seguem o filtro", async () => {
+    await cenario(async (quem) => {
+      await quem(U.marta);
+      const sim = "select public.simular_mensagem($1, $2, $3, 'Remetente Fictício', 'remetente@orgao.liame.test', 'Assunto fictício', null, 'Texto fictício do ofício simulado.') as id";
+      const heal = (await c.query(sim, [HMTJ, HEAL, ID.orgao.SUPLAN])).rows[0].id;
+      const sem = (await c.query(sim, [HMTJ, null, ID.orgao.SUPLAN])).rows[0].id;
+      const ent = async (unidade: string | null, semUnidade = false) =>
+        (await c.query("select public.entrada($1, 'nova', 1, $2, $3) as e", [HMTJ, unidade, semUnidade])).rows[0].e;
+      const ids = (e: { itens: { id: string }[] }) => e.itens.map((x) => x.id);
+      expect(ids(await ent(null))).toEqual(expect.arrayContaining([heal, sem]));
+      const h = await ent(HEAL);
+      expect(ids(h)).toContain(heal);
+      expect(ids(h)).not.toContain(sem);
+      expect(h.contagem.nova).toBe(h.total);
+      const s2 = await ent(null, true);
+      expect(ids(s2)).toContain(sem);
+      expect(ids(s2)).not.toContain(heal);
+    });
+  });
+
+  it("prazo conta da data original da mensagem", async () => {
+    await cenario(async (quem) => {
+      const id = await mensagem(3);
+      await quem(U.marta, PF.marta_direx);
+      const pid = (await c.query(AUTUAR_MSG, [PF.marta_direx, id, HEAL, ID.orgao.SUPLAN, [A.HEAL_GEMOD]])).rows[0].id;
+      const [p] = await dono(
+        `select p.recebido_em::text as recebido, ((now() at time zone 'America/Sao_Paulo')::date - 3)::text as dia,
+                p.prazo::text as prazo,
+                public.calcular_prazo($2, (now() at time zone 'America/Sao_Paulo')::date - 3, 10, 'corridos')::text as esperado
+         from processo p where p.id = $1`, [pid, HMTJ]);
+      expect(p.recebido).toBe(p.dia);
+      expect(p.prazo).toBe(p.esperado);
+    });
   });
 });

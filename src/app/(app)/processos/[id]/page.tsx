@@ -92,7 +92,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
   if (!dados) notFound();
   // Ferramentas da área (só a área vê); relacionados aparecem para qualquer perfil que vê o processo.
   // Entrada simulada: a mensagem de origem aparece só para quem confere a Entrada (o banco decide).
-  const supabaseOrigem = await criarClienteServidor();
+  const supabaseOrigem = await criarClienteServidor(leitura.id); // perfil em uso (B2 do PR #20)
   const [relacionados, ferramentas, origem] = await Promise.all([
     listarRelacionados(leitura.id, id),
     perfil
@@ -220,7 +220,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
           {origem && (
             <p className="mt-1 text-xs text-apagado" data-testid="origem-processo">
               Iniciado a partir da{" "}
-              <Link href={`/entrada/${origem.id}`} prefetch={false} className="text-marca underline">
+              <Link href={`/entrada/${origem.id}?como=${leitura.id}`} prefetch={false} className="text-marca underline">
                 mensagem de {origem.remetente_nome}
               </Link>{" "}
               recebida em {formatarDataHora(origem.recebida_em)}.

@@ -2,6 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { usePerfilDaTela } from "@/components/perfil-da-tela";
+import { type EntradaDoMenu, itemEntrada } from "@/lib/entrada";
+
+export type { EntradaDoMenu };
 
 type Item = { href: string; rotulo: string; emBreve?: boolean; contador?: number };
 
@@ -42,14 +46,16 @@ const GRUPOS: { titulo?: string; itens: Item[] }[] = [
 ];
 
 /** Menu com o item atual marcado. Sem pathname (pré-renderização), nenhum item fica marcado. */
-export function ListaNavegacao({ atual, soEstrutura = false, entrada = null }: { atual: string; soEstrutura?: boolean; entrada?: number | null }) {
+export function ListaNavegacao({ atual, soEstrutura = false, entrada = null, perfilDaTela = null }: {
+  atual: string;
+  soEstrutura?: boolean;
+  entrada?: EntradaDoMenu;
+  perfilDaTela?: string | null;
+}) {
   // Entidade em implantação (Fase 2.5a): só a estrutura, até a ativação.
   const base = soEstrutura ? GRUPOS.filter((g) => g.titulo === "Estrutura") : GRUPOS;
-  // Entrada do protocolo (entrada simulada): só para quem confere, com o número de novas.
-  const grupos =
-    entrada === null || soEstrutura
-      ? base
-      : base.map((g, i) => (i === 0 ? { ...g, itens: [g.itens[0]!, { href: "/entrada", rotulo: "Entrada", contador: entrada }, ...g.itens.slice(1)] } : g));
+  const item: Item | null = soEstrutura ? null : itemEntrada(entrada, perfilDaTela);
+  const grupos = item ? base.map((g, i) => (i === 0 ? { ...g, itens: [g.itens[0]!, item, ...g.itens.slice(1)] } : g)) : base;
   return (
     <nav aria-label="Principal" className="space-y-6">
       {grupos.map((g, i) => (
@@ -69,11 +75,11 @@ export function ListaNavegacao({ atual, soEstrutura = false, entrada = null }: {
                   </span>
                 </li>
               ) : (
-                <li key={item.href}>
+                <li key={item.rotulo}>
                   <Link
                     href={item.href}
                     aria-current={
-                      atual === item.href || (item.href === "/processos" && /^\/processos\/(?!novo$)/.test(atual)) ? "page" : undefined
+                      atual === item.href.split("?")[0] || (item.href === "/processos" && /^\/processos\/(?!novo$)/.test(atual)) ? "page" : undefined
                     }
                     className="flex items-center justify-between rounded-lg px-3 py-2 text-white/80 hover:bg-white/5 hover:text-white aria-[current=page]:bg-white/10 aria-[current=page]:text-white"
                   >
@@ -94,6 +100,6 @@ export function ListaNavegacao({ atual, soEstrutura = false, entrada = null }: {
   );
 }
 
-export function Navegacao({ soEstrutura = false, entrada = null }: { soEstrutura?: boolean; entrada?: number | null }) {
-  return <ListaNavegacao atual={usePathname()} soEstrutura={soEstrutura} entrada={entrada} />;
+export function Navegacao({ soEstrutura = false, entrada = null }: { soEstrutura?: boolean; entrada?: EntradaDoMenu }) {
+  return <ListaNavegacao atual={usePathname()} soEstrutura={soEstrutura} entrada={entrada} perfilDaTela={usePerfilDaTela()} />;
 }
