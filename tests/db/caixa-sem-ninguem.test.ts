@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ID, PERFIL_PADRAO, conectar, emUso } from "./helpers";
 
 // Caixa sem ninguém não recebe (docs/PLANO-caixa-sem-ninguem.md, seção 8): resolução, quem conta,
@@ -22,13 +22,15 @@ const PF = ID.perfil;
 const HMTJ = ID.entidade.HMTJ;
 const HEAL = ID.unidade.HEAL;
 const HCRI = ID.unidade.HCRI;
+const EQUIPE = "50000000-0000-4000-8000-000000000009"; // implantacao@liame.test (seed)
 
-async function cenario(fn: (quem: (usuario: string, perfil?: string | null) => Promise<void>) => Promise<void>) {
+type Quem = (usuario: string, perfil?: string | null, aal?: "aal1" | "aal2") => Promise<void>;
+async function cenario(fn: (quem: Quem) => Promise<void>) {
   await c.query("begin");
   try {
     await c.query("set local role authenticated");
-    await fn(async (usuario, perfil) => {
-      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: usuario, role: "authenticated" })]);
+    await fn(async (usuario, perfil, aal = "aal1") => {
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: usuario, role: "authenticated", aal })]);
       await emUso(c, perfil === undefined ? (PERFIL_PADRAO[usuario] ?? null) : perfil);
     });
   } finally {
@@ -232,10 +234,21 @@ describe("tramitar com a resolução (seção 3)", () => {
         .toEqual([{ area_destino_id: A.HEAL_GEFIN }]);
       // O painel mostra o envio que não pôde ser entregue.
       await quem(U.marta);
-      const painel = (await c.query("select public.painel_caixas($1) as p", [HMTJ])).rows[0].p;
-      expect(painel.nao_entregues).toEqual([expect.objectContaining({
+      const naoEntregues = async () => (await c.query("select public.painel_caixas($1) as p", [HMTJ])).rows[0].p.nao_entregues;
+      expect((await naoEntregues()).itens).toEqual([expect.objectContaining({
         processo_id: P.METAS, pretendidas: [expect.objectContaining({ id: e3 })],
       })]);
+      // Uma movimentação posterior não esconde a pendência (I2): ela é por processo e destino.
+      await quem(U.juliana);
+      await c.query(TRAMITAR, [PF.juliana, P.METAS, [A.HEAL_GAS], true, null]);
+      await quem(U.marta);
+      expect((await naoEntregues()).total).toBe(1);
+      // Resolvida quando o destino passa a receber e recebe.
+      await lotar(U.roberto, e3, HEAL);
+      await quem(U.juliana);
+      await c.query(TRAMITAR, [PF.juliana, P.METAS, [e3], true, null]);
+      await quem(U.marta);
+      expect(await naoEntregues()).toMatchObject({ itens: [], total: 0 });
     });
   });
 
@@ -309,6 +322,41 @@ describe("autuação e conclusão (seção 3)", () => {
     });
   });
 
+  it("autuação parcial: uma providência sem destino mantém a área que iniciou aberta (I1); ciência sozinha não", async () => {
+    await cenario(async (quem) => {
+      const e5 = await novaArea("E5", HEAL);
+      await esvaziar(A.HEAL_DIR);
+      await esvaziar(A.DIREX);
+      await quem(U.juliana);
+      const id = (await c.query(AUTUAR, [PF.juliana, HEAL, ID.orgao.SUPLAN, [A.HEAL_GEFIN, e5]])).rows[0].id;
+      expect(await abertas(id)).toEqual(["HMTJ/HEAL/GAS:conhecimento", "HMTJ/HEAL/GEFIN:providencias", "HMTJ/HEAL/GEMOD:providencias"]);
+      expect(await ultimo(id, "encaminhado")).toMatchObject({ ficou_na_origem: false, origem_aberta: true });
+      expect((await linha(id, A.HEAL_GEMOD)).substitui_area_id).toBeNull();
+      // Só a ciência sem destinatário (diretoria e caixa máxima vazias): a origem não fica.
+      const id2 = (await c.query(AUTUAR, [PF.juliana, HEAL, ID.orgao.SUPLAN, [A.HEAL_GEFIN]])).rows[0].id;
+      expect(await abertas(id2)).toEqual(["HMTJ/HEAL/GAS:conhecimento", "HMTJ/HEAL/GEFIN:providencias"]);
+      expect(await ultimo(id2, "encaminhado")).toMatchObject({ ficou_na_origem: false, origem_aberta: false });
+    });
+  });
+
+  it("nova passagem pela mesma caixa zera a marca de substituição (I4)", async () => {
+    await cenario(async (quem) => {
+      await esvaziar(A.HEAL_DIR);
+      await quem(U.juliana);
+      await c.query("select public.concluir_na_area($1, $2)", [PF.juliana, P.METAS]);
+      expect((await linha(P.METAS, A.DIREX)).substitui_area_id).toBe(A.HEAL_DIR);
+      // Fecha e reabre por outro caminho (reabertura, redistribuição): a passagem nova é direta.
+      await dono("update processo_area set aberta = false, fechada_em = now(), atribuida_a = null, atribuida_nome = null, atribuida_em = null where processo_id = $1 and area_id = $2", [P.METAS, A.DIREX]);
+      expect((await linha(P.METAS, A.DIREX)).substitui_area_id).toBe(A.HEAL_DIR); // fechada: o registro fica
+      await dono("select privado.abrir_na_area(p, $2, 'providencias') from processo p where p.id = $1", [P.METAS, A.DIREX]);
+      expect(await linha(P.METAS, A.DIREX)).toEqual({ aberta: true, papel: "providencias", substitui_area_id: null });
+      // De ciência para providências também é passagem nova.
+      await dono("update processo_area set papel = 'conhecimento', substitui_area_id = $3 where processo_id = $1 and area_id = $2", [P.METAS, A.DIREX, A.HEAL_DIR]);
+      await dono("select privado.abrir_na_area(p, $2, 'providencias') from processo p where p.id = $1", [P.METAS, A.DIREX]);
+      expect((await linha(P.METAS, A.DIREX)).substitui_area_id).toBeNull();
+    });
+  });
+
   it("última providência com a diretoria vazia vai para a caixa máxima, que não conclui para si mesma", async () => {
     await cenario(async (quem) => {
       await esvaziar(A.HEAL_DIR);
@@ -356,6 +404,37 @@ describe("caixa máxima (seção 9)", () => {
       const reg = await dono(
         "select depois->>'caixa_maxima_id' as cm from registro_administrativo where operacao = 'unidade.alterar' and alvo_id = $1 order by id", [HEAL]);
       expect(reg.map((x) => x.cm)).toEqual([A.HEAL_GEFIN, jur, null]);
+      const antes = await dono(
+        "select antes->>'caixa_maxima_id' as cm from registro_administrativo where operacao = 'unidade.alterar' and alvo_id = $1 order by id", [HEAL]);
+      expect(antes.map((x) => x.cm)).toEqual([null, A.HEAL_GEFIN, jur]);
+    });
+  });
+
+  it("quem escolhe depende da situação (B2): implantação, equipe; ativa, administração; suspensa, ninguém", async () => {
+    await cenario(async (quem) => {
+      const def = (area: string) => c.query("select public.definir_caixa_maxima($1, $2, $3) as r", [HMTJ, HEAL, area]);
+      // Ativa: a equipe Liame não troca quem responde ao órgão; a administração troca.
+      await quem(EQUIPE, null, "aal2");
+      expect((await def(A.HEAL_GEFIN)).rows[0].r).toEqual({ ok: false, erro: "sem_permissao" });
+      await quem(U.marta);
+      expect((await def(A.HEAL_GEFIN)).rows[0].r).toEqual({ ok: true });
+      // Alteração direta (as políticas de estrutura permitem editar a unidade): recusada.
+      await recusa("update unidade set caixa_maxima_id = null where id = $1", [HEAL], "sem_permissao");
+      await recusa("update entidade set caixa_maxima_id = $2 where id = $1", [HMTJ, A.HEAL_GEFIN], "sem_permissao");
+      await dono("select set_config('liame.mudando_situacao', $1, true)", [HMTJ]);
+      await dono("update entidade set situacao = 'implantacao' where id = $1", [HMTJ]);
+      await quem(U.marta);
+      expect((await def(A.DIREX)).rows[0].r).toEqual({ ok: false, erro: "sem_permissao" });
+      await quem(EQUIPE, null, "aal1");
+      expect((await def(A.DIREX)).rows[0].r).toEqual({ ok: false, erro: "sem_permissao" });
+      await quem(EQUIPE, null, "aal2");
+      expect((await def(A.DIREX)).rows[0].r).toEqual({ ok: true });
+      await dono("update entidade set situacao = 'suspensa' where id = $1", [HMTJ]);
+      await quem(EQUIPE, null, "aal2");
+      expect((await def(A.HEAL_GEFIN)).rows[0].r).toEqual({ ok: false, erro: "entidade_suspensa" });
+      await quem(U.marta);
+      expect((await def(A.HEAL_GEFIN)).rows[0].r).toMatchObject({ ok: false });
+      expect(await dono("select caixa_maxima_id from unidade where id = $1", [HEAL])).toEqual([{ caixa_maxima_id: null }]);
     });
   });
 
@@ -377,7 +456,7 @@ describe("caixa máxima (seção 9)", () => {
       // O processo continua na caixa máxima e o painel aponta para onde iria agora.
       await quem(U.marta);
       const painel = (await c.query("select public.painel_caixas($1) as p", [HMTJ])).rows[0].p;
-      expect(painel.substituicoes).toEqual([expect.objectContaining({
+      expect(painel.substituicoes.itens).toEqual([expect.objectContaining({
         processo_id: P.METAS, caixa: expect.objectContaining({ id: A.DIREX }),
         no_lugar_de: expect.objectContaining({ id: A.HEAL_DIR }), iria_agora: expect.objectContaining({ id: A.HEAL_DIR }),
       })]);
@@ -445,11 +524,14 @@ describe("painel das caixas sem ninguém (seção 6)", () => {
       await quem(U.marta);
       const p = (await c.query("select public.painel_caixas($1) as p", [HMTJ])).rows[0].p;
       expect(p.caixas).toEqual([expect.objectContaining({
-        area: expect.objectContaining({ id: A.HEAL_GEFIN }), abertos: 1, para_devolver: 1, aguardando_retorno: 0,
+        area: expect.objectContaining({ id: A.HEAL_GEFIN }), providencias: 1, ciencia: 0, para_devolver: 1, aguardando_retorno: 0,
       })]);
       await quem(U.bianca);
       expect((await c.query("select public.painel_caixas($1) as p", [HMTJ])).rows[0].p.caixas).toHaveLength(1);
       await quem(U.juliana);
+      expect((await c.query("select public.painel_caixas($1) as p", [HMTJ])).rows[0].p).toBeNull();
+      // A equipe Liame não vê processos dos clientes (B1), nem com o segundo fator.
+      await quem(EQUIPE, null, "aal2");
       expect((await c.query("select public.painel_caixas($1) as p", [HMTJ])).rows[0].p).toBeNull();
     });
   });
@@ -460,7 +542,49 @@ describe("painel das caixas sem ninguém (seção 6)", () => {
       await dono("update processo_area set aberta = false, fechada_em = now(), atribuida_a = null, atribuida_nome = null, atribuida_em = null where area_id = $1 and aberta", [A.HEAL_DIR]);
       await quem(U.marta);
       const p = (await c.query("select public.painel_caixas($1) as p", [HMTJ])).rows[0].p;
-      expect(p.caixas.find((x: { area: { id: string } }) => x.area.id === A.HEAL_DIR)).toMatchObject({ abertos: 0, aguardando_retorno: 1 });
+      expect(p.caixas.find((x: { area: { id: string } }) => x.area.id === A.HEAL_DIR)).toMatchObject({ providencias: 0, ciencia: 0, aguardando_retorno: 1 });
+    });
+  });
+});
+
+describe("painel: paginação no banco (I3)", () => {
+  it("1.105 registros: 50 por página, primeira e última página, filtro por unidade antes da página e totais do conjunto", async () => {
+    await cenario(async (quem) => {
+      const ids = (await dono(
+        `insert into processo (entidade_id, nup, tipo, assunto, orgao_id, unidade_id, recebido_em, prazo, prazo_tipo, prazo_dias, criado_por)
+         select m.entidade_id, 'LIA-1999.' || lpad(i::text, 6, '0'), m.tipo, 'Processo fictício de volume', m.orgao_id, m.unidade_id,
+                m.recebido_em, m.prazo, m.prazo_tipo, m.prazo_dias, m.criado_por
+         from processo m, generate_series(1, 1105) i where m.id = $1 returning id`, [P.METAS])).map((r) => r.id as string);
+      // Recebidos na GEFIN no lugar da GEPES, e um envio à GEPES que não pôde ser entregue.
+      await dono(`insert into processo_area (processo_id, entidade_id, area_id, papel, substitui_area_id)
+                  select x, $2, $3, 'providencias', $4 from unnest($1::uuid[]) x`, [ids, HMTJ, A.HEAL_GEFIN, A.HEAL_GEPES]);
+      await dono(`insert into andamento (entidade_id, processo_id, ator, user_id, area_id, ator_rotulo, acao, detalhe, criado_em)
+                  select $2, x, 'usuario', $3, $4, 'HMTJ/HEAL/GEFIN', 'tramitado',
+                         jsonb_build_object('redirecionamentos', jsonb_build_array(jsonb_build_object(
+                           'pretendida', privado.retrato_area($5), 'efetiva', null, 'motivo', 'sem_destino', 'participacao', 'providencias'))),
+                         now() - interval '1 day'
+                  from unnest($1::uuid[]) x`, [ids, HMTJ, U.roberto, A.HEAL_GEFIN, A.HEAL_GEPES]);
+      await quem(U.marta);
+      const painel = async (unidade: string | null, sub: number, nao: number) =>
+        (await c.query("select public.painel_caixas($1, $2, $3, $4) as p", [HMTJ, unidade, sub, nao])).rows[0].p;
+      const p1 = await painel(null, 1, 1);
+      expect(p1.substituicoes).toMatchObject({ total: 1105, pagina: 1, por_pagina: 50 });
+      expect(p1.substituicoes.itens).toHaveLength(50);
+      expect(p1.substituicoes.itens[0].nup).toBe("LIA-1999.000001");
+      expect(p1.nao_entregues).toMatchObject({ total: 1105, pagina: 1 });
+      expect(p1.nao_entregues.itens).toHaveLength(50);
+      expect(p1.nao_entregues.itens[0].nup).toBe("LIA-1999.000001");
+      expect(p1.resumo_unidades).toEqual([{ id: HEAL, sigla: "HEAL", total: 1105, prontos: 1105 }]);
+      const ultima = await painel(HEAL, 23, 23);
+      expect(ultima.substituicoes.itens.map((x: { nup: string }) => x.nup))
+        .toEqual(["LIA-1999.001101", "LIA-1999.001102", "LIA-1999.001103", "LIA-1999.001104", "LIA-1999.001105"]);
+      expect(ultima.nao_entregues.itens).toHaveLength(5);
+      expect((await painel(HEAL, 24, 24)).substituicoes.itens).toEqual([]);
+      // Filtro por unidade antes da paginação: a HCRI não tem nenhum; o resumo continua de todas.
+      const hcri = await painel(HCRI, 1, 1);
+      expect(hcri.substituicoes).toMatchObject({ itens: [], total: 0 });
+      expect(hcri.nao_entregues).toMatchObject({ itens: [], total: 0 });
+      expect(hcri.resumo_unidades).toHaveLength(1);
     });
   });
 });
@@ -556,5 +680,148 @@ describe("concorrência com duas sessões", () => {
     // A caixa ficou vazia: o envio sobe para a diretoria, que é a própria origem (fica aberta).
     expect(r).toMatchObject({ entregues: [], origem_aberta: true });
     expect(r.redirecionados).toEqual([{ de: "HMTJ/HEAL/CONC", para: "HMTJ/HEAL/DIR", motivo: "diretoria" }]);
+  });
+});
+
+// ---------------------------------------------------------------- concorrência na resposta (I8)
+
+describe("concorrência com duas sessões: competência de resposta e organograma", () => {
+  let adm: Client;
+  let a: Client;
+  let b: Client;
+  const criado = { unidade: "", areas: [] as string[], processo: "" };
+  let DIR = "";
+  let GX = "";
+  let GY = "";
+  let CM = "";
+  beforeAll(async () => {
+    [adm, a, b] = await Promise.all([conectar(), conectar(), conectar()]);
+  });
+  afterAll(async () => {
+    await Promise.all([adm?.end(), a?.end(), b?.end()]);
+  });
+
+  // Uma unidade só do teste (gravada: as duas sessões precisam vê-la), com diretoria vazia e um
+  // processo aberto na caixa máxima (DIREX) em substituição à diretoria. Tudo é apagado no fim.
+  beforeEach(async () => {
+    const u = (await adm.query("insert into unidade (entidade_id, sigla, nome) values ($1, 'TCONC', 'Unidade de concorrência (fictícia)') returning id",
+      [HMTJ])).rows[0].id as string;
+    const nova = async (sigla: string, unidade: string | null, extra = "") => (await adm.query(
+      `insert into area (entidade_id, unidade_id, sigla, nome${extra ? ", e_diretoria" : ""}) values ($1, $2, $3, $4${extra ? ", true" : ""}) returning id`,
+      [HMTJ, unidade, sigla, `Caixa ${sigla}`])).rows[0].id as string;
+    DIR = await nova("TCDIR", u, "dir");
+    GX = await nova("TCGX", u);
+    GY = await nova("TCGY", u);
+    CM = await nova("TCCM", null);
+    criado.unidade = u;
+    criado.areas = [DIR, GX, GY, CM];
+    for (const [area, unidade] of [[GX, u], [GY, u], [CM, null]] as const) {
+      await adm.query("insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'area', $3, $4, 'Roberto Lima')",
+        [U.roberto, HMTJ, unidade, area]);
+    }
+    criado.processo = (await adm.query(
+      `insert into processo (entidade_id, nup, tipo, assunto, orgao_id, unidade_id, recebido_em, prazo, prazo_tipo, prazo_dias, criado_por)
+       select m.entidade_id, 'LIA-1998.000001', m.tipo, 'Processo fictício de concorrência', m.orgao_id, $2, m.recebido_em, m.prazo, m.prazo_tipo, m.prazo_dias, m.criado_por
+       from processo m where m.id = $1 returning id`, [P.METAS, u])).rows[0].id as string;
+    await adm.query("insert into processo_area (processo_id, entidade_id, area_id, papel, substitui_area_id) values ($1, $2, $3, 'providencias', $4)",
+      [criado.processo, HMTJ, A.DIREX, DIR]);
+  });
+  afterEach(async () => {
+    await a.query("rollback").catch(() => undefined);
+    await b.query("rollback").catch(() => undefined);
+    await adm.query("begin");
+    await adm.query("set local session_replication_role = replica"); // só para apagar o que o teste criou
+    const dependentes = (await adm.query(
+      `select c.conrelid::regclass::text as t from pg_constraint c join pg_attribute at on at.attrelid = c.conrelid and at.attnum = any (c.conkey)
+       where c.confrelid = 'public.processo'::regclass and c.contype = 'f' and at.attname = 'processo_id'`)).rows.map((r) => r.t as string);
+    for (const t of [...new Set(dependentes)]) await adm.query(`delete from ${t} where processo_id = $1`, [criado.processo]);
+    await adm.query("delete from processo where id = $1", [criado.processo]);
+    await adm.query("delete from perfil where area_id = any ($1::uuid[])", [criado.areas]);
+    await adm.query("delete from privado.desligamento where area_id = any ($1::uuid[])", [criado.areas]);
+    await adm.query(`delete from registro_administrativo where alvo_id = any ($1::uuid[]) or alvo_id = $2
+                     or depois->>'area_id' = any ($1::text[]) or antes->>'area_id' = any ($1::text[])`, [criado.areas, criado.unidade]);
+    await adm.query("update unidade set caixa_maxima_id = null where id = $1", [criado.unidade]);
+    await adm.query("update area set ligada_a_id = null where id = any ($1::uuid[])", [criado.areas]);
+    await adm.query("delete from area where id = any ($1::uuid[])", [criado.areas]);
+    await adm.query("delete from unidade where id = $1", [criado.unidade]);
+    await adm.query("commit");
+  });
+
+  async function como(s: Client, usuario: string, perfil: string | null) {
+    await s.query("begin");
+    await s.query("set local role authenticated");
+    await s.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: usuario, role: "authenticated", aal: "aal1" })]);
+    await emUso(s, perfil);
+  }
+  const pidDe = async (s: Client) => (await s.query("select pg_backend_pid() as p")).rows[0].p as number;
+  async function esperaTrava(pid: number) {
+    for (let i = 0; i < 100; i++) {
+      const r = await adm.query("select wait_event_type from pg_stat_activity where pid = $1", [pid]);
+      if (r.rows[0]?.wait_event_type === "Lock") return true;
+      await new Promise((ok) => setTimeout(ok, 30));
+    }
+    return false;
+  }
+  const minuta = async () => {
+    await como(adm, U.marta, PF.marta_direx);
+    const r = (await adm.query("select public.salvar_rascunho($1, $2, 'oficio_resposta', 'Minuta fictícia da resposta.') as r",
+      [PF.marta_direx, criado.processo])).rows[0].r;
+    await adm.query("commit");
+    return r as { id: string; versao: number };
+  };
+
+  it("a diretoria recebe a primeira pessoa enquanto a caixa máxima responde: a resposta espera e é recusada", async () => {
+    const m = await minuta();
+    await a.query("begin");
+    await a.query("insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'diretor', $3, $4, 'Carlos Souza')",
+      [U.carlos, HMTJ, criado.unidade, DIR]);
+    await como(b, U.marta, PF.marta_direx);
+    const pid = await pidDe(b);
+    const resposta = b.query("select public.responder($1, $2, 'Ofício fictício de resposta.', $3, 1)", [PF.marta_direx, criado.processo, m.id]);
+    expect(await esperaTrava(pid)).toBe(true);
+    await a.query("commit");
+    await expect(resposta).rejects.toMatchObject({ hint: "so_diretoria_responde" });
+  });
+
+  it("a administração troca a caixa máxima enquanto a antiga finaliza a resposta: a resposta espera e é recusada", async () => {
+    const m = await minuta();
+    await como(a, U.marta, PF.marta);
+    expect((await a.query("select public.definir_caixa_maxima($1, $2, $3) as r", [HMTJ, criado.unidade, CM])).rows[0].r).toEqual({ ok: true });
+    await como(b, U.marta, PF.marta_direx);
+    const pid = await pidDe(b);
+    const resposta = b.query("select public.responder($1, $2, 'Ofício fictício de resposta.', $3, 1)", [PF.marta_direx, criado.processo, m.id]);
+    expect(await esperaTrava(pid)).toBe(true);
+    await a.query("commit");
+    await expect(resposta).rejects.toMatchObject({ hint: "so_diretoria_responde" });
+  });
+
+  it("troca da caixa máxima durante o salvamento da minuta: o salvamento espera e é recusado", async () => {
+    const m = await minuta();
+    await como(a, U.marta, PF.marta);
+    await a.query("select public.definir_caixa_maxima($1, $2, $3)", [HMTJ, criado.unidade, CM]);
+    await como(b, U.marta, PF.marta_direx);
+    const pid = await pidDe(b);
+    const salvar = b.query("select public.salvar_rascunho($1, $2, 'oficio_resposta', 'Nova versão fictícia.', $3, 1)", [PF.marta_direx, criado.processo, m.id]);
+    expect(await esperaTrava(pid)).toBe(true);
+    await a.query("commit");
+    await expect(salvar).rejects.toMatchObject({ hint: "so_diretoria_responde" });
+  });
+
+  it("o superior de uma caixa vazia muda durante um envio: a nova cadeia é travada e o envio vai para o novo superior", async () => {
+    const vazia = (await adm.query("insert into area (entidade_id, unidade_id, sigla, nome, ligada_a_id) values ($1, $2, 'TCVZ', 'Caixa vazia', $3) returning id",
+      [HMTJ, criado.unidade, GX])).rows[0].id as string;
+    criado.areas.unshift(vazia);
+    const roberto = (await adm.query("select id from perfil where user_id = $1 and area_id = $2", [U.roberto, GX])).rows[0].id as string;
+    await adm.query("insert into processo_area (processo_id, entidade_id, area_id, papel) values ($1, $2, $3, 'providencias')", [criado.processo, HMTJ, GX]);
+    await a.query("begin");
+    await a.query("update area set ligada_a_id = $1 where id = $2", [GY, vazia]);
+    await como(b, U.roberto, roberto);
+    const pid = await pidDe(b);
+    const envio = b.query(TRAMITAR, [roberto, criado.processo, [vazia], true, null]);
+    expect(await esperaTrava(pid)).toBe(true);
+    await a.query("commit");
+    const r = (await envio).rows[0].r;
+    expect(r).toMatchObject({ entregues: ["HMTJ/TCONC/TCGY"] });
+    expect(r.redirecionados).toEqual([{ de: "HMTJ/TCONC/TCVZ", para: "HMTJ/TCONC/TCGY", motivo: "superior" }]);
   });
 });

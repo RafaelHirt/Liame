@@ -29,10 +29,19 @@ declare
   v public.area%rowtype;
   v_unidade uuid := case when tg_table_name = 'unidade' then new.id end;
 begin
-  if new.caixa_maxima_id is null then
+  if tg_op = 'INSERT' and new.caixa_maxima_id is null then
     return new;
   end if;
   if tg_op = 'UPDATE' and new.caixa_maxima_id is not distinct from old.caixa_maxima_id then
+    return new;
+  end if;
+  -- Só por definir_caixa_maxima (B2 da auditoria do PR #17): as políticas de alteração da estrutura
+  -- não bastam para trocar quem pode responder ao órgão. Fora das requisições (migrações, seed), passa.
+  if coalesce(current_setting('liame.definindo_caixa_maxima', true), '') <> '1'
+     and current_setting('role') in ('authenticated', 'anon') then
+    raise exception 'A caixa máxima só é alterada pela configuração própria' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
+  end if;
+  if new.caixa_maxima_id is null then
     return new;
   end if;
   select * into v from public.area where id = new.caixa_maxima_id;
@@ -52,15 +61,32 @@ create trigger unidade_caixa_maxima before insert or update of caixa_maxima_id o
 create trigger entidade_caixa_maxima before insert or update of caixa_maxima_id on public.entidade
   for each row execute function privado.valida_caixa_maxima();
 
--- Quem configura o organograma escolhe (equipe na implantação, administração depois). A troca entra
--- no registro de alterações (campos_registro, abaixo). Escolher a Diretoria Executiva = voltar ao padrão.
+-- Quem escolhe (B2 da auditoria do PR #17): na implantação, a equipe Liame; com a entidade ativa,
+-- só a administração da entidade; suspensa ou encerrada, ninguém. A caixa máxima pode ganhar
+-- competência para responder ao órgão, então a regra é própria (não pode_configurar, que vale para a
+-- equipe em qualquer etapa). A situação é relida com trava na gravação. A troca entra no registro de
+-- alterações (antes e depois, via campos_registro). Escolher a Diretoria Executiva = voltar ao padrão.
+create function privado.pode_definir_caixa_maxima(p_entidade uuid, p_situacao public.situacao_entidade) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select case p_situacao
+    when 'implantacao' then privado.e_equipe_liame()
+    when 'ativa' then privado.tem_papel(p_entidade, array['admin_entidade']::public.papel[])
+    else false end
+$$;
+revoke all on function privado.pode_definir_caixa_maxima(uuid, public.situacao_entidade) from public;
+
 create function public.definir_caixa_maxima(p_entidade uuid, p_unidade uuid, p_area uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   v_area uuid := p_area;
+  v_situacao public.situacao_entidade;
 begin
-  if not privado.pode_configurar(p_entidade) then
-    return privado.recusar(p_entidade, 'caixa_maxima.definir', 'sem_permissao');
+  -- Trava a entidade: a troca de situação (ativação, suspensão) espera, ou é esperada.
+  select e.situacao into v_situacao from public.entidade e where e.id = p_entidade for no key update;
+  if v_situacao is null or not privado.pode_definir_caixa_maxima(p_entidade, v_situacao) then
+    return privado.recusar(p_entidade, 'caixa_maxima.definir',
+                           case when v_situacao in ('implantacao', 'ativa') or v_situacao is null then 'sem_permissao'
+                                else 'entidade_suspensa' end);
   end if;
   if v_area is not null and not exists (select 1 from public.area a where a.id = v_area and a.entidade_id = p_entidade) then
     raise exception 'Caixa inválida' using errcode = 'check_violation', hint = 'destino_invalido';
@@ -68,14 +94,17 @@ begin
   if exists (select 1 from public.area a where a.id = v_area and a.e_diretoria_executiva) then
     v_area := null;
   end if;
+  perform set_config('liame.definindo_caixa_maxima', '1', true);
   if p_unidade is null then
     update public.entidade set caixa_maxima_id = v_area where id = p_entidade;
   else
     update public.unidade set caixa_maxima_id = v_area where id = p_unidade and entidade_id = p_entidade;
     if not found then
+      perform set_config('liame.definindo_caixa_maxima', '', true);
       raise exception 'Unidade inválida' using errcode = 'check_violation', hint = 'unidade_inativa';
     end if;
   end if;
+  perform set_config('liame.definindo_caixa_maxima', '', true);
   return jsonb_build_object('ok', true);
 end $$;
 revoke all on function public.definir_caixa_maxima(uuid, uuid, uuid) from public, anon;
@@ -189,6 +218,8 @@ language plpgsql volatile security definer set search_path = '' as $$
 declare
   v_unidades uuid[];
   v_candidatas uuid[];
+  v_travadas uuid[] := '{}';
+  v_voltas integer := 0;
 begin
   v_unidades := array(select distinct a.unidade_id from public.area a
                       where a.id = any (p_areas) and a.entidade_id = p_entidade and a.unidade_id is not null);
@@ -197,20 +228,30 @@ begin
   end if;
   perform 1 from public.unidade u where u.id = any (v_unidades) order by u.id for share;
   -- Todas as caixas que a resolução pode consultar: as cadeias, as diretorias, a DEX e as caixas máximas.
-  v_candidatas := array(
-    with recursive cadeia(id, nivel) as (
-      select a.id, 0 from public.area a where a.id = any (p_areas) and a.entidade_id = p_entidade
-      union
-      select a.ligada_a_id, c.nivel + 1 from public.area a join cadeia c on a.id = c.id
-      where a.ligada_a_id is not null and c.nivel < 60
-    )
-    select id from cadeia
-    union select a.id from public.area a where a.entidade_id = p_entidade and a.ativa
-      and (a.e_diretoria_executiva or (a.e_diretoria and a.unidade_id = any (v_unidades)))
-    union select u.caixa_maxima_id from public.unidade u where u.id = any (v_unidades) and u.caixa_maxima_id is not null
-    union select e.caixa_maxima_id from public.entidade e where e.id = p_entidade and e.caixa_maxima_id is not null
-  );
-  perform 1 from public.area a where a.id = any (v_candidatas) order by a.id for share;
+  -- Em laço (I8 da auditoria do PR #17): se o organograma mudou enquanto esta transação esperava uma
+  -- trava (outro superior, outra diretoria), as caixas novas também são travadas antes de resolver.
+  loop
+    v_candidatas := array(
+      with recursive cadeia(id, nivel) as (
+        select a.id, 0 from public.area a where a.id = any (p_areas) and a.entidade_id = p_entidade
+        union
+        select a.ligada_a_id, c.nivel + 1 from public.area a join cadeia c on a.id = c.id
+        where a.ligada_a_id is not null and c.nivel < 60
+      )
+      select id from cadeia
+      union select a.id from public.area a where a.entidade_id = p_entidade and a.ativa
+        and (a.e_diretoria_executiva or (a.e_diretoria and a.unidade_id = any (v_unidades)))
+      union select u.caixa_maxima_id from public.unidade u where u.id = any (v_unidades) and u.caixa_maxima_id is not null
+      union select e.caixa_maxima_id from public.entidade e where e.id = p_entidade and e.caixa_maxima_id is not null
+    );
+    exit when v_candidatas <@ v_travadas;
+    v_voltas := v_voltas + 1;
+    if v_voltas > 20 then
+      raise exception 'O organograma está sendo alterado. Tente de novo.' using errcode = 'serialization_failure', hint = 'organograma_em_alteracao';
+    end if;
+    perform 1 from public.area a where a.id = any (v_candidatas) and a.id <> all (v_travadas) order by a.id for share;
+    v_travadas := v_travadas || v_candidatas;
+  end loop;
   return query select * from privado.resolver_caixas(p_entidade, p_areas, false);
 end $$;
 revoke all on function privado.caixas_que_recebem(uuid, uuid[]) from public;
@@ -274,6 +315,24 @@ begin
   end if;
 end $$;
 revoke all on function privado.entregar(public.processo, uuid, uuid, public.papel_processo) from public;
+
+-- Cada passagem nova diz por si se é entrega direta ou substituição (I4 da auditoria do PR #17):
+-- reabrir, chegar de novo, novo ciclo, passar de ciência a providências ou ser redistribuída zera a marca, salvo
+-- se a mesma alteração a grava. O histórico (andamento) guarda as substituições anteriores.
+create function privado.substituicao_por_passagem() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if ((new.aberta and not old.aberta)
+      or (old.papel = 'conhecimento' and new.papel = 'providencias')
+      or new.ciclo is distinct from old.ciclo
+      or new.area_id is distinct from old.area_id)
+     and new.substitui_area_id is not distinct from old.substitui_area_id then
+    new.substitui_area_id := null;
+  end if;
+  return new;
+end $$;
+create trigger processo_area_substituicao before update on public.processo_area
+  for each row execute function privado.substituicao_por_passagem();
 
 -- ================================================================ 5. competência de resposta (seção 9)
 
@@ -437,10 +496,14 @@ begin
 
   v_res_prov := array(select r from privado.caixas_que_recebem(v_perfil.entidade_id, v_pedidas) r);
   v_providencias := array(select distinct r.efetiva from unnest(v_res_prov) r where r.efetiva is not null);
-  if cardinality(v_providencias) = 0 then
-    -- Ninguém pode receber (cadeia toda vazia, inclusive a caixa máxima): fica na área que iniciou.
-    v_providencias := array[v_perfil.area_id];
+  -- Entrega parcial (I1 da auditoria do PR #17, mesma regra de tramitar): se alguma providência não
+  -- pôde ser entregue (cadeia toda vazia, inclusive a caixa máxima), a área que iniciou continua com
+  -- o processo aberto para providências. Ciência sem destinatário não segura nada.
+  if exists (select 1 from unnest(v_res_prov) r where r.efetiva is null) then
     v_na_origem := true;
+    if v_perfil.area_id <> all (v_providencias) then
+      v_providencias := v_providencias || v_perfil.area_id;
+    end if;
   end if;
   v_res_cien := array(select r from privado.caixas_que_recebem(v_perfil.entidade_id, v_ciencia) r);
   v_conhecimento := array(
@@ -467,8 +530,7 @@ begin
           p_texto_documento, v_perfil.user_id);
 
   foreach v_area in array v_providencias loop
-    perform privado.entregar(v_proc, case when v_na_origem then v_area else privado.pretendida_de(v_res_prov, v_area) end,
-                             v_area, 'providencias');
+    perform privado.entregar(v_proc, coalesce(privado.pretendida_de(v_res_prov, v_area), v_area), v_area, 'providencias');
   end loop;
   foreach v_area in array v_conhecimento loop
     perform privado.entregar(v_proc, privado.pretendida_de(v_res_cien, v_area), v_area, 'conhecimento');
@@ -486,7 +548,9 @@ begin
     'providencias', (select coalesce(jsonb_agg(privado.caminho_area(x) order by privado.caminho_area(x)), '[]') from unnest(v_providencias) x),
     'conhecimento', (select coalesce(jsonb_agg(privado.caminho_area(x) order by privado.caminho_area(x)), '[]') from unnest(v_conhecimento) x),
     'redirecionamentos', privado.redirecionamentos(v_res_prov, 'providencias') || privado.redirecionamentos(v_res_cien, 'conhecimento'),
-    'ficou_na_origem', v_na_origem));
+    'atendidas', (select coalesce(jsonb_agg(distinct r.pretendida), '[]') from unnest(v_res_prov) r where r.efetiva is not null),
+    'ficou_na_origem', v_na_origem and not exists (select 1 from unnest(v_res_prov) r where r.efetiva is not null),
+    'origem_aberta', v_na_origem));
   return v_proc.id;
 end $$;
 
@@ -654,6 +718,8 @@ begin
     'retorno', case when cardinality(v_novos) > 0 then p_retorno end,
     'devolvido_para', (select coalesce(jsonb_agg(privado.caminho_area(x) order by privado.caminho_area(x)), '[]') from unnest(v_devolver) x),
     'redirecionamentos', privado.redirecionamentos(v_res, 'providencias'),
+    -- Destinos pretendidos que receberam (direto ou pela área de cima): resolvem pendências anteriores.
+    'atendidas', (select coalesce(jsonb_agg(distinct r.pretendida), '[]') from unnest(v_res) r where r.efetiva is not null),
     'retornos_cumpridos', v_cumpridos));
 
   return jsonb_build_object(
@@ -1102,24 +1168,35 @@ $$;
 revoke all on function public.recebimento_das_caixas(uuid) from public, anon;
 grant execute on function public.recebimento_das_caixas(uuid) to authenticated;
 
--- Painel das caixas sem ninguém (seção 6), para a administração e, nas unidades que acompanham,
--- para as monitoras (que veem, mas não redistribuem). Três listas:
---   caixas         cada caixa ativa sem pessoas habilitadas, com abertos, aguardando retorno (retornos
---                  que ela espera), para devolver (retornos que ela deve) e vencidos;
+-- Painel das caixas sem usuários habilitados (seção 6). Só para a administração da entidade e, nas
+-- unidades que acompanham, para as monitoras (que veem, mas não redistribuem). A equipe Liame não
+-- vê processos dos clientes (B1 da auditoria do PR #17): o acesso é por perfil operacional, não por
+-- pode_configurar. Três listas:
+--   caixas         cada caixa ativa sem pessoas habilitadas: abertos para providências e para ciência,
+--                  vencidos (providências), retornos que ela espera e que ela deve (S1);
 --   substituicoes  processos abertos recebidos no lugar de outra caixa, com a caixa para onde iriam
---                  agora (quando a caixa original ou a diretoria voltou a ter alguém);
---   nao_entregues  processos cujo último envio não pôde ser entregue (cadeia toda vazia).
-create function public.painel_caixas(p_entidade uuid) returns jsonb
+--                  agora; resumo por unidade sobre o conjunto inteiro;
+--   nao_entregues  providências que não puderam ser entregues e continuam pendentes, por processo e
+--                  destino pretendido (I2): somem só quando aquele destino recebeu depois (direto ou
+--                  pela área de cima) ou o processo foi concluído.
+-- Filtro por unidade e paginação (50 por página) no banco, com totais do conjunto filtrado (I3).
+create function public.painel_caixas(
+  p_entidade uuid, p_unidade uuid default null, p_pagina_sub integer default 1, p_pagina_nao integer default 1
+) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare
-  v_admin boolean := privado.pode_configurar(p_entidade);
+  v_admin boolean := privado.tem_papel(p_entidade, array['admin_entidade']::public.papel[]);
   v_unidades uuid[];
   v_hoje date := privado.hoje();
+  v_tam constant integer := 50;
   v_areas uuid[];
   v_ocupadas uuid[];
   v_caixas jsonb;
   v_subst jsonb;
+  v_subst_total integer;
+  v_resumo jsonb;
   v_nao jsonb;
+  v_nao_total integer;
 begin
   if not v_admin then
     v_unidades := array(select x from privado.unidades_monitoradas() x
@@ -1129,7 +1206,9 @@ begin
     end if;
   end if;
   if not exists (select 1 from public.entidade e where e.id = p_entidade and e.situacao = 'ativa') then
-    return jsonb_build_object('caixas', '[]'::jsonb, 'substituicoes', '[]'::jsonb, 'nao_entregues', '[]'::jsonb);
+    return jsonb_build_object('caixas', '[]'::jsonb, 'resumo_unidades', '[]'::jsonb,
+      'substituicoes', jsonb_build_object('itens', '[]'::jsonb, 'total', 0, 'pagina', 1, 'por_pagina', v_tam),
+      'nao_entregues', jsonb_build_object('itens', '[]'::jsonb, 'total', 0, 'pagina', 1, 'por_pagina', v_tam));
   end if;
 
   v_areas := array(select a.id from public.area a where a.entidade_id = p_entidade and a.ativa
@@ -1142,66 +1221,111 @@ begin
            jsonb_build_object(
              'area', privado.retrato_area(a.id),
              'unidade_id', a.unidade_id,
-             'abertos', (select count(*) from public.processo_area pa join public.processo p on p.id = pa.processo_id
-                         where pa.area_id = a.id and pa.aberta and p.concluido_em is null),
+             'providencias', coalesce(c.prov, 0),
+             'ciencia', coalesce(c.cien, 0),
+             'vencidos', coalesce(c.venc, 0),
              'aguardando_retorno', (select count(*) from public.retorno_programado r
                                     where r.area_origem_id = a.id and r.situacao = 'pendente'),
              'para_devolver', (select count(*) from public.retorno_programado r
-                               where r.area_destino_id = a.id and r.situacao = 'pendente'),
-             'vencidos', (select count(*) from public.processo_area pa join public.processo p on p.id = pa.processo_id
-                          where pa.area_id = a.id and pa.aberta and p.concluido_em is null and p.prazo < v_hoje)) as linha
+                               where r.area_destino_id = a.id and r.situacao = 'pendente')) as linha
     from public.area a
+    left join lateral (
+      select count(*) filter (where pa.papel = 'providencias') as prov,
+             count(*) filter (where pa.papel = 'conhecimento') as cien,
+             count(*) filter (where pa.papel = 'providencias' and p.prazo < v_hoje) as venc
+      from public.processo_area pa join public.processo p on p.id = pa.processo_id
+      where pa.area_id = a.id and pa.aberta and p.concluido_em is null
+    ) c on true
     where a.id = any (v_areas) and a.id <> all (v_ocupadas)
   ) x;
 
-  select coalesce(jsonb_agg(x.linha order by x.unidade, x.nup), '[]'::jsonb) into v_subst
-  from (
-    select u.sigla as unidade, p.nup,
-           jsonb_build_object(
-             'processo_id', p.id, 'nup', p.nup, 'assunto', p.assunto,
-             'unidade', jsonb_build_object('id', u.id, 'sigla', u.sigla),
-             'caixa', privado.retrato_area(pa.area_id),
-             'no_lugar_de', privado.retrato_area(pa.substitui_area_id),
-             'iria_agora', case when r.efetiva is not null and r.efetiva <> pa.area_id then privado.retrato_area(r.efetiva) end,
-             'vencido', p.prazo < v_hoje) as linha
+  -- Recebidos em substituição: para onde iriam agora, numa resolução só para todas as caixas originais.
+  with sub as (
+    select p.id as processo_id, p.nup, p.assunto, u.id as unidade_id, u.sigla as unidade_sigla,
+           pa.area_id as caixa, pa.substitui_area_id as no_lugar_de, p.prazo < v_hoje as vencido
     from public.processo_area pa
     join public.processo p on p.id = pa.processo_id
     join public.unidade u on u.id = p.unidade_id
-    left join lateral (select rc.efetiva from privado.resolver_caixas(p_entidade, array[pa.substitui_area_id]) rc) r on true
     where pa.entidade_id = p_entidade and pa.aberta and pa.substitui_area_id is not null and p.concluido_em is null
       and (v_admin or p.unidade_id = any (v_unidades))
-    order by u.sigla, p.nup
-    limit 500
-  ) x;
+  ),
+  agora as (
+    select r.pretendida, r.efetiva
+    from privado.resolver_caixas(p_entidade, array(select distinct sub.no_lugar_de from sub)) r
+  ),
+  base as (
+    select s.*, case when g.efetiva is not null and g.efetiva <> s.caixa then g.efetiva end as iria
+    from sub s left join agora g on g.pretendida = s.no_lugar_de
+  )
+  select
+    (select coalesce(jsonb_agg(jsonb_build_object('id', r.unidade_id, 'sigla', r.unidade_sigla, 'total', r.total, 'prontos', r.prontos)
+                               order by r.unidade_sigla), '[]'::jsonb)
+     from (select unidade_id, unidade_sigla, count(*) as total, count(iria) as prontos from base
+           group by unidade_id, unidade_sigla) r),
+    (select count(*) from base where p_unidade is null or unidade_id = p_unidade),
+    (select coalesce(jsonb_agg(x.linha order by x.unidade_sigla, x.nup, x.caixa), '[]'::jsonb) from (
+       select b.unidade_sigla, b.nup, b.caixa, jsonb_build_object(
+                'processo_id', b.processo_id, 'nup', b.nup, 'assunto', b.assunto,
+                'unidade', jsonb_build_object('id', b.unidade_id, 'sigla', b.unidade_sigla),
+                'caixa', privado.retrato_area(b.caixa),
+                'no_lugar_de', privado.retrato_area(b.no_lugar_de),
+                'iria_agora', privado.retrato_area(b.iria),
+                'vencido', b.vencido) as linha
+       from base b where p_unidade is null or b.unidade_id = p_unidade
+       order by b.unidade_sigla, b.nup, b.caixa
+       offset (greatest(p_pagina_sub, 1) - 1) * v_tam limit v_tam) x)
+  into v_resumo, v_subst_total, v_subst;
 
-  select coalesce(jsonb_agg(x.linha order by x.nup), '[]'::jsonb) into v_nao
-  from (
-    select p.nup,
-           jsonb_build_object(
-             'processo_id', p.id, 'nup', p.nup, 'assunto', p.assunto,
-             'origem', an.ator_rotulo, 'em', an.criado_em,
-             'pretendidas', (select jsonb_agg(e->'pretendida') from jsonb_array_elements(an.detalhe->'redirecionamentos') e
-                             where e->'efetiva' = 'null'::jsonb)) as linha
-    from (
-      select distinct on (a.processo_id) a.*
-      from public.andamento a
-      where a.entidade_id = p_entidade and a.acao in ('encaminhado', 'tramitado')
-      order by a.processo_id, a.criado_em desc, a.ordem desc
-    ) an
-    join public.processo p on p.id = an.processo_id
+  -- Providências não entregues e ainda pendentes, por processo e destino pretendido.
+  with pend as (
+    select distinct on (an.processo_id, (e->'pretendida'->>'id')::uuid)
+           an.processo_id, (e->'pretendida'->>'id')::uuid as pretendida, e->'pretendida' as retrato,
+           an.criado_em, an.ordem, an.ator_rotulo
+    from public.andamento an
+    cross join lateral jsonb_array_elements(coalesce(an.detalhe->'redirecionamentos', '[]'::jsonb)) e
+    where an.entidade_id = p_entidade and an.acao in ('encaminhado', 'tramitado')
+      and e->'efetiva' = 'null'::jsonb and coalesce(e->>'participacao', 'providencias') = 'providencias'
+    order by an.processo_id, (e->'pretendida'->>'id')::uuid, an.criado_em desc, an.ordem desc
+  ),
+  abertas as (
+    select pd.* from pend pd
+    join public.processo p on p.id = pd.processo_id
     where p.concluido_em is null and (v_admin or p.unidade_id = any (v_unidades))
-      and exists (select 1 from jsonb_array_elements(coalesce(an.detalhe->'redirecionamentos', '[]'::jsonb)) e
-                  where e->'efetiva' = 'null'::jsonb)
-    order by p.nup
-    limit 500
-  ) x;
+      and (p_unidade is null or p.unidade_id = p_unidade)
+      -- Resolvida: o destino recebeu depois (passagem aberta depois do envio) ...
+      and not exists (select 1 from public.processo_area pa
+                      where pa.processo_id = pd.processo_id and pa.area_id = pd.pretendida and pa.aberta_em > pd.criado_em)
+      -- ... ou um envio posterior para ele foi entregue, direto ou pela área de cima (ordem do histórico).
+      and not exists (select 1 from public.andamento a2
+                      where a2.processo_id = pd.processo_id and a2.ordem > pd.ordem
+                        and a2.acao in ('encaminhado', 'tramitado')
+                        and coalesce(a2.detalhe->'atendidas', '[]'::jsonb) ? pd.pretendida::text)
+  ),
+  por_processo as (
+    select ab.processo_id, max(ab.criado_em) as em,
+           (array_agg(ab.ator_rotulo order by ab.criado_em desc))[1] as origem,
+           jsonb_agg(ab.retrato order by ab.retrato->>'caminho') as pretendidas
+    from abertas ab group by ab.processo_id
+  )
+  select (select count(*) from por_processo),
+         (select coalesce(jsonb_agg(x.linha order by x.nup), '[]'::jsonb) from (
+            select p.nup, jsonb_build_object('processo_id', p.id, 'nup', p.nup, 'assunto', p.assunto,
+                                             'origem', pp.origem, 'em', pp.em, 'pretendidas', pp.pretendidas) as linha
+            from por_processo pp join public.processo p on p.id = pp.processo_id
+            order by p.nup
+            offset (greatest(p_pagina_nao, 1) - 1) * v_tam limit v_tam) x)
+  into v_nao_total, v_nao;
 
-  return jsonb_build_object('caixas', v_caixas, 'substituicoes', v_subst, 'nao_entregues', v_nao);
+  return jsonb_build_object(
+    'caixas', v_caixas,
+    'resumo_unidades', v_resumo,
+    'substituicoes', jsonb_build_object('itens', v_subst, 'total', v_subst_total, 'pagina', greatest(p_pagina_sub, 1), 'por_pagina', v_tam),
+    'nao_entregues', jsonb_build_object('itens', v_nao, 'total', v_nao_total, 'pagina', greatest(p_pagina_nao, 1), 'por_pagina', v_tam));
 end $$;
-revoke all on function public.painel_caixas(uuid) from public, anon;
-grant execute on function public.painel_caixas(uuid) to authenticated;
+revoke all on function public.painel_caixas(uuid, uuid, integer, integer) from public, anon;
+grant execute on function public.painel_caixas(uuid, uuid, integer, integer) to authenticated;
 
--- Liberação: o aviso "Caixas sem ninguém" separa cadastradas de habilitadas (continua sem bloquear).
+-- Liberação: o aviso "Caixas sem usuários habilitados" separa cadastradas de habilitadas (continua sem bloquear).
 create or replace function public.painel_implantacao(p_entidade uuid)
 returns table (etapa text, rotulo text, ok boolean, obrigatoria boolean, detalhe text)
 language plpgsql stable security definer set search_path = '' as $$
@@ -1247,7 +1371,7 @@ begin
                    case when adm.n = 0 then 'pendente' when adm.n = 1 then 'só 1 (recomendado: 2)' else adm.n || ' confirmados' end from adm
   union all select 'caixas_soltas', 'Caixas sem lugar no organograma', soltas.n = 0, false,
                    case when soltas.n > 0 then soltas.n || ' solta(s)' end from soltas
-  union all select 'caixas_vazias', 'Caixas sem ninguém', vazias.n = 0, false,
+  union all select 'caixas_vazias', 'Caixas sem usuários habilitados', vazias.n = 0, false,
                    case when vazias.n > 0 then concat_ws(' · ',
                      case when vazias.sem_cadastro > 0 then vazias.sem_cadastro || ' sem pessoas cadastradas' end,
                      case when vazias.n - vazias.sem_cadastro > 0 then (vazias.n - vazias.sem_cadastro) || ' aguardando aceite do convite' end)
