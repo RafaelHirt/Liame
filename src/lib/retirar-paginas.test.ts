@@ -290,6 +290,52 @@ describe("reauditoria do PR #14: reconstrução segura", () => {
     expect(latin1(r.bytes)).not.toContain("/Metadata");
     expect(await diferenca(r.bytes, original, 1)).toBe(0);
   });
+  it("CRER (homologação): palavra da página retirada dentro de outra palavra na licença da fonte não é vazamento; palavra inteira continua sendo", async () => {
+    const montar = (licenca: string) =>
+      pdfLivre(
+        [
+          "<< /Type /Font /Subtype /TrueType /BaseFont /Fonte /FirstChar 32 /LastChar 126 /FontDescriptor 4 0 R >>",
+          "<< /Type /FontDescriptor /FontName /Fonte /Flags 32 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 900 /Descent -100 /CapHeight 700 /StemV 80 /FontFile2 5 0 R >>",
+          stream(`fonte ficticia - ${licenca}`),
+          stream("BT /F1 11 Tf 40 760 Td (Organograma ficticio - Diretoria Geral) Tj ET"),
+          "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R /Resources << /Font << /F1 3 0 R >> >> >>",
+          stream("BT /F2 11 Tf 40 760 Td (Protocolo de assinaturas - Document) Tj 0 -15 Td (Fulano 529.982.247-25) Tj ET"),
+          `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 8 0 R /Resources << /Font << /F2 ${10} 0 R >> >> >>`,
+          FONTE,
+        ],
+        [7, 9],
+      );
+    const r = await retirarPaginasComDados(montar("and associated documentation files (the software)"));
+    expect(r).toMatchObject({ ok: true, paginas: 1, retiradas: [{ pagina: 2, sinal: "CPF" }] });
+    // A mesma palavra inteira num fluxo mantido ainda é tratada como possível vazamento.
+    expect(await retirarPaginasComDados(montar("see the Document for details"))).toEqual({ ok: false, motivo: "retirada_incompleta", paginas: [2] });
+  });
+
+  it("I1 do PR #15: palavra inteira nas duas etapas (sobrenome dentro de outra palavra da página mantida)", async () => {
+    // Página mantida com "Cargo equivalente"; assinaturas com o sobrenome "Valente".
+    const montar = (recurso: string, mantida = "Cargo equivalente - Diretoria Geral") =>
+      pdfLivre(
+        [
+          FONTE,
+          // Texto só numa propriedade interna do recurso (não aparece na página).
+          stream("0 0 10 10 re f", `/Type /XObject /Subtype /Form /BBox [0 0 10 10] /Rotulo (${recurso}) `),
+          stream(`BT /F1 11 Tf 40 760 Td (${mantida}) Tj ET /Fx Do`),
+          "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Resources << /Font << /F1 3 0 R >> /XObject << /Fx 4 0 R >> >> >>",
+          stream("BT /F1 11 Tf 40 760 Td (Protocolo de assinaturas) Tj 0 -15 Td (Fulano Valente 529.982.247-25) Tj ET"),
+          "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 7 0 R /Resources << /Font << /F1 3 0 R >> >> >>",
+        ],
+        [6, 8],
+      );
+    // O sobrenome inteiro num recurso da página mantida: recusa.
+    expect(await retirarPaginasComDados(montar("Assinado: Valente"))).toEqual({ ok: false, motivo: "retirada_incompleta", paginas: [2] });
+    // Só dentro de outra palavra (como no texto visível): passa.
+    expect(await retirarPaginasComDados(montar("Quadro equivalente"))).toMatchObject({ ok: true, paginas: 1, retiradas: [{ pagina: 2 }] });
+    // Palavra inteira também na página mantida: não é exclusiva da retirada; passa.
+    expect(await retirarPaginasComDados(montar("Assinado: Valente", "Cargo equivalente - Sala Valente"))).toMatchObject({ ok: true, paginas: 1 });
+    // CPF só com dígitos, colado no meio de outra sequência: recusa.
+    expect(await retirarPaginasComDados(montar("ref X52998224725Y"))).toEqual({ ok: false, motivo: "retirada_incompleta", paginas: [2] });
+  });
+
 });
 
 describe("analisador de conteúdo", () => {

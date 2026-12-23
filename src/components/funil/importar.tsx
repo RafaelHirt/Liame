@@ -94,7 +94,11 @@ export function ImportarDocumento({
             return setErro(`${item.arquivo.name}: não consegui abrir este PDF (protegido por senha ou corrompido).`);
           }
           if (!r.ok && r.motivo === "retirada_incompleta") {
-            return setErro(`${item.arquivo.name}: não consegui retirar com segurança as páginas com dados pessoais. Envie o arquivo sem essas páginas.`);
+            const n = r.paginas;
+            const quais = n.length === 1 ? `a página ${n[0]}` : `as páginas ${n.slice(0, -1).join(", ")} e ${n[n.length - 1]}`;
+            return setErro(
+              `${item.arquivo.name}: ${quais} ${n.length === 1 ? "tem" : "têm"} dados pessoais e não consegui ${n.length === 1 ? "retirá-la" : "retirá-las"} com segurança. Envie o arquivo sem ${n.length === 1 ? "essa página" : "essas páginas"}.`,
+            );
           }
           if (!r.ok) {
             return setErro(
