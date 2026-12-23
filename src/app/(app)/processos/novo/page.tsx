@@ -6,6 +6,7 @@ import { RegistrarPerfil } from "@/components/perfil-da-tela";
 import { perfilEmUso } from "@/lib/atuacao";
 import { carregarEstrutura } from "@/lib/estrutura";
 import { rotasDaUnidade } from "@/lib/implantacao";
+import { carregarRecebimento } from "@/lib/recebimento";
 import { hojeISO } from "@/lib/prazo";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
@@ -40,7 +41,18 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
   const unidadesPermitidas = unidades.filter((u) => u.ativa && (!perfil.unidade_id || u.id === perfil.unidade_id));
   // Mesma regra do Testar da implantação (I3): unidade + tema → caixa que recebe. Unidade única:
   // já vem carregada; com várias, o formulário pede a da unidade escolhida.
-  const rotas = unidadesPermitidas.length === 1 ? (await rotasDaUnidade(s.entidade.id, unidadesPermitidas[0]!.id)).filter((r) => r.area_id) : [];
+  const [rotas, recebimento] = await Promise.all([
+    unidadesPermitidas.length === 1
+      ? rotasDaUnidade(s.entidade.id, unidadesPermitidas[0]!.id).then((l) => l.filter((r) => r.area_id))
+      : Promise.resolve([]),
+    carregarRecebimento(s.entidade.id),
+  ]);
+  // Caixa sem ninguém (S1 do plano): aparece com o selo e para onde vai.
+  const vaiPara = (id: string) => {
+    const r = recebimento.get(id);
+    if (!r || r.habilitadas > 0) return {};
+    return { semPessoas: true, vaiPara: r.efetiva_id ? (areas.find((a) => a.id === r.efetiva_id)?.caminho ?? null) : null };
+  };
 
   return (
     <>
@@ -62,7 +74,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
         rotas={rotas}
         areas={areas
           .filter((a) => a.disponivel)
-          .map((a) => ({ id: a.id, caminho: a.caminho, nome: a.nome, unidade_id: a.unidade_id, e_diretoria: a.e_diretoria }))}
+          .map((a) => ({ id: a.id, caminho: a.caminho, nome: a.nome, unidade_id: a.unidade_id, e_diretoria: a.e_diretoria, ...vaiPara(a.id) }))}
       />
     </>
   );

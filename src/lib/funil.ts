@@ -128,6 +128,15 @@ export const MOTIVO_DESTINO: Record<string, string> = {
   sem_destino: "Sem destino: a unidade precisa de uma diretoria ativa.",
 };
 
+/** Por que a caixa efetiva difere da sugerida (caixa sem ninguém, docs/PLANO-caixa-sem-ninguem.md). */
+export const MOTIVO_EFETIVO: Record<string, string> = {
+  propria: "",
+  superior: "A caixa sugerida está sem pessoas habilitadas: vai para a área de cima.",
+  diretoria: "A caixa sugerida e as de cima estão sem pessoas habilitadas: vai para a diretoria.",
+  caixa_maxima: "A diretoria está sem pessoas habilitadas: vai para a caixa máxima.",
+  sem_destino: "Ninguém habilitado na cadeia, nem na caixa máxima: o processo ficaria na área que o iniciou.",
+};
+
 export const MOTIVO_INVALIDO: Record<string, string> = {
   cadastro_incompleto: "cadastro incompleto",
   ja_ativa: "já entrou no Liame",

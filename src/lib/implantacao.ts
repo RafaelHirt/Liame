@@ -57,7 +57,15 @@ export type ConviteFunil = {
 };
 export type Tema = { id: string; codigo: string; nome: string };
 export type TemaConfig = { unidade_id: string | null; especialidade_id: string; area_id: string };
-export type DestinoSugerido = { unidade_id: string | null; especialidade_id: string; area_id: string | null; motivo: string };
+export type DestinoSugerido = {
+  unidade_id: string | null;
+  especialidade_id: string;
+  area_id: string | null;
+  motivo: string;
+  /** Caixa que recebe de fato (caixa sem ninguém sobe pelo organograma); na implantação, simulada após a ativação. */
+  efetiva_id: string | null;
+  motivo_efetivo: string;
+};
 export type Resumo = {
   unidades: number;
   caixas: number;

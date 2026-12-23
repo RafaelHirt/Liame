@@ -8,8 +8,18 @@ import { TIPOS_DEMANDA } from "@/lib/demanda";
 import { destinosDaUnidade } from "./rotas";
 
 type Opcao = { id: string; rotulo: string };
-type AreaOpcao = { id: string; caminho: string; nome: string; unidade_id: string | null; e_diretoria: boolean };
-type Rota = { unidade_id: string | null; especialidade_id: string; area_id: string | null; motivo: string };
+type AreaOpcao = {
+  id: string;
+  caminho: string;
+  nome: string;
+  unidade_id: string | null;
+  e_diretoria: boolean;
+  /** Caixa sem pessoas habilitadas: aparece, mas o banco encaminha para a caixa efetiva. */
+  semPessoas?: boolean;
+  /** Caminho da caixa que recebe no lugar dela (nulo: ninguém recebe, o processo fica na sua área). */
+  vaiPara?: string | null;
+};
+type Rota = { unidade_id: string | null; especialidade_id: string; area_id: string | null; motivo: string; efetiva_id?: string | null };
 
 const MOTIVO: Record<string, string> = {
   destino_unidade: "caixa que recebe o tema na unidade",
@@ -214,6 +224,13 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
             <p id="destino-sugerido" className="mt-1 text-xs text-info" data-testid="destino-sugerido" aria-live="polite">
               {rota?.area_id &&
                 `Sugestão: ${areas.find((a) => a.id === rota.area_id)?.caminho ?? "caixa"} (${MOTIVO[rota.motivo] ?? "pela configuração da entidade"}). Confira antes de iniciar.`}
+              {rota?.area_id && rota.efetiva_id !== undefined && rota.efetiva_id !== rota.area_id && (
+                <span className="block text-alerta">
+                  {rota.efetiva_id
+                    ? `↳ Sem pessoas habilitadas: vai para ${areas.find((a) => a.id === rota.efetiva_id)?.caminho ?? "a área de cima"}.`
+                    : "↳ Sem pessoas habilitadas nem acima: o processo fica na sua área."}
+                </span>
+              )}
             </p>
           </div>
         )}
@@ -247,6 +264,11 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
                   />
                   <span className="font-mono text-xs">{a.caminho}</span>
                   <span className="truncate text-xs text-apagado">{a.nome}</span>
+                  {a.semPessoas && (
+                    <span className="shrink-0 rounded-full bg-alerta-suave px-1.5 text-[10px] text-alerta" title={a.vaiPara ? `Vai para: ${a.vaiPara}` : "Ninguém pode receber agora"}>
+                      Sem pessoas habilitadas · {a.vaiPara ? `vai para ${a.vaiPara}` : "fica na sua área"}
+                    </span>
+                  )}
                 </label>
               ))}
               <p className="pt-1 text-xs text-apagado">

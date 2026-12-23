@@ -57,4 +57,84 @@ describe("andamento", () => {
     expect(textoAndamento("relacionado", { nup: "LIA-2026.000431" })).toBe("Relacionado ao processo LIA-2026.000431.");
     expect(textoAndamento("relacionamento_desfeito", { nup: "LIA-2026.000431" })).toBe("Desfeito o vínculo com o processo LIA-2026.000431.");
   });
+
+  describe("caixa sem ninguém", () => {
+    const area = (sigla: string, nome = `Área ${sigla}`) => ({ id: sigla, sigla, nome, caminho: `HMTJ/HEAL/${sigla}` });
+    it("encaminhado redirecionado para a área de cima", () => {
+      expect(
+        textoAndamento("encaminhado", {
+          providencias: ["HMTJ/HEAL/GEFIN"],
+          conhecimento: [],
+          redirecionamentos: [{ pretendida: area("GEMOD"), efetiva: area("GEFIN"), motivo: "superior", participacao: "providencias" }],
+        }),
+      ).toBe("Encaminhado para HMTJ/HEAL/GEFIN (providências). Enviado para GEFIN porque GEMOD ainda não tem pessoas habilitadas.");
+    });
+    it("encaminhado que ficou na origem e ciência não entregue", () => {
+      expect(
+        textoAndamento("encaminhado", {
+          providencias: ["HMTJ/HEAL/GECON"],
+          conhecimento: [],
+          ficou_na_origem: true,
+          redirecionamentos: [{ pretendida: area("CCIH"), efetiva: null, motivo: "sem_destino", participacao: "conhecimento" }],
+        }),
+      ).toBe(
+        "Encaminhado para HMTJ/HEAL/GECON (providências). Nenhuma das áreas escolhidas tinha pessoas habilitadas: o processo ficou na área que o iniciou. A ciência de CCIH não foi entregue: não havia pessoas habilitadas para receber.",
+      );
+    });
+    it("tramitado com envio parcial e devolução recebida por outra caixa", () => {
+      expect(
+        textoAndamento("tramitado", {
+          destinos: ["HMTJ/HEAL/DIR"],
+          origem_aberta: true,
+          redirecionamentos: [
+            { pretendida: area("E3"), efetiva: null, motivo: "sem_destino", participacao: "providencias" },
+            { pretendida: area("GEPES"), efetiva: area("DIR"), motivo: "diretoria", participacao: "providencias" },
+          ],
+          retornos_cumpridos: [{ retorno_id: "r", solicitante: area("GEPES"), recebido_por: area("DIR"), motivo: "diretoria" }],
+        }),
+      ).toBe(
+        "Tramitado para HMTJ/HEAL/DIR, mantido aberto na área de origem. Devolução pedida por GEPES recebida por DIR, pois GEPES estava sem pessoas habilitadas. Não entregue a E3: não havia pessoas habilitadas para receber, nem na área de cima.",
+      );
+    });
+    it("tramitado sem nenhuma entrega", () => {
+      expect(
+        textoAndamento("tramitado", {
+          destinos: [],
+          origem_aberta: true,
+          redirecionamentos: [{ pretendida: area("E3"), efetiva: null, motivo: "sem_destino", participacao: "providencias" }],
+        }),
+      ).toBe(
+        "Envio registrado; o processo continua na área de origem. Não entregue a E3: não havia pessoas habilitadas para receber, nem na área de cima.",
+      );
+    });
+    it("conclusão enviada à caixa máxima", () => {
+      expect(
+        textoAndamento("devolvido_diretoria", {
+          diretoria: "HMTJ/DEX",
+          pretendida: area("DIR"),
+          efetiva: { id: "DEX", sigla: "DEX", nome: "Diretoria Executiva", caminho: "HMTJ/DEX" },
+          motivo: "caixa_maxima",
+        }),
+      ).toBe(
+        "Sem providências em aberto: enviado para HMTJ/DEX (caixa máxima) para resposta ao órgão, pois HMTJ/HEAL/DIR estava sem pessoas habilitadas.",
+      );
+    });
+    it("resposta pela caixa máxima registra a substituição", () => {
+      expect(
+        textoAndamento("respondido", {
+          orgao: "SES/COFIN",
+          no_prazo: true,
+          substituicao: {
+            unidade: { sigla: "HEAL" },
+            diretoria: area("DIR", "Diretoria do HEAL"),
+            caixa_maxima: { id: "DEX", sigla: "DEX", nome: "Diretoria Executiva", caminho: "HMTJ/DEX" },
+            motivo: "diretoria_sem_pessoas",
+          },
+        }),
+      ).toBe(
+        "Resposta registrada para SES/COFIN. Elaborada pela caixa máxima (Diretoria Executiva) em substituição à diretoria do HEAL, que estava sem pessoas habilitadas. Processo concluído dentro do prazo.",
+      );
+    });
+  });
 });
+

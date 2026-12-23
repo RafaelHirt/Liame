@@ -3,7 +3,16 @@
 import { useMemo, useState } from "react";
 import { estiloCampo } from "@/components/ui";
 
-export type AreaDestino = { id: string; caminho: string; nome: string; devolver: boolean };
+export type AreaDestino = {
+  id: string;
+  caminho: string;
+  nome: string;
+  devolver: boolean;
+  /** Caixa sem pessoas habilitadas: aparece, mas o banco encaminha para a caixa efetiva. */
+  semPessoas?: boolean;
+  /** Caminho da caixa que recebe no lugar dela (nulo: ninguém recebe, o processo fica na origem). */
+  vaiPara?: string | null;
+};
 export type GrupoDestino = { grupo: string; areas: AreaDestino[] };
 
 /**
@@ -79,20 +88,30 @@ export function SeletorDestinos({ grupos, selecionados, onChange }: {
           <div key={g.grupo} className="mb-2">
             <p className="mb-1 text-xs uppercase tracking-wider text-apagado">{g.grupo}</p>
             {g.areas.map((a) => (
-              <label key={a.id} className="flex items-center gap-2 py-0.5">
-                {/* Sem name: quem vai no formulário são os campos ocultos acima. */}
-                <input
-                  type="checkbox"
-                  checked={selecionados.includes(a.id)}
-                  onChange={(e) => marcar(a.id, e.target.checked)}
-                  aria-label={`Enviar para ${a.caminho}`}
-                />
-                <span className="font-mono text-xs">{a.caminho}</span>
-                <span className="truncate text-xs text-apagado">
-                  {a.nome}
-                  {a.devolver && " · devolver retorno"}
-                </span>
-              </label>
+              <div key={a.id} className="py-0.5">
+                <label className="flex items-center gap-2">
+                  {/* Sem name: quem vai no formulário são os campos ocultos acima. */}
+                  <input
+                    type="checkbox"
+                    checked={selecionados.includes(a.id)}
+                    onChange={(e) => marcar(a.id, e.target.checked)}
+                    aria-label={`Enviar para ${a.caminho}`}
+                  />
+                  <span className="font-mono text-xs">{a.caminho}</span>
+                  <span className="truncate text-xs text-apagado">
+                    {a.nome}
+                    {a.devolver && " · devolver retorno"}
+                  </span>
+                  {a.semPessoas && (
+                    <span className="shrink-0 rounded-full bg-alerta-suave px-1.5 text-[10px] text-alerta">Sem pessoas habilitadas</span>
+                  )}
+                </label>
+                {a.semPessoas && (
+                  <p className="ml-6 text-[11px] text-apagado" data-testid="vai-para">
+                    {a.vaiPara ? `↳ Vai para: ${a.vaiPara}` : "↳ Ninguém pode receber agora: o processo continua na sua área"}
+                  </p>
+                )}
+              </div>
             ))}
           </div>
         ))}

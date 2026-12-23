@@ -75,6 +75,10 @@ export function AcoesProcesso(props: {
   atribuicao: { pessoas: { user_id: string; nome: string }[]; atual: string | null } | null;
   pendencias: string[];
   acao: ProximaAcao;
+  /** Resposta pela caixa máxima: "Respondendo pelo HEAL · Diretoria da unidade sem pessoas habilitadas". */
+  substituicao: string | null;
+  /** Recebido no lugar de outra caixa, que já voltou a receber. */
+  encaminharDeVolta: { id: string; caminho: string } | null;
 }) {
   const [painel, setPainel] = useState<Painel>(null);
   const [mensagem, setMensagem] = useState<EstadoForm>(null);
@@ -142,6 +146,19 @@ export function AcoesProcesso(props: {
             Elaborar despacho{props.minutaDespacho ? " (minuta salva)" : ""}
           </button>
         )}
+        {props.encaminharDeVolta && props.podeComandar && principal !== "devolver" && (
+          <button
+            type="button"
+            className={estiloBotaoSecundario}
+            data-testid="encaminhar-de-volta"
+            onClick={() => {
+              alternar("enviar");
+              setSelecionados([props.encaminharDeVolta!.id]);
+            }}
+          >
+            Encaminhar para {props.encaminharDeVolta.caminho}
+          </button>
+        )}
         {props.podeComandar && principal !== "devolver" && (
           <button type="button" className={estiloBotaoSecundario} aria-expanded={painel === "enviar"} onClick={() => alternar("enviar")}>
             Encaminhar para outra área
@@ -185,6 +202,11 @@ export function AcoesProcesso(props: {
         </p>
       )}
       {props.avisoConcluir && <p className="px-5 pb-3 text-xs text-apagado">{props.avisoConcluir}</p>}
+      {props.substituicao && props.podeResponder && (
+        <p className="px-5 pb-3 text-xs text-apagado" data-testid="respondendo-por">
+          {props.substituicao}
+        </p>
+      )}
       <div className="px-5 pb-3" aria-live="polite">
         <Retorno estado={mensagem} />
       </div>

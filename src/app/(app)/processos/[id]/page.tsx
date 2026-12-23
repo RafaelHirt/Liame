@@ -9,6 +9,7 @@ import { Caminho, Carregando, Cartao, Selo } from "@/components/ui";
 import { textoAndamento } from "@/lib/andamento";
 import { eAtuante, perfilDeLeitura } from "@/lib/atuacao";
 import { carregarEstrutura } from "@/lib/estrutura";
+import { carregarRecebimento, competenciaResposta } from "@/lib/recebimento";
 import {
   historicoMarcadores,
   acompanhamentoDoProcesso,
@@ -35,6 +36,7 @@ import {
 import { diasEntre, formatarDia, hojeISO, restante, rotuloPrazo, situacao } from "@/lib/prazo";
 import { obterSessao, type Perfil } from "@/lib/sessao";
 import { AcoesProcesso } from "./acoes";
+import type { AreaDestino } from "./destinos";
 import { FerramentasDaArea } from "./ferramentas";
 
 export const metadata: Metadata = { title: "Processo" };
@@ -80,9 +82,11 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
   const perfil: Perfil | null = eAtuante(leitura) ? leitura : null;
   // Abrir o processo na área em que se está é recebê-lo (tira o vermelho do Controle, como no SEI).
   if (perfil) await receberNaArea(perfil.id, id);
-  const [dados, { areas, unidades }] = await Promise.all([
+  const [dados, { areas, unidades }, recebimento, competencia] = await Promise.all([
     carregarProcesso(id, s.entidade.id, { id: leitura.id, atuante: !!perfil }),
     carregarEstrutura(s.entidade.id),
+    carregarRecebimento(s.entidade.id),
+    competenciaResposta(id),
   ]);
   if (!dados) notFound();
   // Ferramentas da área (só a área vê); relacionados aparecem para qualquer perfil que vê o processo.
@@ -122,20 +126,35 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
   const minhaLinha = perfil?.area_id ? linhas.find((l) => l.area_id === perfil.area_id) : undefined;
   const linha = minhaLinha?.aberta ? minhaLinha : undefined;
   const podeComandar = linha?.papel === "providencias";
-  const diretoria = areas.find((a) => a.unidade_id === p.unidade_id && a.e_diretoria && a.ativa);
+  // Competência de resposta (seção 9 do plano): a diretoria ou, sem ninguém nela, a caixa máxima.
+  // A regra é do banco; a tela só decide os botões a partir dela.
+  const respondePor = competencia?.area_id ?? null;
+  const ehQuemResponde = !!perfil?.area_id && perfil.area_id === respondePor;
+  const emSubstituicao = ehQuemResponde && competencia?.motivo === "caixa_maxima";
   const outrasProvidencias = linhas.some((l) => l.aberta && l.papel === "providencias" && l.area_id !== perfil?.area_id);
-  const diretoriaSozinha = linha?.papel === "providencias" && perfil?.area_id === diretoria?.id && !outrasProvidencias;
+  const diretoriaSozinha = linha?.papel === "providencias" && ehQuemResponde && !outrasProvidencias;
   const rotuloConcluir = !linha || diretoriaSozinha ? null : linha.papel === "conhecimento" ? "Registrar ciência" : "Concluir nesta área";
-  const podeResponder = podeComandar && !!diretoria && perfil?.area_id === diretoria.id;
+  const podeResponder = podeComandar && ehQuemResponde;
+  // Recebido no lugar de outra caixa, que agora já recebe: destaca "Encaminhar para ..." (sem etapa nova).
+  const substituida = minhaLinha?.aberta ? minhaLinha.substitui_area_id : null;
+  const voltaPara = substituida ? recebimento.get(substituida)?.efetiva_id : null;
+  const encaminharDeVolta = voltaPara && voltaPara !== perfil?.area_id ? areas.find((a) => a.id === voltaPara) ?? null : null;
   const devolver = retornos.filter((r) => r.area_destino_id === perfil?.area_id);
   const pedidos = new Set(devolver.map((r) => r.area_origem_id));
   const abertasProv = new Set(linhas.filter((l) => l.aberta && l.papel === "providencias").map((l) => l.area_id));
-  const grupos = new Map<string, { id: string; caminho: string; nome: string; devolver: boolean }[]>();
+  const grupos = new Map<string, AreaDestino[]>();
   for (const a of areas) {
     // Quem pediu o retorno sempre aparece (a devolução vale mesmo com o processo aberto lá).
     if (!a.disponivel || a.id === perfil?.area_id || (abertasProv.has(a.id) && !pedidos.has(a.id))) continue;
     const grupo = a.caminho.split("/").slice(0, -1).join("/");
-    grupos.set(grupo, [...(grupos.get(grupo) ?? []), { id: a.id, caminho: a.caminho, nome: a.nome, devolver: pedidos.has(a.id) }]);
+    // Caixa sem ninguém aparece, com "Vai para" (S1): o banco encaminha para a caixa efetiva.
+    const r = recebimento.get(a.id);
+    const semPessoas = !!r && r.habilitadas === 0;
+    const vaiPara = semPessoas ? (r.efetiva_id ? (areas.find((x) => x.id === r.efetiva_id)?.caminho ?? null) : null) : undefined;
+    grupos.set(grupo, [
+      ...(grupos.get(grupo) ?? []),
+      { id: a.id, caminho: a.caminho, nome: a.nome, devolver: pedidos.has(a.id), semPessoas, vaiPara },
+    ]);
   }
   const minuta = (tipo: "despacho" | "oficio_resposta") => rascunhos.find((x) => x.tipo === tipo) ?? null;
   // Pendências que a resposta encerraria (o banco exige justificativa se houver alguma).
@@ -164,7 +183,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
     linha: minhaLinha ?? null,
     usuarioId: s.userId,
     devolverPara: devolver.map((r) => r.origem_caminho),
-    diretoriaCompetente: !!diretoria && perfil?.area_id === diretoria.id,
+    diretoriaCompetente: ehQuemResponde,
     outrasProvidencias,
     retornosPendentes: retornos.length > 0,
   });
@@ -430,7 +449,19 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
                 podeResponder={podeResponder}
                 podeReabrir={!!minhaLinha && !minhaLinha.aberta}
                 rotuloConcluir={rotuloConcluir}
-                avisoConcluir={diretoriaSozinha ? "Só a diretoria está com o processo: conclua respondendo ao órgão." : null}
+                avisoConcluir={
+                  diretoriaSozinha
+                    ? emSubstituicao
+                      ? "Só a sua caixa está com o processo: conclua respondendo ao órgão."
+                      : "Só a diretoria está com o processo: conclua respondendo ao órgão."
+                    : null
+                }
+                substituicao={
+                  emSubstituicao
+                    ? `Respondendo pelo ${competencia?.unidade_sigla ?? "?"} · ${competencia?.diretoria_id ? "Diretoria da unidade sem pessoas habilitadas" : "unidade sem diretoria definida"}`
+                    : null
+                }
+                encaminharDeVolta={encaminharDeVolta ? { id: encaminharDeVolta.id, caminho: encaminharDeVolta.caminho } : null}
                 destinos={[...grupos].map(([grupo, lista]) => ({ grupo, areas: lista }))}
                 devolverPara={devolver.map((r) => ({ caminho: r.origem_caminho, data: formatarDia(r.data) }))}
                 minimoRetorno={somarDias(hoje, 1)}
