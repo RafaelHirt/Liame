@@ -29,7 +29,7 @@ export function SeletorCaixaMaxima({ unidadeId, atual, opcoes, rotulo }: {
         name="area_id"
         defaultValue={atual ?? ""}
         key={atual ?? ""}
-        className={`${estiloCampo} w-auto py-1.5`}
+        className={`${estiloCampo} max-w-xs py-1.5`}
         aria-label={`Caixa máxima de ${rotulo}`}
       >
         <option value="">Diretoria Executiva (padrão)</option>
