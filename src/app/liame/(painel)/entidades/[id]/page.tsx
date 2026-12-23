@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ConfirmarAcao } from "@/components/confirmar-acao";
 import { Funil } from "@/components/funil/funil";
+import { ContasDaEntidade } from "@/components/troca/contas-da-entidade";
 import { Cartao, Carregando, Selo } from "@/components/ui";
 import { CORPORATIVO, etapaAtual } from "@/lib/funil";
 import { carregarImplantacao, rotasDaUnidade } from "@/lib/implantacao";
@@ -12,6 +13,7 @@ import type { Administrador } from "@/lib/liame";
 import { ROTULO_SITUACAO, TOM_SITUACAO } from "@/lib/painel-implantacao";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
 import { criarClienteServidor } from "@/lib/supabase/server";
+import type { ContaDaEntidade } from "@/lib/troca";
 import { desativarAdministrador, mudarSituacao } from "../../actions";
 
 export const metadata: Metadata = { title: "Implantação · Ambiente Liame" };
@@ -25,7 +27,13 @@ async function Conteudo({ params, busca }: { params: Promise<{ id: string }>; bu
   if (!UUID.test(id)) notFound();
   const b = await busca;
   const supabase = await criarClienteServidor();
-  const [dados, admins] = await Promise.all([carregarImplantacao(id), supabase.rpc("administradores_da_entidade", { p_entidade: id })]);
+  const [dados, admins, teste] = await Promise.all([
+    carregarImplantacao(id),
+    supabase.rpc("administradores_da_entidade", { p_entidade: id }),
+    supabase.rpc("contas_de_teste", { p_entidade: id }),
+  ]);
+  // Troca de usuário (homologação): nulo com o recurso desligado.
+  const contasDeTeste = teste.data as ContaDaEntidade[] | null;
   if (!dados) notFound();
   if (admins.error) throw new Error("Não foi possível carregar os administradores.");
   const { entidade: e, unidades } = dados;
@@ -147,6 +155,14 @@ async function Conteudo({ params, busca }: { params: Promise<{ id: string }>; bu
           </Cartao>
         }
       />
+      {contasDeTeste && (
+        <Cartao titulo="Contas de teste (homologação)" className="mt-6">
+          <p className="mb-3 text-sm text-apagado">
+            A equipe pode entrar como estas contas pelo “Entrar como…”. Uma conta de teste só entra pela troca (não pelo login com senha).
+          </p>
+          <ContasDaEntidade entidadeId={e.id} contas={contasDeTeste} />
+        </Cartao>
+      )}
     </>
   );
 }

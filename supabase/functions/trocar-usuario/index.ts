@@ -1,0 +1,106 @@
+// Troca de usuário na homologação · Edge Function trocar-usuario (Deno, Supabase). Plano v4:
+// docs/PLANO-troca-de-usuario.md.
+//
+// Só o servidor do Liame chama (ação do servidor, POST), com o token de quem pede:
+//   { "acao": "entrar", "conta": "<uuid>" } → tokens da conta fictícia, só depois do registro;
+//   { "acao": "encerrar", "motivo": "voltou" | "saiu" } → encerra a sessão de teste e limpa.
+// O link de uso único nunca sai daqui (nem vai para log); erros são genéricos. Recusa fora do
+// projeto de homologação (I3). NUNCA publicar em produção. SUPABASE_URL e as chaves o Supabase
+// injeta; não há segredo próprio.
+
+import { createClient } from "npm:@supabase/supabase-js@2.121.0";
+import { type DepsTroca, encerrar, entrar, projetoPermitido, type QuemPede } from "../_shared/troca.ts";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SEM_SESSAO = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false };
+
+function resposta(corpo: unknown, status = 200) {
+  return new Response(JSON.stringify(corpo), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+}
+function chavePublica() {
+  return Deno.env.get("SUPABASE_ANON_KEY") ?? JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") ?? "{}").default ?? "";
+}
+function chaveServico() {
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}").default ?? "";
+}
+function sessaoDoToken(token: string): string {
+  const parte = token.split(".")[1] ?? "";
+  const json = JSON.parse(atob(parte.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(parte.length / 4) * 4, "=")));
+  return String(json.session_id ?? "");
+}
+const dica = (e: { hint?: string | null } | null) => (e?.hint && /^[a-z_]+$/.test(e.hint) ? e.hint : "falha");
+
+Deno.serve(async (req) => {
+  if (req.method !== "POST") return resposta({ ok: false, erro: "metodo" }, 405);
+  const url = Deno.env.get("SUPABASE_URL") ?? "";
+  if (!projetoPermitido(url)) return resposta({ ok: false, erro: "ambiente" }, 403);
+  const token = req.headers.get("Authorization") ?? "";
+  if (!token.startsWith("Bearer ")) return resposta({ ok: false, erro: "sem_sessao" }, 401);
+  let corpo: { acao?: unknown; conta?: unknown; motivo?: unknown } = {};
+  try {
+    corpo = await req.json();
+  } catch {
+    // corpo inválido: cai nas checagens abaixo
+  }
+
+  const usuario = createClient(url, chavePublica(), { global: { headers: { Authorization: token } }, auth: SEM_SESSAO });
+  const servico = createClient(url, chaveServico(), { auth: SEM_SESSAO });
+
+  const deps: DepsTroca = {
+    async quemPede() {
+      const { data, error } = await usuario.rpc("troca_quem_pede");
+      const q = data as QuemPede | null;
+      return error || !q?.user_id || !q?.sessao ? null : q;
+    },
+    async conferir(q, conta) {
+      const { error } = await servico.rpc("troca_conferir", { p_solicitante: q.user_id, p_sessao: q.sessao, p_aal: q.aal, p_conta: conta });
+      return error ? { ok: false, erro: dica(error) } : { ok: true };
+    },
+    async criarSessao(conta) {
+      const { data: u } = await servico.auth.admin.getUserById(conta);
+      const email = u?.user?.email;
+      if (!email) return null;
+      const { data: link, error } = await servico.auth.admin.generateLink({ type: "magiclink", email });
+      const hash = link?.properties?.hashed_token;
+      if (error || !hash) return null;
+      // Cliente em memória: a sessão nova não vai para cookie, URL nem log.
+      const memoria = createClient(url, chavePublica(), { auth: SEM_SESSAO });
+      const { data: v } = await memoria.auth.verifyOtp({ type: "magiclink", token_hash: hash });
+      const s = v?.session;
+      if (!s) return null;
+      return { access_token: s.access_token, refresh_token: s.refresh_token, sessao: sessaoDoToken(s.access_token) };
+    },
+    async registrar(q, conta, nova) {
+      const { data, error } = await servico.rpc("troca_registrar", {
+        p_solicitante: q.user_id, p_sessao: q.sessao, p_aal: q.aal, p_conta: conta, p_sessao_nova: nova,
+      });
+      if (error) return { ok: false, erro: dica(error) };
+      const r = data as { vence_em: string; anterior: string };
+      return { ok: true, vence_em: r.vence_em, anterior: r.anterior };
+    },
+    async encerrar(q, motivo) {
+      const { data, error } = await servico.rpc("troca_encerrar", { p_solicitante: q.user_id, p_sessao: q.sessao, p_motivo: motivo });
+      return error ? [] : ((data as string[] | null) ?? []);
+    },
+    async apagar(sessoes) {
+      const { error } = await servico.rpc("troca_apagar_sessoes", { p_sessoes: sessoes });
+      if (error) throw new Error("limpeza");
+    },
+  };
+
+  try {
+    if (corpo.acao === "entrar") {
+      const conta = String(corpo.conta ?? "");
+      if (!UUID.test(conta)) return resposta({ ok: false, erro: "pedido_invalido" }, 400);
+      const r = await entrar(deps, conta);
+      return resposta(r, r.ok ? 200 : r.erro === "sem_sessao" ? 401 : 409);
+    }
+    if (corpo.acao === "encerrar" && (corpo.motivo === "voltou" || corpo.motivo === "saiu")) {
+      return resposta(await encerrar(deps, corpo.motivo));
+    }
+    return resposta({ ok: false, erro: "pedido_invalido" }, 400);
+  } catch (e) {
+    console.error("trocar-usuario", e instanceof Error ? e.name : "erro");
+    return resposta({ ok: false, erro: "falha" }, 500);
+  }
+});

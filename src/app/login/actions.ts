@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { EstadoForm } from "@/components/formulario";
 import { destinoSeguro } from "@/lib/redirecionamento";
 import { criarClienteServidor } from "@/lib/supabase/server";
+import { encerrarTeste, estadoTeste } from "@/lib/troca-servidor";
 
 const schema = z.object({
   email: z.email(),
@@ -34,6 +35,13 @@ export async function entrar(_: EstadoForm, dados: FormData): Promise<EstadoForm
 }
 
 export async function sair() {
+  // Numa sessão de teste (troca de usuário na homologação), sai só desta sessão: a conta fictícia
+  // pode estar em uso por outra pessoa da equipe.
+  const { teste, recusada } = await estadoTeste();
+  if (teste || recusada) {
+    await encerrarTeste("saiu");
+    redirect("/login");
+  }
   const supabase = await criarClienteServidor();
   await supabase.auth.signOut();
   // A entidade escolhida é preferência de quem saiu: não passa para a próxima pessoa no mesmo navegador.

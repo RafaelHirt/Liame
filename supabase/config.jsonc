@@ -470,7 +470,9 @@
   // iniciar_leitura com o token de quem pediu; limpar-importacoes não recebe parâmetros).
   "functions": {
     "ler-importacao": { "verify_jwt": false },
-    "limpar-importacoes": { "verify_jwt": false }
+    "limpar-importacoes": { "verify_jwt": false },
+    // Troca de usuário (homologação): o token de quem pede é validado pela API de dados.
+    "trocar-usuario": { "verify_jwt": false }
   },
 
   "analytics": {

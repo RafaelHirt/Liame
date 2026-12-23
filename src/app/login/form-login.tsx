@@ -9,6 +9,7 @@ export function FormLogin() {
   const params = useSearchParams();
   const erro = params.get("erro");
   const semPerfil = erro === "sem-perfil" || erro === "entidade-indisponivel";
+  const testeEncerrado = erro === "teste-encerrado";
   return (
     <>
       <Formulario acao={entrar} rotulo="Entrar" aoEnviar="Entrando…" className="space-y-4">
@@ -19,17 +20,22 @@ export function FormLogin() {
               : "Seu usuário ainda não tem perfil ativo em nenhuma entidade. Fale com a administração."}
           </p>
         )}
-        <input type="hidden" name="volta" value={params.get("volta") ?? "/"} />
+        {testeEncerrado && (
+          <p role="alert" className="rounded-lg bg-alerta-suave px-3 py-2 text-sm text-alerta">
+            O teste terminou. Entre de novo com a conta da equipe Liame.
+          </p>
+        )}
+        <input type="hidden" name="volta" value={params.get("volta") ?? (testeEncerrado ? "/liame" : "/")} />
         <label className="block">
           <span className="mb-1 block text-sm font-medium">E-mail</span>
-          <input name="email" type="email" autoComplete="username" required className={estiloCampo} />
+          <input name="email" type="email" autoComplete="username" required defaultValue={params.get("email") ?? ""} className={estiloCampo} />
         </label>
         <label className="block">
           <span className="mb-1 block text-sm font-medium">Senha</span>
           <input name="senha" type="password" autoComplete="current-password" required className={estiloCampo} />
         </label>
       </Formulario>
-      {semPerfil && (
+      {(semPerfil || testeEncerrado) && (
         <form action={sair} className="mt-4">
           <button type="submit" className="text-sm text-apagado underline hover:text-perigo">
             Sair desta conta

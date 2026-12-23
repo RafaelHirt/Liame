@@ -280,6 +280,23 @@ Senha de todos: `LiameDemo2026`.
   (`/entrada/simular`) ou equipe (`/liame/entidades/[id]/simular`, sem ver a Entrada), aviso fixo de
   dados fictícios, sem confirmação. O processo mostra a mensagem de origem só a quem confere
   (`mensagem_do_processo`).
+- Troca de usuário (`docs/PLANO-troca-de-usuario.md` v4): só homologação, desligada por padrão
+  (`privado.configuracao` 'troca_de_usuario' = true; o seed local NÃO liga; homologação hospedada só
+  com OK do Rafael; produção nunca: a Edge Function `trocar-usuario` recusa fora do projeto de
+  homologação e do Supabase local, e não está no workflow de publicação). A equipe (aal2) marca
+  contas `.liame.test` de uma entidade (`privado.conta_ficticia`, `marcar_conta_de_teste`) e entra
+  como elas em um clique; a sessão de teste dura 8 h absolutas (`privado.sessao_teste`). O
+  `session_id` do token é a fonte da verdade (`privado.avaliar_sessao`, regras a–d): conta marcada só
+  vale numa sessão registrada da sessão de teste atual e vigente; a equipe fica recusada enquanto o
+  teste está aberto. `gancho.antes_da_requisicao` (pgrst.db_pre_request) barra toda requisição da
+  API com hint `sessao_teste_encerrada`; Storage tem a policy restritiva `sessao_de_teste`, e
+  `e_equipe_liame`/`perfil_vigente`/`entidades_acesso_pleno`/`unidades_monitoradas` também conferem
+  `privado.sessao_permitida()`. Toda escrita numa sessão de teste vai para `privado.acao_teste`
+  (pessoa real só na auditoria; a tela mostra a conta fictícia): **toda tabela nova de `public`
+  precisa de `select privado.auditar_em_teste('public.<tabela>')` na migração** (o teste de banco
+  confere o inventário). Encerrar (voltar/sair) apaga só as sessões daquela sessão de teste, nunca
+  `signOut()` global (`encerrarTeste`, `sair`). Desligar o recurso, desativar a equipe, suspender a
+  entidade ou desmarcar a conta encerram na hora. Conta marcada não entra pelo login com senha.
 - Autuação (iniciar processo): exige área; sem área marcada, o processo fica na própria área
   (gerado, recebido e atribuído a quem iniciou). A diretoria ativa da unidade sempre recebe para conhecimento (com ou sem
   `recebe_ciencia`), salvo se já recebe para providências; demais áreas, só com `recebe_ciencia`.
