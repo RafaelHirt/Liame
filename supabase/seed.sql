@@ -370,3 +370,7 @@ update public.area set especialidade_id = '80000000-0000-4000-8000-000000000006'
   where id = '30000000-0000-4000-8000-000000000006';
 update public.area set especialidade_id = '80000000-0000-4000-8000-000000000008'
   where id = '30000000-0000-4000-8000-000000000001';
+
+-- Entrada simulada (docs/PLANO-entrada-simulada.md): ligada só no ambiente local e, com OK do Rafael,
+-- na homologação. Ausente = desligada.
+insert into privado.configuracao (chave, valor) values ('entrada_simulada', 'true');

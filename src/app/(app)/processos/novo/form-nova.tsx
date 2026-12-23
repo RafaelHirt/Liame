@@ -20,6 +20,16 @@ type AreaOpcao = {
   /** Caminho da caixa que recebe no lugar dela (nulo: ninguém recebe, o processo fica na sua área). */
   vaiPara?: string | null;
 };
+/** Mensagem da Entrada (entrada simulada): o formulário vem preenchido; texto e data são os da mensagem. */
+export type MensagemOrigem = {
+  id: string;
+  orgao_id: string | null;
+  numero_documento: string | null;
+  assunto: string;
+  texto: string;
+  dia: string;
+  remetente: string;
+};
 type Rota = { unidade_id: string | null; especialidade_id: string; area_id: string | null; motivo: string; efetiva_id?: string | null };
 
 const MOTIVO: Record<string, string> = {
@@ -30,7 +40,7 @@ const MOTIVO: Record<string, string> = {
 
 const rotuloCampo = "mb-1 block text-xs font-medium uppercase tracking-wide text-apagado";
 
-export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, areas, hoje, temas = [], rotas = [] }: {
+export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, areas, hoje, temas = [], rotas = [], mensagem, unidadeInicial }: {
   acao: (estado: EstadoForm, dados: FormData) => Promise<EstadoForm>;
   perfilId: string;
   minhaArea: string;
@@ -40,11 +50,15 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
   hoje: string;
   temas?: { id: string; nome: string }[];
   rotas?: Rota[];
+  mensagem?: MensagemOrigem;
+  /** Unidade já escolhida (o "para" da mensagem); as rotas vêm carregadas para ela. */
+  unidadeInicial?: string;
 }) {
   const [estado, enviar, pendente] = useActionState(acao, null);
-  const [unidade, setUnidade] = useState(unidades.length === 1 ? unidades[0]!.id : "");
+  const inicial = unidadeInicial ?? (unidades.length === 1 ? unidades[0]!.id : "");
+  const [unidade, setUnidade] = useState(inicial);
   const [prazoTipo, setPrazoTipo] = useState<"corridos" | "uteis" | "data_fixa">("corridos");
-  const [recebidoEm, setRecebidoEm] = useState(hoje);
+  const [recebidoEm, setRecebidoEm] = useState(mensagem?.dia ?? hoje);
   const [tema, setTema] = useState("");
   const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
   // Última caixa marcada pela sugestão (não pela pessoa) e a escolha atual de unidade e tema, lidas
@@ -57,9 +71,9 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
   const [origem, setOrigem] = useState<{ pretendida: string; efetiva: string | null } | null>(null);
   // Caixas mexidas à mão na unidade escolhida (true = marcou, false = desmarcou): a sugestão não as muda.
   const manuais = useRef(new Map<string, boolean>());
-  const escolha = useRef({ unidade: unidades.length === 1 ? unidades[0]!.id : "", tema: "" });
+  const escolha = useRef({ unidade: inicial, tema: "" });
   // Rotas carregadas por unidade (I3 da auditoria do PR #11): a da unidade única já vem da página.
-  const [rotasPor, setRotasPor] = useState<Record<string, Rota[]>>(() => (unidades.length === 1 ? { [unidades[0]!.id]: rotas } : {}));
+  const [rotasPor, setRotasPor] = useState<Record<string, Rota[]>>(() => (inicial ? { [inicial]: rotas } : {}));
   const [, carregarRotas] = useTransition();
   // Áreas da unidade e do Corporativo (o tema pode ir para uma caixa corporativa).
   const daUnidade = areas.filter((a) => a.unidade_id === unidade || a.unidade_id === null);
@@ -81,19 +95,31 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
   return (
     <form action={enviar} className="grid gap-6 lg:grid-cols-[1fr_380px]">
       <input type="hidden" name="perfil_id" value={perfilId} />
+      {mensagem && <input type="hidden" name="mensagem_id" value={mensagem.id} />}
       <section className="rounded-cartao border border-linha bg-cartao p-5">
         <h2 className="mb-4 text-[13px] font-semibold uppercase tracking-wide text-tinta-2">Documento recebido</h2>
+        {mensagem && (
+          <p className="mb-4 rounded-lg bg-info-suave px-4 py-3 text-sm text-info" data-testid="origem-mensagem">
+            A partir da mensagem de {mensagem.remetente}. O texto e a data de recebimento são os da mensagem.
+          </p>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <label>
             <span className={rotuloCampo}>Órgão de origem</span>
-            <select name="orgao_id" required defaultValue="" className={estiloCampo}>
+            <select name="orgao_id" required defaultValue={mensagem?.orgao_id ?? ""} className={estiloCampo}>
               <option value="" disabled>Escolha</option>
               {orgaos.map((o) => <option key={o.id} value={o.id}>{o.rotulo}</option>)}
             </select>
           </label>
           <label>
             <span className={rotuloCampo}>Nº do documento</span>
-            <input name="numero_documento" maxLength={80} placeholder="Ofício nº 3.402/2026" className={estiloCampo} />
+            <input
+              name="numero_documento"
+              maxLength={80}
+              defaultValue={mensagem?.numero_documento ?? ""}
+              placeholder="Ofício nº 3.402/2026"
+              className={estiloCampo}
+            />
           </label>
           <label>
             <span className={rotuloCampo}>Tipo</span>
@@ -109,6 +135,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
               required
               value={recebidoEm}
               onChange={(e) => setRecebidoEm(e.target.value)}
+              readOnly={!!mensagem}
               max={hoje}
               className={estiloCampo}
             />
@@ -116,7 +143,15 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
           <div className="sm:col-span-2">
             <label className="block">
               <span className={rotuloCampo}>Assunto</span>
-              <input name="assunto" required minLength={3} maxLength={200} aria-describedby="orientacao-dados-pessoais" className={estiloCampo} />
+              <input
+                name="assunto"
+                required
+                minLength={3}
+                maxLength={200}
+                defaultValue={mensagem?.assunto ?? ""}
+                aria-describedby="orientacao-dados-pessoais"
+                className={estiloCampo}
+              />
             </label>
             {/* Fora do label: a dica descreve o campo (aria-describedby), não faz parte do nome dele. */}
             <p id="orientacao-dados-pessoais" role="note" data-testid="orientacao-dados-pessoais" className="mt-1 text-xs text-info">
@@ -134,6 +169,8 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
               name="texto"
               required
               rows={12}
+              defaultValue={mensagem?.texto}
+              readOnly={!!mensagem}
               placeholder="Cole aqui o texto do ofício recebido."
               className={`${estiloCampo} font-mono text-[13px]`}
             />

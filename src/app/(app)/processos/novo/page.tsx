@@ -11,7 +11,10 @@ import { hojeISO } from "@/lib/prazo";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import { autuarProcesso } from "../actions";
-import { FormNovoProcesso } from "./form-nova";
+import { diaDaMensagem, type MensagemAberta } from "@/lib/entrada";
+import { FormNovoProcesso, type MensagemOrigem } from "./form-nova";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const metadata: Metadata = { title: "Iniciar processo" };
 
@@ -39,11 +42,43 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
   }
   const caminhoAtual = areas.find((a) => a.id === perfil.area_id)?.caminho ?? s.entidade.sigla;
   const unidadesPermitidas = unidades.filter((u) => u.ativa && (!perfil.unidade_id || u.id === perfil.unidade_id));
+
+  // A partir de uma mensagem da Entrada (entrada simulada): abrir registra o acesso no banco.
+  const idMensagem = typeof params.mensagem === "string" && UUID.test(params.mensagem) ? params.mensagem : null;
+  let mensagem: MensagemOrigem | undefined;
+  let unidadeInicial: string | undefined;
+  if (idMensagem) {
+    // Pelo perfil em uso (B2 da auditoria do PR #20): o mesmo que vai iniciar o processo.
+    const doPerfil = await criarClienteServidor(perfil.id);
+    const { data: m, error: erroMsg } = await doPerfil.rpc("abrir_mensagem", { p_entidade: s.entidade.id, p_mensagem: idMensagem });
+    const msg = m as MensagemAberta | null;
+    if (erroMsg || !msg || msg.situacao !== "nova") {
+      return (
+        <>
+          <Cabecalho titulo="Iniciar processo" />
+          <p className="rounded-lg bg-info-suave px-4 py-3 text-sm text-info">
+            {msg && msg.situacao !== "nova" ? "Esta mensagem já foi tratada." : "Não foi possível abrir a mensagem."}{" "}
+            <Link href={`/entrada?como=${perfil.id}`} className="underline">Voltar à Entrada</Link>
+          </p>
+        </>
+      );
+    }
+    mensagem = {
+      id: msg.id,
+      orgao_id: msg.orgao?.id ?? null,
+      numero_documento: msg.numero_documento,
+      assunto: msg.assunto,
+      texto: msg.texto,
+      dia: diaDaMensagem(msg.recebida_em),
+      remetente: `${msg.remetente_nome} <${msg.remetente_email}>`,
+    };
+    if (msg.para && unidadesPermitidas.some((u) => u.id === msg.para!.id)) unidadeInicial = msg.para.id;
+  }
   // Mesma regra do Testar da implantação (I3): unidade + tema → caixa que recebe. Unidade única:
   // já vem carregada; com várias, o formulário pede a da unidade escolhida.
   const [rotas, recebimento] = await Promise.all([
-    unidadesPermitidas.length === 1
-      ? rotasDaUnidade(s.entidade.id, unidadesPermitidas[0]!.id).then((l) => l.filter((r) => r.area_id))
+    unidadeInicial || unidadesPermitidas.length === 1
+      ? rotasDaUnidade(s.entidade.id, unidadeInicial ?? unidadesPermitidas[0]!.id).then((l) => l.filter((r) => r.area_id))
       : Promise.resolve([]),
     carregarRecebimento(s.entidade.id),
   ]);
@@ -72,6 +107,8 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
         orgaos={orgaos.filter((o) => o.ativo).map((o) => ({ id: o.id, rotulo: `${o.sigla} · ${o.nome}` }))}
         temas={(temas.data ?? []) as { id: string; nome: string }[]}
         rotas={rotas}
+        mensagem={mensagem}
+        unidadeInicial={unidadeInicial}
         areas={areas
           .filter((a) => a.disponivel)
           .map((a) => ({ id: a.id, caminho: a.caminho, nome: a.nome, unidade_id: a.unidade_id, e_diretoria: a.e_diretoria, ...vaiPara(a.id) }))}

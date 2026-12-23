@@ -34,6 +34,7 @@ import {
   useAvisar,
 } from "./comum";
 import { CaixaMaximaFunil } from "./caixa-maxima-funil";
+import { CaixaProtocoloFunil } from "./caixa-protocolo-funil";
 import { FormNovaUnidade } from "./etapa-unidades";
 import { ModalCaixa, type PedidoCaixa } from "./modal-caixa";
 import { ModalPessoa, type PedidoPessoa } from "./modal-pessoa";
@@ -681,6 +682,7 @@ export function Quadro({
           </p>
         )}
         {etapa === 4 && <CaixaMaximaFunil dados={dados} unidadeId={unidadeId} />}
+        {etapa === 4 && unidadeId === null && dados.entradaLigada && <CaixaProtocoloFunil dados={dados} />}
         {etapa === 6 && (
           <TabelaRotas ctx={ctx} tema={temaTeste} aoEscolher={setTemaTeste} />
         )}

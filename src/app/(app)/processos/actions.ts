@@ -65,6 +65,32 @@ export async function autuarProcesso(_: EstadoForm, dados: FormData): Promise<Es
 
   const v = r.data;
   const supabase = await criarClienteServidor(v.perfil_id);
+  // A partir de uma mensagem da Entrada: o banco usa o texto e a data da mensagem guardada (o que a
+  // tela manda nesses campos é ignorado) e marca a mensagem como iniciada na mesma transação.
+  // Campo ausente: autuação de sempre. Presente e inválido: recusa (I5 da auditoria do PR #20), para
+  // nunca criar um processo sem o vínculo com a mensagem que lhe deu origem.
+  const campoMensagem = dados.get("mensagem_id");
+  const mensagem = z.uuid().safeParse(campoMensagem);
+  if (campoMensagem !== null && !mensagem.success) return { mensagem: mensagemDeErro({ hint: "mensagem_invalida" }) };
+  if (mensagem.success) {
+    const { data, error } = await supabase.rpc("autuar_mensagem", {
+      p_perfil: v.perfil_id,
+      p_mensagem: mensagem.data,
+      p_unidade: v.unidade_id,
+      p_orgao: v.orgao_id,
+      p_tipo: v.tipo,
+      p_assunto: v.assunto,
+      p_objeto: v.objeto,
+      p_numero_documento: v.numero_documento,
+      p_prazo_tipo: v.prazo_tipo,
+      p_prazo_dias: v.prazo_tipo === "data_fixa" ? null : v.prazo_dias,
+      p_prazo_data: v.prazo_tipo === "data_fixa" ? v.prazo_data : null,
+      p_areas: v.areas,
+      p_risco: v.risco,
+    });
+    if (error) return { mensagem: mensagemDeErro(error) };
+    redirect(`/processos/${data as string}?como=${v.perfil_id}&novo=1`);
+  }
   const { data, error } = await supabase.rpc("autuar", {
     p_perfil: v.perfil_id,
     p_unidade: v.unidade_id,

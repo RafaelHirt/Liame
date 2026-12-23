@@ -2,8 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { usePerfilDaTela } from "@/components/perfil-da-tela";
+import { useEffect, useState } from "react";
+import { contarNovas } from "@/app/(app)/entrada/actions";
+import { type EntradaDoMenu, itemEntrada, perfilQueConta } from "@/lib/entrada";
 
-type Item = { href: string; rotulo: string; emBreve?: boolean };
+export type { EntradaDoMenu };
+
+type Item = { href: string; rotulo: string; emBreve?: boolean; contador?: number };
 
 const GRUPOS: { titulo?: string; itens: Item[] }[] = [
   {
@@ -42,9 +48,17 @@ const GRUPOS: { titulo?: string; itens: Item[] }[] = [
 ];
 
 /** Menu com o item atual marcado. Sem pathname (pré-renderização), nenhum item fica marcado. */
-export function ListaNavegacao({ atual, soEstrutura = false }: { atual: string; soEstrutura?: boolean }) {
+export function ListaNavegacao({ atual, soEstrutura = false, entrada = null, perfilDaTela = null, novas = null }: {
+  atual: string;
+  soEstrutura?: boolean;
+  entrada?: EntradaDoMenu;
+  perfilDaTela?: string | null;
+  novas?: number | null;
+}) {
   // Entidade em implantação (Fase 2.5a): só a estrutura, até a ativação.
-  const grupos = soEstrutura ? GRUPOS.filter((g) => g.titulo === "Estrutura") : GRUPOS;
+  const base = soEstrutura ? GRUPOS.filter((g) => g.titulo === "Estrutura") : GRUPOS;
+  const item: Item | null = soEstrutura ? null : itemEntrada(entrada, perfilDaTela, novas);
+  const grupos = item ? base.map((g, i) => (i === 0 ? { ...g, itens: [g.itens[0]!, item, ...g.itens.slice(1)] } : g)) : base;
   return (
     <nav aria-label="Principal" className="space-y-6">
       {grupos.map((g, i) => (
@@ -64,15 +78,20 @@ export function ListaNavegacao({ atual, soEstrutura = false }: { atual: string; 
                   </span>
                 </li>
               ) : (
-                <li key={item.href}>
+                <li key={item.rotulo}>
                   <Link
                     href={item.href}
                     aria-current={
-                      atual === item.href || (item.href === "/processos" && /^\/processos\/(?!novo$)/.test(atual)) ? "page" : undefined
+                      atual === item.href.split("?")[0] || (item.href === "/processos" && /^\/processos\/(?!novo$)/.test(atual)) ? "page" : undefined
                     }
-                    className="block rounded-lg px-3 py-2 text-white/80 hover:bg-white/5 hover:text-white aria-[current=page]:bg-white/10 aria-[current=page]:text-white"
+                    className="flex items-center justify-between rounded-lg px-3 py-2 text-white/80 hover:bg-white/5 hover:text-white aria-[current=page]:bg-white/10 aria-[current=page]:text-white"
                   >
                     {item.rotulo}
+                    {!!item.contador && (
+                      <span className="rounded-full bg-white/15 px-2 text-[11px] font-semibold" aria-label={`${item.contador} novas`}>
+                        {item.contador}
+                      </span>
+                    )}
                   </Link>
                 </li>
               ),
@@ -84,6 +103,30 @@ export function ListaNavegacao({ atual, soEstrutura = false }: { atual: string; 
   );
 }
 
-export function Navegacao({ soEstrutura = false }: { soEstrutura?: boolean }) {
-  return <ListaNavegacao atual={usePathname()} soEstrutura={soEstrutura} />;
+export function Navegacao({ soEstrutura = false, entrada = null }: { soEstrutura?: boolean; entrada?: EntradaDoMenu }) {
+  const atual = usePathname();
+  const perfilDaTela = usePerfilDaTela();
+  const quem = soEstrutura ? null : perfilQueConta(entrada, perfilDaTela);
+  const [novas, setNovas] = useState<{ perfil: string; n: number | null } | null>(null);
+  // Recontado ao trocar de tela ou de perfil; só pelo perfil da tela que confere.
+  useEffect(() => {
+    if (!quem) return;
+    let vale = true;
+    contarNovas(quem).then(
+      (n) => vale && setNovas({ perfil: quem, n }),
+      () => vale && setNovas({ perfil: quem, n: null }),
+    );
+    return () => {
+      vale = false;
+    };
+  }, [quem, atual]);
+  return (
+    <ListaNavegacao
+      atual={atual}
+      soEstrutura={soEstrutura}
+      entrada={entrada}
+      perfilDaTela={perfilDaTela}
+      novas={quem && novas?.perfil === quem ? novas.n : null}
+    />
+  );
 }

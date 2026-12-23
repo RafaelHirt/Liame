@@ -256,3 +256,18 @@ export async function definirCaixaMaxima(_: EstadoForm, dados: FormData): Promis
   refresh();
   return { ok: true, mensagem: "Caixa máxima salva." };
 }
+
+/** Caixa do protocolo central (entrada simulada): uma caixa do Corporativo; vazio = Diretoria Executiva. */
+export async function definirCaixaProtocolo(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
+  const { sessao, erro } = await exigirAdmin(dados);
+  if (!sessao) return erro;
+  const r = z.union([z.uuid(), z.literal("")]).transform((v) => v || null).safeParse(dados.get("area_id") ?? "");
+  if (!r.success) return { mensagem: "Pedido inválido." };
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("definir_caixa_protocolo", { p_entidade: sessao.entidade.id, p_area: r.data });
+  if (error) return { mensagem: mensagemDeErro(error) };
+  const res = data as { ok: boolean; erro?: string } | null;
+  if (!res?.ok) return { mensagem: mensagemDeErro({ hint: res?.erro ?? "sem_permissao" }) };
+  refresh();
+  return { ok: true, mensagem: "Caixa do protocolo salva." };
+}

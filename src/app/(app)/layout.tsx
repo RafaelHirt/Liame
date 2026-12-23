@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { BuscaTopo } from "@/components/busca-topo";
 import { Marca } from "@/components/marca";
-import { ListaNavegacao, Navegacao } from "@/components/navegacao";
+import { type EntradaDoMenu, ListaNavegacao, Navegacao } from "@/components/navegacao";
 import { type AreaDoMenu, MenuUsuario } from "@/components/menu-usuario";
 import { eAtuante } from "@/lib/atuacao";
 import { ROTULO_PAPEL } from "@/lib/formato";
@@ -57,7 +57,13 @@ async function Topo() {
 
 async function NavegacaoDaSessao() {
   const s = await obterSessao({ uso: "estrutura" });
-  return <Navegacao soEstrutura={s.entidade.situacao !== "ativa"} />;
+  // Entrada simulada: só os perfis da pessoa que conferem (null quando desligada). O número de novas
+  // é buscado pelo menu com o perfil da tela (I6 da reauditoria do PR #20).
+  const supabase = await criarClienteServidor();
+  const { data: perfis } = await supabase.rpc("entrada_perfis", { p_entidade: s.entidade.id });
+  const lista = (perfis as string[] | null) ?? [];
+  const entrada: EntradaDoMenu = lista.length > 0 ? { perfis: lista } : null;
+  return <Navegacao soEstrutura={s.entidade.situacao !== "ativa"} entrada={entrada} />;
 }
 
 /** Entidade em implantação: a administração configura a estrutura; nada operacional até a ativação. */
@@ -75,7 +81,7 @@ async function AvisoImplantacao() {
 export default function LayoutApp({ children }: LayoutProps<"/">) {
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[248px_1fr]">
-      <aside className="nao-imprimir bg-lateral px-4 py-6 text-white md:sticky md:top-0 md:h-dvh">
+      <aside className="nao-imprimir bg-lateral px-4 py-6 text-white md:sticky md:top-0 md:h-dvh md:overflow-y-auto">
         <Marca className="mb-8 px-3 text-base" />
         <Suspense fallback={<ListaNavegacao atual="" />}>
           <NavegacaoDaSessao />
