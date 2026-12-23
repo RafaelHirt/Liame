@@ -777,10 +777,12 @@ describe("concorrência com duas sessões: competência de resposta e organogram
       [U.carlos, HMTJ, criado.unidade, DIR]);
     await como(b, U.marta, PF.marta_direx);
     const pid = await pidDe(b);
-    const resposta = b.query("select public.responder($1, $2, 'Ofício fictício de resposta.', $3, 1)", [PF.marta_direx, criado.processo, m.id]);
+    // O erro é capturado já na criação: a recusa pode chegar antes do expect (rejeição não tratada).
+    const resposta = b.query("select public.responder($1, $2, 'Ofício fictício de resposta.', $3, 1)", [PF.marta_direx, criado.processo, m.id])
+      .then(() => null, (e: unknown) => e);
     expect(await esperaTrava(pid)).toBe(true);
     await a.query("commit");
-    await expect(resposta).rejects.toMatchObject({ hint: "so_diretoria_responde" });
+    expect(await resposta).toMatchObject({ hint: "so_diretoria_responde" });
   });
 
   it("a administração troca a caixa máxima enquanto a antiga finaliza a resposta: a resposta espera e é recusada", async () => {
@@ -789,10 +791,12 @@ describe("concorrência com duas sessões: competência de resposta e organogram
     expect((await a.query("select public.definir_caixa_maxima($1, $2, $3) as r", [HMTJ, criado.unidade, CM])).rows[0].r).toEqual({ ok: true });
     await como(b, U.marta, PF.marta_direx);
     const pid = await pidDe(b);
-    const resposta = b.query("select public.responder($1, $2, 'Ofício fictício de resposta.', $3, 1)", [PF.marta_direx, criado.processo, m.id]);
+    // O erro é capturado já na criação: a recusa pode chegar antes do expect (rejeição não tratada).
+    const resposta = b.query("select public.responder($1, $2, 'Ofício fictício de resposta.', $3, 1)", [PF.marta_direx, criado.processo, m.id])
+      .then(() => null, (e: unknown) => e);
     expect(await esperaTrava(pid)).toBe(true);
     await a.query("commit");
-    await expect(resposta).rejects.toMatchObject({ hint: "so_diretoria_responde" });
+    expect(await resposta).toMatchObject({ hint: "so_diretoria_responde" });
   });
 
   it("troca da caixa máxima durante o salvamento da minuta: o salvamento espera e é recusado", async () => {
@@ -801,10 +805,11 @@ describe("concorrência com duas sessões: competência de resposta e organogram
     await a.query("select public.definir_caixa_maxima($1, $2, $3)", [HMTJ, criado.unidade, CM]);
     await como(b, U.marta, PF.marta_direx);
     const pid = await pidDe(b);
-    const salvar = b.query("select public.salvar_rascunho($1, $2, 'oficio_resposta', 'Nova versão fictícia.', $3, 1)", [PF.marta_direx, criado.processo, m.id]);
+    const salvar = b.query("select public.salvar_rascunho($1, $2, 'oficio_resposta', 'Nova versão fictícia.', $3, 1)", [PF.marta_direx, criado.processo, m.id])
+      .then(() => null, (e: unknown) => e);
     expect(await esperaTrava(pid)).toBe(true);
     await a.query("commit");
-    await expect(salvar).rejects.toMatchObject({ hint: "so_diretoria_responde" });
+    expect(await salvar).toMatchObject({ hint: "so_diretoria_responde" });
   });
 
   it("o superior de uma caixa vazia muda durante um envio: a nova cadeia é travada e o envio vai para o novo superior", async () => {
