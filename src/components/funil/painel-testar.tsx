@@ -16,8 +16,10 @@ export function PainelTestar({ ctx, tema, aoTema, quadro }: { ctx: ContextoQuadr
   const rota = dados.sugeridos.find((s) => s.unidade_id === unidadeId && s.especialidade_id === tema);
   const acompanham = dados.acompanham.filter((x) => x.unidade_id === unidadeId && x.especialidade_id === tema).map((x) => x.area_id);
   const lotadas = rota?.area_id ? dados.pessoas.filter((p) => p.area_id === rota.area_id && p.situacao !== "desligada") : [];
-  // Caixa sem ninguém: simulação após a ativação. Cadastradas ≠ habilitadas (convite ainda não aceito).
-  const habilitadas = lotadas.filter((p) => p.situacao === "ativa").length;
+  // Contagem do banco (I7 da auditoria do PR #17), a mesma regra que decide quem recebe: perfis
+  // operacionais lotados (na implantação, simulado após a ativação). Cadastradas ≠ habilitadas.
+  const contagem = rota?.area_id ? dados.contagem[rota.area_id] : undefined;
+  const habilitadas = contagem?.habilitadas ?? 0;
   const redirecionada = !!rota?.area_id && rota.efetiva_id !== rota.area_id;
   const cargo = (id: string | null) => dados.cargos.find((c) => c.id === id)?.nome ?? "Sem cargo";
 

@@ -248,8 +248,14 @@ Senha de todos: `LiameDemo2026`.
   área com gente". O andamento guarda o retrato (`redirecionamentos`, `retornos_cumpridos`,
   `substituicao`); `processo_area.substitui_area_id` marca o recebido no lugar de outra caixa.
   Nada se move sozinho quando a caixa volta a ter alguém: o painel `/caixas` (`painel_caixas`)
-  mostra, e mover é tramitar. A busca de destino mostra o selo e o "Vai para"
-  (`recebimento_das_caixas`), sem pergunta nem confirmação. Lotação (`perfil`) trava a área
+  mostra, e mover é tramitar. Na tela, a caixa sem usuários habilitados aparece apagada e não pode
+  ser escolhida (decisão do Rafael; selo "Sem usuários habilitados", com quem recebe por ela); só a
+  devolução de retorno continua possível. A resolução automática fica para o que ninguém escolhe à
+  mão (sugestão por tema, que marca quem recebe por ela; ciência automática; volta à diretoria ou à
+  caixa máxima ao concluir) e como rede de segurança no banco. Caixa máxima: na implantação, a
+  equipe escolhe; com a entidade ativa, só a administração; suspensa, ninguém. A coluna só muda por
+  `definir_caixa_maxima`. O painel `/caixas` ("Caixas sem usuários habilitados") é da administração
+  e das monitoras (nunca da equipe Liame), paginado no banco. Lotação (`perfil`) trava a área
   (`privado.trava_lotacao`) para não correr com um envio.
 - Autuação (iniciar processo): exige área; sem área marcada, o processo fica na própria área
   (gerado, recebido e atribuído a quem iniciou). A diretoria ativa da unidade sempre recebe para conhecimento (com ou sem

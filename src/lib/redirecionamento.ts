@@ -48,7 +48,7 @@ export function rotuloVolta(destino: string): string {
   if (caminho === "/retornos") return "Retorno programado";
   if (caminho === "/acompanhamento") return "Acompanhamento especial";
   if (caminho === "/marcadores") return "Marcadores";
-  if (caminho === "/caixas") return "Caixas sem ninguém";
+  if (caminho === "/caixas") return "Caixas sem usuários habilitados";
   if (caminho.startsWith("/processos/")) return "Processo anterior";
   return "Controle de Processos";
 }

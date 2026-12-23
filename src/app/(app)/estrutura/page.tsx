@@ -204,12 +204,20 @@ async function Conteudo() {
   );
   // Opções: Corporativo ou a própria unidade, ativa, diferente da diretoria (o banco revalida).
   const corporativasAtivas = areas.filter((a) => !a.unidade_id && a.ativa && a.id !== dex);
-  const opcoesCaixaMaxima = (unidadeId: string | null) =>
-    [...corporativasAtivas, ...(unidadeId ? areas.filter((a) => a.unidade_id === unidadeId && a.ativa && !a.e_diretoria) : [])].map(
-      (a) => ({ id: a.id, caminho: a.caminho, nome: a.nome }),
+  // A caixa configurada que foi desativada continua na lista, marcada (I6 da auditoria do PR #17):
+  // o seletor não pode mostrar a Diretoria Executiva como se fosse a escolha atual.
+  const opcoesCaixaMaxima = (unidadeId: string | null, atual: string | null) => {
+    const lista = [...corporativasAtivas, ...(unidadeId ? areas.filter((a) => a.unidade_id === unidadeId && a.ativa && !a.e_diretoria) : [])].map(
+      (a) => ({ id: a.id, caminho: a.caminho, nome: a.nome, inativa: false }),
     );
-  const caminhoDaCaixa = (id: string | null) =>
-    id ? (areas.find((a) => a.id === id)?.caminho ?? "?") : "Diretoria Executiva (padrão)";
+    const configurada = atual && !lista.some((o) => o.id === atual) ? areas.find((a) => a.id === atual) : undefined;
+    return configurada ? [{ id: configurada.id, caminho: configurada.caminho, nome: configurada.nome, inativa: true }, ...lista] : lista;
+  };
+  const caminhoDaCaixa = (id: string | null) => {
+    const a = id ? areas.find((x) => x.id === id) : undefined;
+    if (!id) return "Diretoria Executiva (padrão)";
+    return a ? `${a.caminho}${a.ativa ? "" : " — desativada · sem recebimento"}` : "?";
+  };
   const processos = new Map<string, number>(abertas.map((l) => [l.area_id, l.abertos]));
   const ctx: Contexto = {
     processos,
@@ -240,7 +248,7 @@ async function Conteudo() {
         <Cartao titulo={<>Nível da entidade · <span className="font-mono normal-case">{s.entidade.sigla}</span></>}>
           <ListaAreas areas={daEntidade} eAdmin={s.eAdmin} ctx={ctx} />
           {s.eAdmin ? (
-            <SeletorCaixaMaxima unidadeId={null} atual={cmCorporativo} opcoes={opcoesCaixaMaxima(null)} rotulo={s.entidade.sigla} />
+            <SeletorCaixaMaxima unidadeId={null} atual={cmCorporativo} opcoes={opcoesCaixaMaxima(null, cmCorporativo)} rotulo={s.entidade.sigla} />
           ) : (
             <p className="mt-4 text-xs text-apagado">Caixa máxima do Corporativo: {caminhoDaCaixa(cmCorporativo)}</p>
           )}
@@ -273,7 +281,7 @@ async function Conteudo() {
                   <SeletorCaixaMaxima
                     unidadeId={u.id}
                     atual={cmDaUnidade.get(u.id) ?? null}
-                    opcoes={opcoesCaixaMaxima(u.id)}
+                    opcoes={opcoesCaixaMaxima(u.id, cmDaUnidade.get(u.id) ?? null)}
                     rotulo={u.sigla}
                   />
                 ) : (

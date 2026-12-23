@@ -26,7 +26,7 @@ const GRUPOS: { titulo?: string; itens: Item[] }[] = [
   {
     titulo: "Acompanhamento",
     itens: [
-      { href: "/caixas", rotulo: "Caixas sem ninguém" },
+      { href: "/caixas", rotulo: "Caixas sem usuários habilitados" },
       { href: "/monitor", rotulo: "Monitor e huddle", emBreve: true },
       { href: "/diretoria", rotulo: "Painel da diretoria", emBreve: true },
     ],

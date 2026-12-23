@@ -1,34 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { pendenciasDaCaixa, resumoPorUnidade, type Substituicao, substituicoesDaUnidade } from "./painel-caixas";
+import { faixaDaPagina, linkPainel, paginaDaBusca, pendenciasDaCaixa, textoAbertos } from "./painel-caixas";
 
 const area = (sigla: string) => ({ id: sigla, sigla, nome: sigla, caminho: `HMTJ/${sigla}` });
-const sub = (nup: string, unidade: string, iria: string | null): Substituicao => ({
-  processo_id: nup,
-  nup,
-  assunto: "Assunto fictício",
-  unidade: { id: unidade, sigla: unidade },
-  caixa: area("DEX"),
-  no_lugar_de: area(`${unidade}/DIR`),
-  iria_agora: iria ? area(iria) : null,
-  vencido: false,
-});
 
-describe("painel das caixas sem ninguém", () => {
-  it("filtra por unidade (a caixa máxima que substitui duas unidades vê cada uma separada)", () => {
-    const lista = [sub("1", "HEAL", "HEAL/DIR"), sub("2", "HCRI", null), sub("3", "HEAL", null)];
-    expect(substituicoesDaUnidade(lista, "HEAL").map((s) => s.nup)).toEqual(["1", "3"]);
-    expect(substituicoesDaUnidade(lista, null)).toHaveLength(3);
-  });
-  it("nunca inclui processo próprio (sem 'no lugar de')", () => {
-    expect(substituicoesDaUnidade([{ ...sub("9", "HEAL", null), no_lugar_de: null }], "HEAL")).toEqual([]);
-  });
-  it("resume por unidade, contando os que já podem voltar", () => {
-    expect(resumoPorUnidade([sub("1", "HEAL", "HEAL/DIR"), sub("2", "HCRI", null), sub("3", "HEAL", null)])).toEqual([
-      { id: "HCRI", sigla: "HCRI", total: 1, prontos: 0 },
-      { id: "HEAL", sigla: "HEAL", total: 2, prontos: 1 },
-    ]);
+describe("painel das caixas sem usuários habilitados", () => {
+  it("separa providências de ciência (S1)", () => {
+    expect(textoAbertos({ providencias: 1, ciencia: 8 })).toBe("1 providência · 8 para ciência");
+    expect(textoAbertos({ providencias: 2, ciencia: 0 })).toBe("2 providências");
+    expect(textoAbertos({ providencias: 0, ciencia: 1 })).toBe("1 para ciência");
+    expect(textoAbertos({ providencias: 0, ciencia: 0 })).toBeNull();
   });
   it("soma as pendências da caixa", () => {
-    expect(pendenciasDaCaixa({ area: area("X"), unidade_id: null, abertos: 2, aguardando_retorno: 1, para_devolver: 3, vencidos: 1 })).toBe(6);
+    expect(
+      pendenciasDaCaixa({ area: area("X"), unidade_id: null, providencias: 2, ciencia: 1, aguardando_retorno: 1, para_devolver: 3, vencidos: 1 }),
+    ).toBe(7);
+  });
+  it("faixa da página: primeira, última e lista que cabe numa página", () => {
+    expect(faixaDaPagina({ total: 1105, pagina: 1, por_pagina: 50 })).toBe("1–50 de 1.105");
+    expect(faixaDaPagina({ total: 1105, pagina: 23, por_pagina: 50 })).toBe("1.101–1.105 de 1.105");
+    expect(faixaDaPagina({ total: 50, pagina: 1, por_pagina: 50 })).toBeNull();
+  });
+  it("página da URL e endereço do painel", () => {
+    expect(paginaDaBusca("3")).toBe(3);
+    expect(paginaDaBusca("0")).toBe(1);
+    expect(paginaDaBusca("abc")).toBe(1);
+    expect(paginaDaBusca(undefined)).toBe(1);
+    expect(linkPainel({})).toBe("/caixas");
+    expect(linkPainel({ unidade: "u1", sub: 2, nao: 1 })).toBe("/caixas?unidade=u1&sub=2");
   });
 });

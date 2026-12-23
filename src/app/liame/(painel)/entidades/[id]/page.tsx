@@ -1,3 +1,4 @@
+import { carregarRecebimento } from "@/lib/recebimento";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -32,7 +33,11 @@ async function Conteudo({ params, busca }: { params: Promise<{ id: string }>; bu
   const pedido = texto(b.quadro);
   const quadro =
     pedido === CORPORATIVO || unidades.some((u) => u.id === pedido && u.ativa) ? pedido! : (unidades.find((u) => u.ativa)?.id ?? CORPORATIVO);
-  if (etapa >= 4 && etapa <= 6) dados.sugeridos = await rotasDaUnidade(id, quadro === CORPORATIVO ? null : quadro);
+  if (etapa >= 4 && etapa <= 6) {
+    const [rotas, recebimento] = await Promise.all([rotasDaUnidade(id, quadro === CORPORATIVO ? null : quadro), carregarRecebimento(id)]);
+    dados.sugeridos = rotas;
+    dados.contagem = Object.fromEntries([...recebimento].map(([k, r]) => [k, { cadastradas: r.cadastradas, habilitadas: r.habilitadas }]));
+  }
   const administradores = (admins.data ?? []) as Administrador[];
   const ativos = administradores.filter((a) => a.ativo);
   const alvo = (

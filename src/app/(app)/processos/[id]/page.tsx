@@ -458,7 +458,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
                 }
                 substituicao={
                   emSubstituicao
-                    ? `Respondendo pelo ${competencia?.unidade_sigla ?? "?"} · ${competencia?.diretoria_id ? "Diretoria da unidade sem pessoas habilitadas" : "unidade sem diretoria definida"}`
+                    ? `Respondendo pelo ${competencia?.unidade_sigla ?? "?"} · ${competencia?.diretoria_id ? "diretoria da unidade sem usuários habilitados" : "unidade sem diretoria definida"}`
                     : null
                 }
                 encaminharDeVolta={encaminharDeVolta ? { id: encaminharDeVolta.id, caminho: encaminharDeVolta.caminho } : null}
@@ -471,6 +471,11 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
                 modelosResposta={(ferramentas?.[7] ?? []).map(({ id, nome, institucional }) => ({ id, nome, institucional }))}
                 minutaDespacho={podeComandar || linha ? minuta("despacho") : null}
                 minutaResposta={podeResponder ? minuta("oficio_resposta") : null}
+                minutaSemCompetencia={
+                  !podeResponder && linha && minuta("oficio_resposta")
+                    ? { minuta: minuta("oficio_resposta")!, quemResponde: competencia?.area_id ? caminhoArea(competencia.area_id) : null }
+                    : null
+                }
                 pendencias={pendencias}
                 atribuicao={pessoas ? { pessoas, atual: linha?.atribuida_a ?? null } : null}
                 acao={acao}

@@ -6,14 +6,15 @@ import { estiloBotaoSecundario, estiloCampo } from "@/components/ui";
 import { definirCaixaMaxima } from "./actions";
 
 /**
- * "Caixa máxima: recebe quando a diretoria está sem ninguém" (seção 9 do plano). Opcional: vem com a
+ * "Caixa máxima: recebe quando a diretoria está sem usuários habilitados" (seção 9 do plano). Opcional: vem com a
  * Diretoria Executiva. Sem etapa nem confirmação; a troca entra no registro de alterações.
  */
 export function SeletorCaixaMaxima({ unidadeId, atual, opcoes, rotulo }: {
   unidadeId: string | null;
   /** Caixa escolhida (nula = Diretoria Executiva, o padrão). */
   atual: string | null;
-  opcoes: { id: string; caminho: string; nome: string }[];
+  /** inativa: a caixa configurada foi desativada (continua visível, marcada, até ser trocada). */
+  opcoes: { id: string; caminho: string; nome: string; inativa?: boolean }[];
   rotulo: string;
 }) {
   const [estado, enviar, pendente] = useActionState(definirCaixaMaxima, null);
@@ -22,7 +23,7 @@ export function SeletorCaixaMaxima({ unidadeId, atual, opcoes, rotulo }: {
       <CampoEntidade />
       <input type="hidden" name="unidade_id" value={unidadeId ?? ""} />
       <label htmlFor={`cm-${rotulo}`} className="text-apagado">
-        Caixa máxima: recebe quando a diretoria está sem ninguém
+        Caixa máxima: recebe quando a diretoria está sem usuários habilitados
       </label>
       <select
         id={`cm-${rotulo}`}
@@ -35,7 +36,7 @@ export function SeletorCaixaMaxima({ unidadeId, atual, opcoes, rotulo }: {
         <option value="">Diretoria Executiva (padrão)</option>
         {opcoes.map((o) => (
           <option key={o.id} value={o.id}>
-            {o.caminho} · {o.nome}
+            {o.inativa ? `${o.caminho} · ${o.nome} — desativada · sem recebimento` : `${o.caminho} · ${o.nome}`}
           </option>
         ))}
       </select>

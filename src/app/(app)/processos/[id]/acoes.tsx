@@ -79,6 +79,11 @@ export function AcoesProcesso(props: {
   substituicao: string | null;
   /** Recebido no lugar de outra caixa, que já voltou a receber. */
   encaminharDeVolta: { id: string; caminho: string } | null;
+  /**
+   * Minuta de resposta desta área, que perdeu a competência para responder (I5 da auditoria do
+   * PR #17): fica visível, só para leitura, com a opção de excluir. Editar e enviar, não.
+   */
+  minutaSemCompetencia?: { minuta: NonNullable<Minuta>; quemResponde: string | null } | null;
 }) {
   const [painel, setPainel] = useState<Painel>(null);
   const [mensagem, setMensagem] = useState<EstadoForm>(null);
@@ -210,6 +215,37 @@ export function AcoesProcesso(props: {
       <div className="px-5 pb-3" aria-live="polite">
         <Retorno estado={mensagem} />
       </div>
+      {props.minutaSemCompetencia && !props.podeResponder && (
+        <form
+          action={minutaCom("excluir")}
+          className="mx-5 mb-3 space-y-2 rounded-lg border border-linha bg-papel/60 px-4 py-3 text-sm"
+          aria-label="Minuta de resposta preservada"
+          data-testid="minuta-preservada"
+        >
+          <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
+          <input type="hidden" name="tipo" value="oficio_resposta" />
+          <input type="hidden" name="rascunho_id" value={props.minutaSemCompetencia.minuta.id} />
+          <input type="hidden" name="versao" value={props.minutaSemCompetencia.minuta.versao} />
+          <p className="font-medium">Minuta de resposta preservada</p>
+          <p className="text-xs text-apagado">
+            {props.minutaSemCompetencia.quemResponde
+              ? `Quem responde ao órgão agora é ${props.minutaSemCompetencia.quemResponde}. `
+              : "Sua área não responde mais ao órgão neste processo. "}
+            A minuta fica guardada só para leitura: copie o texto se quiser aproveitá-lo ou exclua.
+          </p>
+          <textarea
+            readOnly
+            rows={6}
+            value={props.minutaSemCompetencia.minuta.texto}
+            aria-label="Texto da minuta preservada"
+            className={estiloCampo}
+          />
+          <AvisoMinuta minuta={props.minutaSemCompetencia.minuta} />
+          <button type="submit" className={estiloBotaoSecundario} disabled={pendente}>
+            Excluir minuta
+          </button>
+        </form>
+      )}
 
       {painel === "enviar" && (
         <form action={enviar} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Encaminhar para outra área">

@@ -21,6 +21,8 @@ const POR_MOTIVO: Record<string, string> = {
     "A diretoria e a caixa máxima da unidade estão sem pessoas habilitadas. O processo continua na sua área até alguém ser habilitado.",
   destino_sem_pessoas: "A caixa de destino está sem pessoas habilitadas. Escolha uma caixa com alguém lotado.",
   caixa_maxima_inativa: "A caixa máxima precisa estar ativa.",
+  entidade_suspensa: "A entidade está suspensa: a caixa máxima não pode ser alterada agora.",
+  organograma_em_alteracao: "O organograma está sendo alterado neste momento. Tente de novo.",
   caixa_maxima_outra_unidade: "A caixa máxima é do Corporativo ou da própria unidade.",
   caixa_maxima_diretoria: "A caixa máxima é diferente da diretoria da unidade.",
   orgao_invalido: "Órgão inválido ou inativo.",

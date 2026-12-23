@@ -67,7 +67,7 @@ describe("andamento", () => {
           conhecimento: [],
           redirecionamentos: [{ pretendida: area("GEMOD"), efetiva: area("GEFIN"), motivo: "superior", participacao: "providencias" }],
         }),
-      ).toBe("Encaminhado para HMTJ/HEAL/GEFIN (providências). Enviado para GEFIN porque GEMOD ainda não tem pessoas habilitadas.");
+      ).toBe("Encaminhado para HMTJ/HEAL/GEFIN (providências). Enviado para GEFIN porque GEMOD ainda não tem usuários habilitados.");
     });
     it("encaminhado que ficou na origem e ciência não entregue", () => {
       expect(
@@ -78,7 +78,7 @@ describe("andamento", () => {
           redirecionamentos: [{ pretendida: area("CCIH"), efetiva: null, motivo: "sem_destino", participacao: "conhecimento" }],
         }),
       ).toBe(
-        "Encaminhado para HMTJ/HEAL/GECON (providências). Nenhuma das áreas escolhidas tinha pessoas habilitadas: o processo ficou na área que o iniciou. A ciência de CCIH não foi entregue: não havia pessoas habilitadas para receber.",
+        "Encaminhado para HMTJ/HEAL/GECON (providências). Nenhuma das áreas escolhidas tinha usuários habilitados: o processo ficou na área que o iniciou. A ciência de CCIH não foi entregue: não havia usuários habilitados para receber.",
       );
     });
     it("tramitado com envio parcial e devolução recebida por outra caixa", () => {
@@ -93,7 +93,7 @@ describe("andamento", () => {
           retornos_cumpridos: [{ retorno_id: "r", solicitante: area("GEPES"), recebido_por: area("DIR"), motivo: "diretoria" }],
         }),
       ).toBe(
-        "Tramitado para HMTJ/HEAL/DIR, mantido aberto na área de origem. Devolução pedida por GEPES recebida por DIR, pois GEPES estava sem pessoas habilitadas. Não entregue a E3: não havia pessoas habilitadas para receber, nem na área de cima.",
+        "Tramitado para HMTJ/HEAL/DIR, mantido aberto na área de origem. Devolução pedida por GEPES recebida por DIR, pois GEPES estava sem usuários habilitados. Não entregue a E3: não havia usuários habilitados para receber, nem na área de cima.",
       );
     });
     it("tramitado sem nenhuma entrega", () => {
@@ -104,7 +104,7 @@ describe("andamento", () => {
           redirecionamentos: [{ pretendida: area("E3"), efetiva: null, motivo: "sem_destino", participacao: "providencias" }],
         }),
       ).toBe(
-        "Envio registrado; o processo continua na área de origem. Não entregue a E3: não havia pessoas habilitadas para receber, nem na área de cima.",
+        "Envio registrado; o processo continua na área de origem. Não entregue a E3: não havia usuários habilitados para receber, nem na área de cima.",
       );
     });
     it("conclusão enviada à caixa máxima", () => {
@@ -116,7 +116,7 @@ describe("andamento", () => {
           motivo: "caixa_maxima",
         }),
       ).toBe(
-        "Sem providências em aberto: enviado para HMTJ/DEX (caixa máxima) para resposta ao órgão, pois HMTJ/HEAL/DIR estava sem pessoas habilitadas.",
+        "Sem providências em aberto: enviado para HMTJ/DEX (caixa máxima) para resposta ao órgão, pois HMTJ/HEAL/DIR estava sem usuários habilitados.",
       );
     });
     it("resposta pela caixa máxima registra a substituição", () => {
@@ -132,9 +132,19 @@ describe("andamento", () => {
           },
         }),
       ).toBe(
-        "Resposta registrada para SES/COFIN. Elaborada pela caixa máxima (Diretoria Executiva) em substituição à diretoria do HEAL, que estava sem pessoas habilitadas. Processo concluído dentro do prazo.",
+        "Resposta registrada para SES/COFIN. Elaborada pela caixa máxima (Diretoria Executiva) em substituição à diretoria do HEAL, que estava sem usuários habilitados. Processo concluído dentro do prazo.",
       );
     });
+  });
+  it("autuação parcial: a área que iniciou continua aberta (I1 da auditoria do PR #17)", () => {
+    expect(
+      textoAndamento("encaminhado", {
+        providencias: ["HMTJ/HEAL/GEFIN", "HMTJ/HEAL/GEMOD"],
+        conhecimento: [],
+        ficou_na_origem: false,
+        origem_aberta: true,
+      }),
+    ).toContain("continua aberto também na área que o iniciou");
   });
 });
 

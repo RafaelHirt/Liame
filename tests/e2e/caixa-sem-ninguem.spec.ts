@@ -1,9 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
 import { Client } from "pg";
 
-// Caixa sem ninguém (docs/PLANO-caixa-sem-ninguem.md, seção 8): uma caixa sem pessoas habilitadas
-// aparece na busca com "Vai para", não recebe (o processo vai para a área de cima), volta a receber
-// com a primeira pessoa habilitada, e o painel lista as caixas vazias com processos.
+// Caixa sem usuários habilitados (docs/PLANO-caixa-sem-ninguem.md, seção 8): a caixa aparece
+// apagada e não pode ser escolhida (decisão do Rafael), o tema marca quem recebe por ela, ela volta
+// a receber com a primeira pessoa habilitada e o painel lista as caixas vazias com processos. No
+// fim, o fluxo completo da caixa máxima (S3 da auditoria do PR #17).
 test.skip(!process.env.E2E_SUPABASE, "requer Supabase local em execução (npx supabase start)");
 
 const SENHA = "LiameDemo2026"; // senha FICTÍCIA do seed local
@@ -24,6 +25,7 @@ async function banco<T = Record<string, unknown>>(sql: string, params: unknown[]
 }
 
 async function entrar(page: Page, email: string) {
+  await page.context().clearCookies(); // troca de usuário no mesmo teste
   await page.goto("/login");
   await page.getByLabel("E-mail").fill(email);
   await page.getByLabel("Senha").fill(SENHA);
@@ -43,7 +45,7 @@ async function iniciar(page: Page, assunto: string, opcoes: { tema?: string; are
   if (opcoes.area) await page.getByRole("checkbox", { name: `Providências: ${opcoes.area}` }).check();
   await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
   await page.getByLabel("Assunto").fill(assunto);
-  await page.getByLabel("Texto do documento").fill("Ofício fictício do teste da caixa sem ninguém.");
+  await page.getByLabel("Texto do documento").fill("Ofício fictício do teste da caixa sem usuários habilitados.");
   await page.getByLabel("Prazo em dias").fill("10");
   await page.getByRole("button", { name: "Iniciar processo" }).click();
   await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}/);
@@ -56,7 +58,7 @@ const providencias = (processo: string) =>
     [processo],
   ).then((l) => l.map((x) => x.sigla));
 
-test.describe.serial("caixa sem ninguém", () => {
+test.describe.serial("caixa sem usuários habilitados", () => {
   const sigla = `VZ${Date.now() % 100000}`;
   const caminho = `HMTJ/HCRI/${sigla}`;
   let area = "";
@@ -95,49 +97,48 @@ test.describe.serial("caixa sem ninguém", () => {
 
     await page.goto("/caixas");
     const linha = page.getByTestId("caixas-vazias").locator(`[data-caminho="${caminho}"]`);
-    await expect(linha).toContainText("1 processo aberto");
+    await expect(linha).toContainText("1 providência");
+    await expect(page.getByRole("heading", { name: "Caixas sem usuários habilitados" })).toBeVisible();
     await tela(page, "40-painel-caixas");
   });
 
-  test("a busca mostra a caixa vazia com \"Vai para\" e o envio chega na área de cima", async ({ page }) => {
+  test("a busca mostra a caixa vazia apagada: não dá para escolher, e diz quem recebe por ela", async ({ page }) => {
     await entrar(page, "marta@hmtj.liame.test");
     // Sem área marcada: o processo fica na DIREX, de onde ela encaminha.
-    await iniciar(page, `Encaminhar para caixa vazia (teste ${sigla})`);
+    await iniciar(page, `Encaminhar com caixa vazia (teste ${sigla})`);
     await page.getByRole("button", { name: "Encaminhar para outra área" }).click();
     const form = page.getByRole("form", { name: "Encaminhar para outra área" });
     await form.getByLabel("Buscar área").fill(sigla.toLowerCase());
     const opcao = form.getByLabel(`Enviar para ${caminho}`);
     await expect(opcao).toBeVisible();
-    await expect(form.getByText("Sem pessoas habilitadas")).toBeVisible();
-    await expect(form.getByTestId("vai-para")).toHaveText("↳ Vai para: HMTJ/HCRI/GEFIN");
+    await expect(opcao).toBeDisabled();
+    await expect(form.getByText("Sem usuários habilitados")).toBeVisible();
+    await expect(form.getByTestId("vai-para")).toHaveText("↳ Quem recebe por ela agora: HMTJ/HCRI/GEFIN");
     await tela(page, "41-busca-caixa-vazia");
-    await opcao.check();
+    await form.getByLabel("Buscar área").fill("hcri/gefin");
+    await form.getByLabel("Enviar para HMTJ/HCRI/GEFIN").check();
     await form.getByRole("button", { name: "Encaminhar para 1 área" }).click();
-    // Informa para onde foi, sem janela nem confirmação.
-    await expect(page.getByRole("status")).toHaveText(
-      `Processo enviado para HMTJ/HCRI/GEFIN. ${sigla} ainda não tem pessoas habilitadas: foi para GEFIN.`,
-    );
-    await expect(page.getByTestId("andamento")).toContainText(`Enviado para GEFIN porque ${sigla} ainda não tem pessoas habilitadas.`);
+    await expect(page.getByRole("status")).toHaveText("Processo enviado para HMTJ/HCRI/GEFIN.");
   });
 
-  test("processo de tema configurado para a caixa vazia chega na área de cima", async ({ page }) => {
+  test("tema configurado para a caixa vazia: a sugestão marca quem recebe por ela", async ({ page }) => {
     await entrar(page, "marta@hmtj.liame.test");
     await page.goto(`/processos/novo?como=${MARTA_DIREX}`);
     await page.locator('select[name="unidade_id"]').selectOption(HCRI);
     await page.getByLabel("Tema (opcional)").selectOption({ label: "Financeiro" });
-    // A sugestão marca a caixa do tema (o servidor resolve) e avisa para onde vai.
-    await expect(page.getByRole("checkbox", { name: `Providências: ${caminho}` })).toBeChecked();
-    await expect(page.getByTestId("destino-sugerido")).toContainText("Sem pessoas habilitadas: vai para HMTJ/HCRI/GEFIN.");
-    const assunto = `Tema para caixa vazia (teste ${sigla})`;
+    const vazia = page.getByRole("checkbox", { name: `Providências: ${caminho}` });
+    await expect(vazia).not.toBeChecked();
+    await expect(vazia).toBeDisabled();
+    await expect(page.getByRole("checkbox", { name: "Providências: HMTJ/HCRI/GEFIN" })).toBeChecked();
+    await expect(page.getByTestId("destino-sugerido")).toContainText("Sem usuários habilitados: marcamos HMTJ/HCRI/GEFIN, que recebe por ela.");
     await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
-    await page.getByLabel("Assunto").fill(assunto);
-    await page.getByLabel("Texto do documento").fill("Ofício fictício do teste da caixa sem ninguém.");
+    await page.getByLabel("Assunto").fill(`Tema para caixa vazia (teste ${sigla})`);
+    await page.getByLabel("Texto do documento").fill("Ofício fictício do teste da caixa sem usuários habilitados.");
     await page.getByLabel("Prazo em dias").fill("10");
     await page.getByRole("button", { name: "Iniciar processo" }).click();
     await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}/);
     const p = new URL(page.url()).pathname.split("/").pop()!;
     expect(await providencias(p)).toEqual(["GEFIN"]);
-    await expect(page.getByTestId("andamento")).toContainText(`Enviado para GEFIN porque ${sigla} ainda não tem pessoas habilitadas.`);
   });
 
   test("com a primeira pessoa habilitada, a caixa volta a receber e sai do painel", async ({ page }) => {
@@ -147,7 +148,8 @@ test.describe.serial("caixa sem ninguém", () => {
     await page.locator('select[name="unidade_id"]').selectOption(HCRI);
     const rotulo = page.locator("label", { has: page.getByRole("checkbox", { name: `Providências: ${caminho}` }) });
     await expect(rotulo).toBeVisible();
-    await expect(rotulo).not.toContainText("Sem pessoas habilitadas");
+    await expect(rotulo).not.toContainText("Sem usuários habilitados");
+    await expect(page.getByRole("checkbox", { name: `Providências: ${caminho}` })).toBeEnabled();
 
     const p = await iniciar(page, `Caixa de volta (teste ${sigla})`, { tema: "Financeiro" });
     expect(await providencias(p)).toEqual([sigla]);
@@ -156,3 +158,73 @@ test.describe.serial("caixa sem ninguém", () => {
     await expect(page.locator(`[data-caminho="${caminho}"]`)).toHaveCount(0);
   });
 });
+
+// ---------------------------------------------------------------- S3: fluxo completo da caixa máxima
+
+test.describe.serial("caixa máxima: da configuração à resposta", () => {
+  const DIR_HCRI = "60000000-0000-4000-8000-000000000013"; // diretor fictício da HCRI
+  let processo = "";
+
+  test.afterAll(async () => {
+    await banco("update perfil set ativo = true where id = $1", [DIR_HCRI]);
+    await banco("update unidade set caixa_maxima_id = null where id = $1", [HCRI]); // fora das requisições: o dono do banco pode
+  });
+
+  test("a administração escolhe a caixa máxima, a diretoria esvazia e a última providência vai para ela", async ({ page }) => {
+    await entrar(page, "marta@hmtj.liame.test");
+    await page.goto("/estrutura");
+    const cm = page.getByTestId("caixa-maxima-HCRI");
+    await cm.getByLabel("Caixa máxima de HCRI").selectOption({ label: "HMTJ/HCRI/GEFIN · Gerência Financeira" });
+    await cm.getByRole("button", { name: "Salvar" }).click();
+    await expect(cm.getByRole("status")).toHaveText("Caixa máxima salva.");
+
+    await banco("update perfil set ativo = false where id = $1", [DIR_HCRI]);
+    processo = await iniciar(page, "Caixa máxima de ponta a ponta (teste)", { area: "HMTJ/HCRI/GEMOD" });
+
+    await entrar(page, "gemod.hcri@hmtj.liame.test");
+    await page.goto(`/processos/${processo}`);
+    await page.getByRole("button", { name: "Concluir nesta área" }).click();
+    await expect(page.getByRole("status")).toHaveText("Registrado.");
+    expect(await providencias(processo)).toEqual(["GEFIN"]);
+  });
+
+  test("a caixa máxima responde pela unidade e salva a minuta", async ({ page }) => {
+    await entrar(page, "gefin.hcri@hmtj.liame.test");
+    await page.goto(`/processos/${processo}`);
+    await expect(page.getByTestId("respondendo-por")).toHaveText("Respondendo pelo HCRI · diretoria da unidade sem usuários habilitados");
+    await page.getByRole("button", { name: "Responder ao órgão" }).click();
+    const form = page.getByRole("form", { name: "Responder ao órgão" });
+    await form.getByLabel("Texto do ofício de resposta").fill("Minuta fictícia da resposta pela caixa máxima.");
+    await form.getByRole("button", { name: "Salvar minuta" }).click();
+    await expect(page.getByRole("status")).toHaveText("Minuta salva. Só a sua área vê.");
+  });
+
+  test("a diretoria volta a ter alguém: a caixa máxima perde a resposta, a minuta fica preservada e o processo volta", async ({ page }) => {
+    await banco("update perfil set ativo = true where id = $1", [DIR_HCRI]);
+    await entrar(page, "gefin.hcri@hmtj.liame.test");
+    await page.goto(`/processos/${processo}`);
+    await expect(page.getByRole("button", { name: /Responder ao órgão/ })).toHaveCount(0);
+    await expect(page.getByTestId("respondendo-por")).toHaveCount(0);
+    const preservada = page.getByTestId("minuta-preservada");
+    await expect(preservada).toContainText("Quem responde ao órgão agora é HMTJ/HCRI/DIR");
+    await expect(preservada.getByLabel("Texto da minuta preservada")).toHaveValue("Minuta fictícia da resposta pela caixa máxima.");
+    await tela(page, "42-minuta-preservada");
+    await page.getByTestId("encaminhar-de-volta").click();
+    const form = page.getByRole("form", { name: "Encaminhar para outra área" });
+    await expect(form.getByLabel("Enviar para HMTJ/HCRI/DIR")).toBeChecked();
+    await form.getByRole("button", { name: "Encaminhar para 1 área" }).click();
+    await expect(page.getByRole("status")).toHaveText("Processo enviado para HMTJ/HCRI/DIR.");
+  });
+
+  test("a diretoria responde e conclui", async ({ page }) => {
+    await entrar(page, "dir.hcri@hmtj.liame.test");
+    await page.goto(`/processos/${processo}`);
+    await page.getByRole("button", { name: /Responder ao órgão/ }).click();
+    const form = page.getByRole("form", { name: "Responder ao órgão" });
+    await form.getByLabel("Texto do ofício de resposta").fill("Ofício fictício de resposta da diretoria.");
+    await form.getByRole("button", { name: "Registrar resposta e concluir" }).click();
+    await expect(page.getByTestId("resumo-processo")).toContainText("Processo concluído.");
+    await expect(page.getByTestId("andamento")).toContainText("Resposta registrada para SES/COFIN.");
+  });
+});
+

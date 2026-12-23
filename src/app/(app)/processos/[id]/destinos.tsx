@@ -2,13 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { estiloCampo } from "@/components/ui";
+import { SELO_SEM_USUARIOS } from "@/lib/painel-caixas";
 
 export type AreaDestino = {
   id: string;
   caminho: string;
   nome: string;
   devolver: boolean;
-  /** Caixa sem pessoas habilitadas: aparece, mas o banco encaminha para a caixa efetiva. */
+  /** Caixa sem usuários habilitados: aparece apagada e não pode ser escolhida (salvo para devolver retorno). */
   semPessoas?: boolean;
   /** Caminho da caixa que recebe no lugar dela (nulo: ninguém recebe, o processo fica na origem). */
   vaiPara?: string | null;
@@ -87,32 +88,47 @@ export function SeletorDestinos({ grupos, selecionados, onChange }: {
         {visiveis.map((g) => (
           <div key={g.grupo} className="mb-2">
             <p className="mb-1 text-xs uppercase tracking-wider text-apagado">{g.grupo}</p>
-            {g.areas.map((a) => (
-              <div key={a.id} className="py-0.5">
-                <label className="flex items-center gap-2">
-                  {/* Sem name: quem vai no formulário são os campos ocultos acima. */}
-                  <input
-                    type="checkbox"
-                    checked={selecionados.includes(a.id)}
-                    onChange={(e) => marcar(a.id, e.target.checked)}
-                    aria-label={`Enviar para ${a.caminho}`}
-                  />
-                  <span className="font-mono text-xs">{a.caminho}</span>
-                  <span className="truncate text-xs text-apagado">
-                    {a.nome}
-                    {a.devolver && " · devolver retorno"}
-                  </span>
+            {g.areas.map((a) => {
+              // Caixa sem usuários habilitados não é escolhida (decisão do Rafael): aparece apagada,
+              // com o aviso. A devolução de um retorno continua possível (o banco entrega a quem recebe por ela).
+              const bloqueada = !!a.semPessoas && !a.devolver && !selecionados.includes(a.id);
+              return (
+                <div key={a.id} className="py-0.5" data-bloqueada={bloqueada || undefined}>
+                  <label className={`flex items-center gap-2 ${bloqueada ? "cursor-not-allowed opacity-60" : ""}`}>
+                    {/* Sem name: quem vai no formulário são os campos ocultos acima. */}
+                    <input
+                      type="checkbox"
+                      checked={selecionados.includes(a.id)}
+                      disabled={bloqueada}
+                      onChange={(e) => marcar(a.id, e.target.checked)}
+                      aria-label={`Enviar para ${a.caminho}`}
+                      aria-describedby={a.semPessoas ? `sem-usuarios-${a.id}` : undefined}
+                    />
+                    <span className="font-mono text-xs">{a.caminho}</span>
+                    <span className="truncate text-xs text-apagado">
+                      {a.nome}
+                      {a.devolver && " · devolver retorno"}
+                    </span>
+                    {a.semPessoas && (
+                      <span id={`sem-usuarios-${a.id}`} className="shrink-0 rounded-full bg-alerta-suave px-1.5 text-[10px] text-alerta">
+                        {SELO_SEM_USUARIOS}
+                      </span>
+                    )}
+                  </label>
                   {a.semPessoas && (
-                    <span className="shrink-0 rounded-full bg-alerta-suave px-1.5 text-[10px] text-alerta">Sem pessoas habilitadas</span>
+                    <p className="ml-6 text-[11px] text-apagado" data-testid="vai-para">
+                      {a.devolver
+                        ? a.vaiPara
+                          ? `↳ A devolução vai para ${a.vaiPara}`
+                          : "↳ Ninguém pode receber a devolução agora: o processo continua na sua área"
+                        : a.vaiPara
+                          ? `↳ Quem recebe por ela agora: ${a.vaiPara}`
+                          : "↳ Ninguém recebe por ela agora"}
+                    </p>
                   )}
-                </label>
-                {a.semPessoas && (
-                  <p className="ml-6 text-[11px] text-apagado" data-testid="vai-para">
-                    {a.vaiPara ? `↳ Vai para: ${a.vaiPara}` : "↳ Ninguém pode receber agora: o processo continua na sua área"}
-                  </p>
-                )}
-              </div>
-            ))}
+                </div>
+              );
+            })}
           </div>
         ))}
       </div>

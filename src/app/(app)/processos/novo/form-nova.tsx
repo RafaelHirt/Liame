@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useRef, useState, useTransition } from "react";
+import { SELO_SEM_USUARIOS } from "@/lib/painel-caixas";
 import { aplicarSugestao } from "@/lib/sugestao-destino";
 import type { EstadoForm } from "@/components/formulario";
 import { estiloBotao, estiloCampo } from "@/components/ui";
@@ -64,7 +65,9 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
   const sugerir = (novoTema: string, novaUnidade: string, lista = rotasPor[novaUnidade] ?? []) => {
     const r = novoTema && novaUnidade ? lista.find((x) => x.especialidade_id === novoTema) : undefined;
     const anterior = sugerida.current;
-    const nova = r?.area_id ?? null;
+    // Caixa sugerida sem usuários habilitados não é marcada (não pode ser escolhida): marca a que
+    // recebe por ela; se ninguém recebe, nada é marcado e o processo fica na área de quem inicia.
+    const nova = r ? (r.efetiva_id === undefined ? r.area_id : r.efetiva_id) ?? null : null;
     const mexidas = new Map(manuais.current);
     setMarcadas((m) => aplicarSugestao(m, anterior, nova, mexidas).marcadas);
     sugerida.current = nova && !mexidas.has(nova) ? nova : null;
@@ -227,8 +230,8 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
               {rota?.area_id && rota.efetiva_id !== undefined && rota.efetiva_id !== rota.area_id && (
                 <span className="block text-alerta">
                   {rota.efetiva_id
-                    ? `↳ Sem pessoas habilitadas: vai para ${areas.find((a) => a.id === rota.efetiva_id)?.caminho ?? "a área de cima"}.`
-                    : "↳ Sem pessoas habilitadas nem acima: o processo fica na sua área."}
+                    ? `↳ ${SELO_SEM_USUARIOS}: marcamos ${areas.find((a) => a.id === rota.efetiva_id)?.caminho ?? "a área de cima"}, que recebe por ela.`
+                    : `↳ ${SELO_SEM_USUARIOS}, nem nas áreas de cima: o processo fica na sua área.`}
                 </span>
               )}
             </p>
@@ -241,36 +244,49 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
             <p className="text-sm text-apagado">Escolha a unidade.</p>
           ) : (
             <div className="max-h-56 space-y-1.5 overflow-y-auto text-sm">
-              {daUnidade.map((a) => (
-                <label key={a.id} className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    name="areas"
-                    value={a.id}
-                    checked={marcadas.has(a.id)}
-                    onChange={(e) => {
-                      // Mexer numa caixa a torna escolha da pessoa: nenhuma sugestão a muda depois.
-                      const marcar = e.target.checked;
-                      manuais.current.set(a.id, marcar);
-                      if (sugerida.current === a.id) sugerida.current = null;
-                      setMarcadas((m) => {
-                        const n = new Set(m);
-                        if (marcar) n.add(a.id);
-                        else n.delete(a.id);
-                        return n;
-                      });
-                    }}
-                    aria-label={`Providências: ${a.caminho}`}
-                  />
-                  <span className="font-mono text-xs">{a.caminho}</span>
-                  <span className="truncate text-xs text-apagado">{a.nome}</span>
-                  {a.semPessoas && (
-                    <span className="shrink-0 rounded-full bg-alerta-suave px-1.5 text-[10px] text-alerta" title={a.vaiPara ? `Vai para: ${a.vaiPara}` : "Ninguém pode receber agora"}>
-                      Sem pessoas habilitadas · {a.vaiPara ? `vai para ${a.vaiPara}` : "fica na sua área"}
-                    </span>
-                  )}
-                </label>
-              ))}
+              {daUnidade.map((a) => {
+                // Caixa sem usuários habilitados aparece apagada e não pode ser escolhida (decisão do Rafael).
+                const bloqueada = !!a.semPessoas && !marcadas.has(a.id);
+                return (
+                  <div key={a.id} data-bloqueada={bloqueada || undefined}>
+                    <label className={`flex items-center gap-2 ${bloqueada ? "cursor-not-allowed opacity-60" : ""}`}>
+                      <input
+                        type="checkbox"
+                        name="areas"
+                        value={a.id}
+                        checked={marcadas.has(a.id)}
+                        disabled={bloqueada}
+                        onChange={(e) => {
+                          // Mexer numa caixa a torna escolha da pessoa: nenhuma sugestão a muda depois.
+                          const marcar = e.target.checked;
+                          manuais.current.set(a.id, marcar);
+                          if (sugerida.current === a.id) sugerida.current = null;
+                          setMarcadas((m) => {
+                            const n = new Set(m);
+                            if (marcar) n.add(a.id);
+                            else n.delete(a.id);
+                            return n;
+                          });
+                        }}
+                        aria-label={`Providências: ${a.caminho}`}
+                        aria-describedby={a.semPessoas ? `sem-usuarios-${a.id}` : undefined}
+                      />
+                      <span className="font-mono text-xs">{a.caminho}</span>
+                      <span className="truncate text-xs text-apagado">{a.nome}</span>
+                      {a.semPessoas && (
+                        <span id={`sem-usuarios-${a.id}`} className="shrink-0 rounded-full bg-alerta-suave px-1.5 text-[10px] text-alerta">
+                          {SELO_SEM_USUARIOS}
+                        </span>
+                      )}
+                    </label>
+                    {a.semPessoas && (
+                      <p className="ml-6 text-[11px] text-apagado" data-testid="vai-para">
+                        {a.vaiPara ? `↳ Quem recebe por ela agora: ${a.vaiPara}` : "↳ Ninguém recebe por ela agora"}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
               <p className="pt-1 text-xs text-apagado">
                 Sem área marcada, o processo fica na sua área ({minhaArea}), como no SEI. A diretoria e as áreas que
                 recebem ciência entram para conhecimento.
