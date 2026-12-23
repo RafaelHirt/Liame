@@ -462,7 +462,9 @@ function textoExclusivo(retirados: string[], mantidos: string[]): string[] {
     for (const m of t.matchAll(/[A-Za-zÀ-ÿ]{6,}/g)) fichas.add(m[0]);
   }
   const digitos = resto.replace(/\D/g, "");
-  return [...fichas].filter((f) => !resto.includes(f.toLowerCase()) && !(/^\d+$/.test(f) && digitos.includes(f)));
+  // Mesma regra da conferência (aparece): palavra só conta como presente nas mantidas se estiver
+  // inteira. "Valente" dentro de "equivalente" não tira o sobrenome da lista (I1 do PR #15).
+  return [...fichas].filter((f) => !aparece(resto, f.toLowerCase()) && !(/^\d+$/.test(f) && digitos.includes(f)));
 }
 
 /** b) Nada exclusivo das páginas retiradas em nenhuma representação: bytes, fluxos, strings (hex, UTF-16). */
