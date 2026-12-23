@@ -290,6 +290,27 @@ describe("reauditoria do PR #14: reconstrução segura", () => {
     expect(latin1(r.bytes)).not.toContain("/Metadata");
     expect(await diferenca(r.bytes, original, 1)).toBe(0);
   });
+  it("CRER (homologação): palavra da página retirada dentro de outra palavra na licença da fonte não é vazamento; palavra inteira continua sendo", async () => {
+    const montar = (licenca: string) =>
+      pdfLivre(
+        [
+          "<< /Type /Font /Subtype /TrueType /BaseFont /Fonte /FirstChar 32 /LastChar 126 /FontDescriptor 4 0 R >>",
+          "<< /Type /FontDescriptor /FontName /Fonte /Flags 32 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 900 /Descent -100 /CapHeight 700 /StemV 80 /FontFile2 5 0 R >>",
+          stream(`fonte ficticia - ${licenca}`),
+          stream("BT /F1 11 Tf 40 760 Td (Organograma ficticio - Diretoria Geral) Tj ET"),
+          "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R /Resources << /Font << /F1 3 0 R >> >> >>",
+          stream("BT /F2 11 Tf 40 760 Td (Protocolo de assinaturas - Document) Tj 0 -15 Td (Fulano 529.982.247-25) Tj ET"),
+          `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 8 0 R /Resources << /Font << /F2 ${10} 0 R >> >> >>`,
+          FONTE,
+        ],
+        [7, 9],
+      );
+    const r = await retirarPaginasComDados(montar("and associated documentation files (the software)"));
+    expect(r).toMatchObject({ ok: true, paginas: 1, retiradas: [{ pagina: 2, sinal: "CPF" }] });
+    // A mesma palavra inteira num fluxo mantido ainda é tratada como possível vazamento.
+    expect(await retirarPaginasComDados(montar("see the Document for details"))).toEqual({ ok: false, motivo: "retirada_incompleta", paginas: [2] });
+  });
+
 });
 
 describe("analisador de conteúdo", () => {

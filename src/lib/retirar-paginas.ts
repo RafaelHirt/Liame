@@ -30,7 +30,7 @@ export type PaginaRetirada = { pagina: number; sinal: string };
 export type ResultadoRetirada =
   | { ok: true; bytes: Uint8Array; paginas: number; paginasOriginais: number; retiradas: PaginaRetirada[] }
   | { ok: false; motivo: "sinal"; sinal: string; pagina?: number }
-  | { ok: false; motivo: "retirada_incompleta" };
+  | { ok: false; motivo: "retirada_incompleta"; paginas: number[] };
 
 const RETIRADA_AUTOMATICA = new Set(["CPF", "assinaturas", "e-mails", "telefones", "matrículas"]);
 const CHAVES_DA_PAGINA = new Set(["Type", "Parent", "MediaBox", "CropBox", "BleedBox", "TrimBox", "ArtBox", "Rotate", "UserUnit", "Resources", "Contents", "Group"]);
@@ -67,10 +67,10 @@ export async function retirarPaginasComDados(original: Uint8Array): Promise<Resu
       (await estruturaEnxuta(bytes, manter.length)) &&
       (await semTextoExclusivo(bytes, exclusivos)) &&
       (await mesmaAparencia(original, bytes, manter, manter.map((i) => textos[i]!)));
-    if (!conferido) return { ok: false, motivo: "retirada_incompleta" };
+    if (!conferido) return { ok: false, motivo: "retirada_incompleta", paginas: retiradas.map((r) => r.pagina) };
     return { ok: true, bytes, paginas: manter.length, paginasOriginais: textos.length, retiradas };
   } catch {
-    return { ok: false, motivo: "retirada_incompleta" };
+    return { ok: false, motivo: "retirada_incompleta", paginas: retiradas.map((r) => r.pagina) };
   }
 }
 
@@ -501,7 +501,20 @@ async function semTextoExclusivo(bytes: Uint8Array, exclusivos: string[]): Promi
     } else visitar(obj);
   }
   const tudo = partes.join("\n").toLowerCase();
-  return !exclusivos.some((f) => tudo.includes(f.toLowerCase()));
+  return !exclusivos.some((f) => aparece(tudo, f.toLowerCase()));
+}
+
+/**
+ * CPF, e-mail, telefone e dígitos: em qualquer posição. Palavras: só inteiras. Sem isso, "Document"
+ * da página retirada batia em "documentation" da licença embutida numa fonte da página mantida, e um
+ * arquivo correto era recusado (organograma do CRER na homologação).
+ */
+function aparece(tudo: string, f: string): boolean {
+  if (!/^[a-zà-ÿ]+$/.test(f)) return tudo.includes(f);
+  for (let k = tudo.indexOf(f); k >= 0; k = tudo.indexOf(f, k + 1)) {
+    if (!/[a-zà-ÿ]/.test(tudo[k - 1] ?? "") && !/[a-zà-ÿ]/.test(tudo[k + f.length] ?? "")) return true;
+  }
+  return false;
 }
 
 /** O fluxo lido como UTF-16 nas duas ordens de bytes e nos dois alinhamentos (XMP, textos soltos). */
