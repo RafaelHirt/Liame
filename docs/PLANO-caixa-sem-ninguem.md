@@ -4,7 +4,7 @@
 
 **Hoje:** a caixa fica ativa desde a criação (inclusive a importada pela IA) e recebe processos mesmo vazia. `privado.validar_destinos` só confere se a área está ativa e é da entidade. O único cuidado é o aviso "Caixas sem ninguém", que não bloqueia, na liberação da entidade.
 
-v2: incorpora a auditoria do Codex em db6930e (B1, B2, I1–I8, S1–S3). As decisões D1 e D2 dependem do Rafael (seção 9).
+v2: incorpora a auditoria do Codex em db6930e (B1, B2, I1–I8, S1–S3) e as decisões do Rafael sobre a **caixa máxima** (seção 9), que substituem D1 e D2.
 
 ## 1. Quem conta como "alguém" (I1)
 
@@ -31,8 +31,9 @@ A disponibilidade é **calculada na hora**, a partir dos perfis. Não existe um 
 **`privado.caixas_que_recebem(p_entidade, p_areas uuid[])`** → para cada área pretendida, devolve a área efetiva e o motivo. A consulta é agrupada, nunca uma por caixa (S3).
 1. A própria área, se tem alguém.
 2. Senão, sobe pelo organograma (`ligada_a_id`) até a primeira área ativa com alguém. A subida respeita a hierarquia; nunca vai para uma área irmã.
-3. Fim da cadeia da unidade: a diretoria da unidade e depois a Diretoria Executiva, se tiverem alguém.
-4. **Ninguém disponível na cadeia: depende da decisão D2.** A recomendação é manter o processo na origem. Nunca encaminhar para outra área só porque ela tem pessoas (I2).
+3. Fim da cadeia da unidade: a diretoria da unidade, se tiver alguém.
+4. Diretoria vazia: a **caixa máxima** da unidade (seção 9), se tiver alguém.
+5. Caixa máxima também vazia: o processo **fica na origem**, o Liame informa que não há quem receba e o painel da administração sinaliza. Nunca vai para outra área só porque ela tem pessoas (I2).
 
 Proteção contra ciclo: conjunto de visitadas e limite de profundidade. Área de outra entidade ou inativa: recusa, como hoje.
 
@@ -41,10 +42,10 @@ Proteção contra ciclo: conjunto de visitadas e limite de profundidade. Área d
 | Ponto | Comportamento |
 |---|---|
 | **Iniciar processo por tema (I5)** | Primeiro a regra atual escolhe a caixa configurada: tema na unidade, depois tema no Corporativo, depois a diretoria da unidade. Só então aplica a subida. O Testar e a autuação usam a mesma função. |
-| Iniciar processo: providências escolhidas | Cada destino passa pela resolução. Sem destino disponível: o processo fica na área que o iniciou (D2). |
-| Tramitar | Resolução no servidor; destino vazio é redirecionado, não recusado. Sem destino disponível: D2. |
+| Iniciar processo: providências escolhidas | Cada destino passa pela resolução. Sem destino disponível: o processo fica na área que o iniciou (regra 5). |
+| Tramitar | Resolução no servidor; destino vazio é redirecionado, não recusado. Sem destino disponível: fica na origem e o Liame informa (regra 5). |
 | **Devolver / retorno programado (B2)** | Ficam separados: a área que pediu o retorno, a área que efetivamente recebe e o identificador do retorno cumprido. Na mesma transação: encerra o retorno original, entrega na caixa efetiva e registra. Se a caixa efetiva for a própria área que devolve, o retorno é cumprido sem nova passagem nem autocobrança. Sem confirmação nova. |
-| **Conclusão da última providência (B1)** | `public.concluir_na_area` abre hoje o processo na diretoria da unidade. Passa pela mesma resolução. Órgão, unidade e prazos originais são preservados. A Diretoria Executiva que conclui não recebe de novo o mesmo processo (sem ciclo). Quem responde ao órgão: D1. |
+| **Conclusão da última providência (B1)** | `public.concluir_na_area` abre hoje o processo na diretoria da unidade. Passa pela mesma resolução. Órgão, unidade e prazos originais são preservados. A caixa máxima que conclui não recebe de novo o mesmo processo (sem ciclo). Diretoria vazia: o processo vai para a caixa máxima, que pode responder ao órgão (seção 9). |
 | Ciência automática | Resolvida também. Sem destinatário disponível, a ciência registra a indisponibilidade e não impede a autuação (I2). |
 | `redistribuir_processos` | O destino escolhido precisa ter alguém (ação deliberada de quem administra). |
 
@@ -94,12 +95,14 @@ Cada linha leva à redistribuição, que já existe. Os **novos** envios seguem 
 ## 8. Testes
 
 - **Banco:**
-  - resolução: própria área; subida de um e de vários níveis; diretoria; Diretoria Executiva; cadeia toda vazia (D2); ciclo; outra entidade (recusa); entidade suspensa (recusa); entidade em implantação (simulação);
+  - resolução: própria área; subida de um e de vários níveis; diretoria; caixa máxima; cadeia toda vazia, inclusive a caixa máxima (fica na origem); ciclo; outra entidade (recusa); entidade suspensa (recusa); entidade em implantação (simulação);
   - quem conta (seção 1): administrador sem lotação e monitora não contam; transferência do último servidor esvazia; a entrada do primeiro habilitado vale na hora;
   - duas caixas vazias com o mesmo superior: uma única entrega;
   - ciência e providência na mesma caixa: prevalece a providência;
   - superior igual ao remetente: não fecha a última participação;
-  - conclusão da última providência com a diretoria vazia: nenhum processo abandonado (D1);
+  - conclusão da última providência com a diretoria vazia: vai para a caixa máxima; nenhum processo abandonado;
+  - caixa máxima: padrão Diretoria Executiva; troca pela configuração; responde ao órgão só enquanto a diretoria estiver vazia, com registro; volta a não poder quando a diretoria recebe alguém; caixa máxima vazia mantém o processo na origem;
+  - só quem configura o organograma escolhe a caixa máxima; ela precisa ser da mesma entidade, ativa e não ser a própria diretoria da unidade;
   - retorno para uma caixa que esvaziou: o retorno original é cumprido;
   - retorno que geraria autocobrança: sem ciclo nem cobrança;
   - histórico estruturado e intacto depois de mudar o organograma;
@@ -112,12 +115,15 @@ Cada linha leva à redistribuição, que já existe. Os **novos** envios seguem 
   - ao cadastrar e habilitar a primeira pessoa, a caixa volta a receber;
   - o painel lista as caixas vazias com processos e retornos.
 
-## 9. Decisões do Rafael (pendentes)
+## 9. Caixa máxima (decisão do Rafael, 23/12/2026, no lugar de D1 e D2)
 
-| | Pergunta | Recomendação do Codex |
-|---|---|---|
-| **D1** | Quem responde ao órgão quando a diretoria da unidade está vazia? (Hoje só ela elabora a minuta e responde.) | A **Diretoria Executiva**, excepcionalmente, enquanto a diretoria da unidade não tiver ninguém, com registro no histórico. Isso amplia uma permissão existente. |
-| **D2** | E se nenhuma caixa da cadeia de cima estiver disponível? | **Manter o processo na origem**, informar que não há quem receba e sinalizar à administração. Nunca encaminhar para outra caixa. |
+Hoje qualquer área com o processo aberto escreve e assina **despacho**. Só a diretoria da unidade escreve o **ofício de resposta ao órgão**, o documento final que conclui o processo (`responder` e `salvar_rascunho` com o tipo `oficio_resposta`).
+
+- **Configuração:** na aba Organograma de cada unidade (e do Corporativo) há a opção "Caixa máxima: recebe quando a diretoria está sem ninguém". Ela vem com a **Diretoria Executiva** e pode ser trocada. Não é campo obrigatório nem etapa nova. Quem escolhe é quem configura o organograma (equipe Liame na implantação, administração da entidade depois). A caixa precisa ser ativa, da mesma entidade e diferente da própria diretoria da unidade. A troca fica no registro de alterações.
+- **Recebimento:** é o último degrau da resolução (seção 2, regra 4).
+- **Resposta ao órgão:** enquanto a diretoria da unidade não tiver ninguém habilitado, a caixa máxima pode escrever e assinar o ofício de resposta dos processos daquela unidade, com o órgão, a unidade e os prazos originais. O histórico registra, por exemplo, "Respondido pela DEX porque a Diretoria do HEAL estava sem ninguém". Quando a diretoria recebe alguém, a permissão volta a ser só dela.
+- **Caixa máxima vazia:** o processo fica na origem e o painel avisa (seção 2, regra 5).
+- **Banco:** a coluna é aditiva, nula significa a Diretoria Executiva, e a verificação da permissão de resposta é feita no banco.
 
 ## 10. Fora do escopo e entrega
 
