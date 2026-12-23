@@ -89,6 +89,51 @@ insert into public.perfil (id, user_id, entidade_id, papel, unidade_id, area_id,
   -- Fase 2.1: para agir num processo é preciso estar numa área. Marta também atua na DIREX.
   ('60000000-0000-4000-8000-000000000008', '50000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'area', null, '30000000-0000-4000-8000-000000000001', null, 'Marta Ribeiro');
 
+-- Caixa sem ninguém (2027): caixa sem pessoa habilitada não recebe processos. Para o seed continuar
+-- mostrando a tramitação entre áreas, cada área tem uma pessoa fictícia (os testes criam as caixas
+-- vazias de que precisam).
+with u (id, email, nome) as (values
+  ('50000000-0000-4000-8000-000000000010'::uuid, 'ditec.heal@hmtj.liame.test', 'Paula Nunes (fictícia)'),
+  ('50000000-0000-4000-8000-000000000011'::uuid, 'gepes.heal@hmtj.liame.test', 'Sérgio Alves (fictício)'),
+  ('50000000-0000-4000-8000-000000000012'::uuid, 'gas.heal@hmtj.liame.test',   'Tânia Rocha (fictícia)'),
+  ('50000000-0000-4000-8000-000000000013'::uuid, 'dir.hcri@hmtj.liame.test',   'Otávio Prado (fictício)'),
+  ('50000000-0000-4000-8000-000000000014'::uuid, 'gemod.hcri@hmtj.liame.test', 'Lívia Matos (fictícia)'),
+  ('50000000-0000-4000-8000-000000000015'::uuid, 'gefin.hcri@hmtj.liame.test', 'Renan Dias (fictício)'),
+  ('50000000-0000-4000-8000-000000000016'::uuid, 'gas.hcri@hmtj.liame.test',   'Clara Veiga (fictícia)'),
+  ('50000000-0000-4000-8000-000000000017'::uuid, 'dir.upas@hmtj.liame.test',   'Igor Pires (fictício)'),
+  ('50000000-0000-4000-8000-000000000018'::uuid, 'dir.upan@faur.liame.test',   'Nádia Freitas (fictícia)'),
+  ('50000000-0000-4000-8000-000000000019'::uuid, 'gefin.upan@faur.liame.test', 'Davi Moreira (fictício)')
+), ins as (
+  insert into auth.users (
+    instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+    raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+    confirmation_token, email_change, email_change_token_new, recovery_token
+  )
+  select '00000000-0000-0000-0000-000000000000', id, 'authenticated', 'authenticated', email,
+         extensions.crypt('LiameDemo2026', extensions.gen_salt('bf')), now(),
+         '{"provider":"email","providers":["email"]}'::jsonb, jsonb_build_object('nome', nome),
+         now(), now(), '', '', '', ''
+  from u
+  returning id, email
+)
+insert into auth.identities (id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+select gen_random_uuid(), id, id::text,
+       jsonb_build_object('sub', id::text, 'email', email, 'email_verified', true),
+       'email', now(), now(), now()
+from ins;
+
+insert into public.perfil (id, user_id, entidade_id, papel, unidade_id, area_id, orgao_id, nome_exibicao) values
+  ('60000000-0000-4000-8000-000000000010', '50000000-0000-4000-8000-000000000010', '10000000-0000-4000-8000-000000000001', 'area',    '20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000003', null, 'Paula Nunes (fictícia)'),
+  ('60000000-0000-4000-8000-000000000011', '50000000-0000-4000-8000-000000000011', '10000000-0000-4000-8000-000000000001', 'area',    '20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000006', null, 'Sérgio Alves (fictício)'),
+  ('60000000-0000-4000-8000-000000000012', '50000000-0000-4000-8000-000000000012', '10000000-0000-4000-8000-000000000001', 'area',    '20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000007', null, 'Tânia Rocha (fictícia)'),
+  ('60000000-0000-4000-8000-000000000013', '50000000-0000-4000-8000-000000000013', '10000000-0000-4000-8000-000000000001', 'diretor', '20000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000008', null, 'Otávio Prado (fictício)'),
+  ('60000000-0000-4000-8000-000000000014', '50000000-0000-4000-8000-000000000014', '10000000-0000-4000-8000-000000000001', 'area',    '20000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000009', null, 'Lívia Matos (fictícia)'),
+  ('60000000-0000-4000-8000-000000000015', '50000000-0000-4000-8000-000000000015', '10000000-0000-4000-8000-000000000001', 'area',    '20000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000010', null, 'Renan Dias (fictício)'),
+  ('60000000-0000-4000-8000-000000000016', '50000000-0000-4000-8000-000000000016', '10000000-0000-4000-8000-000000000001', 'area',    '20000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000011', null, 'Clara Veiga (fictícia)'),
+  ('60000000-0000-4000-8000-000000000017', '50000000-0000-4000-8000-000000000017', '10000000-0000-4000-8000-000000000001', 'diretor', '20000000-0000-4000-8000-000000000004', '30000000-0000-4000-8000-000000000014', null, 'Igor Pires (fictício)'),
+  ('60000000-0000-4000-8000-000000000018', '50000000-0000-4000-8000-000000000018', '10000000-0000-4000-8000-000000000002', 'diretor', '20000000-0000-4000-8000-000000000003', '30000000-0000-4000-8000-000000000012', null, 'Nádia Freitas (fictícia)'),
+  ('60000000-0000-4000-8000-000000000019', '50000000-0000-4000-8000-000000000019', '10000000-0000-4000-8000-000000000002', 'area',    '20000000-0000-4000-8000-000000000003', '30000000-0000-4000-8000-000000000013', null, 'Davi Moreira (fictício)');
+
 insert into public.monitor_unidade (perfil_id, unidade_id, entidade_id) values
   ('60000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001'),
   ('60000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001');

@@ -329,6 +329,9 @@ describe("integridade da estrutura", () => {
         "insert into area (id, entidade_id, unidade_id, sigla, nome) values ($1, $2, $3, 'GEMOD2', 'Nova gerência')",
         [ID.area.NOVA, ID.entidade.HMTJ, ID.unidade.HEAL],
       );
+      // Caixa sem ninguém não recebe: alguém é lotado na nova gerência antes da redistribuição.
+      await c.query("insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'area', $3, $4, 'Roberto Lima')",
+        [ID.usuario.roberto, ID.entidade.HMTJ, ID.unidade.HEAL, ID.area.NOVA]);
       await c.query("select public.redistribuir_processos($1, $2, $3)", [ID.perfil.marta, ID.area.HEAL_GEMOD, ID.area.NOVA]);
       await c.query("update area set ativa = false where id = $1", [ID.area.HEAL_GEMOD]);
       await expect(tenta("update perfil set ativo = true where id = $1", [ID.perfil.juliana])).rejects.toThrow(
@@ -348,6 +351,9 @@ describe("integridade da estrutura", () => {
         "insert into area (id, entidade_id, unidade_id, sigla, nome) values ($1, $2, $3, 'DIRG', 'Nova diretoria')",
         [ID.area.NOVA, ID.entidade.HMTJ, ID.unidade.HEAL],
       );
+      // Caixa sem ninguém não recebe: alguém é lotado na nova diretoria antes da redistribuição.
+      await c.query("insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'area', $3, $4, 'Roberto Lima')",
+        [ID.usuario.roberto, ID.entidade.HMTJ, ID.unidade.HEAL, ID.area.NOVA]);
       await c.query("select public.redistribuir_processos($1, $2, $3)", [ID.perfil.marta, ID.area.HEAL_DIR, ID.area.NOVA]);
       await c.query("update area set ativa = false where id = $1", [ID.area.HEAL_DIR]);
       await c.query("update area set e_diretoria = true where id = $1", [ID.area.NOVA]);
@@ -375,6 +381,7 @@ describe("integridade da estrutura", () => {
 
   it("unidade inativa: áreas ficam indisponíveis e não se cria nem reativa área nela", async () => {
     await como(c, ID.usuario.marta, async () => {
+      await c.query("update perfil set ativo = false where id = $1", [ID.perfil.upas_dir]); // pessoa fictícia da UPAS sai
       await c.query("update area set ativa = false where id = $1", [ID.area.UPAS_DIR]);
       await c.query("update area set ativa = true where id = $1", [ID.area.UPAS_DIR]);
       await c.query("update unidade set ativa = false where id = $1", [ID.unidade.UPAS]);

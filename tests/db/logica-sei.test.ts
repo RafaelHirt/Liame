@@ -431,6 +431,8 @@ describe("revisão: nenhum prazo fica sem quem o cumpra ou cobre", () => {
       // Isola a regra: a UPAS fica sem processo aberto, mas a UPAS/DIR ainda deve o retorno.
       await c.query("reset role");
       await c.query("update processo_area set aberta = false, fechada_em = now() where processo_id = $1 and area_id = $2", [P.METAS, A.UPAS_DIR]);
+      // A pessoa fictícia da UPAS sai (sem perfis, só o retorno segura a unidade).
+      await c.query("update perfil set ativo = false where unidade_id = $1", [ID.unidade.UPAS]);
       await c.query("set local role authenticated");
       await quem(U.marta);
       await recusa("update unidade set ativa = false where id = $1", [ID.unidade.UPAS], "unidade_com_retornos");

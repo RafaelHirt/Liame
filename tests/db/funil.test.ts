@@ -283,7 +283,7 @@ describe("temas e a regra única do destino (A6, I3)", () => {
       const corp = await q("select especialidade_id, area_id, motivo from public.destinos_sugeridos($1, null)", [ent]);
       expect(corp.find((x) => x.especialidade_id === ESP.RH)).toMatchObject({ area_id: dex, motivo: "diretoria_executiva" });
       // Cada linha é exatamente a regra privada (a mesma que o Iniciar processo usa).
-      const todas = await q("select unidade_id, especialidade_id, area_id, motivo from public.destinos_sugeridos($1, $2) union all select * from public.destinos_sugeridos($1, null)", [ent, un]);
+      const todas = await q("select unidade_id, especialidade_id, area_id, motivo from public.destinos_sugeridos($1, $2) union all select unidade_id, especialidade_id, area_id, motivo from public.destinos_sugeridos($1, null)", [ent, un]);
       for (const l of todas) {
         const regra = await dono("select area_id, motivo from privado.destino_sugerido($1, $2, $3)", [ent, l.unidade_id, l.especialidade_id]);
         expect(regra[0] ?? { area_id: null, motivo: "sem_destino" }).toEqual({ area_id: l.area_id, motivo: l.motivo });
