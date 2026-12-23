@@ -19,6 +19,20 @@ e-mail, o **protocolo central** confere, inicia o processo e o encaminha às ár
 | I4 autuação atual | `autuar` sem mensagem funciona igual (teste de regressão); falha na autuação desfaz tudo e a mensagem continua nova |
 | I5 motivo | "Não é processo" abre as opções no próprio botão (Duplicada, Não pertence à entidade, Sem documento, Outro); um clique encerra, sem formulário nem confirmação |
 
+### Conferência do Codex em 7fb91e4 (APROVAR) e confirmação do Rafael
+
+- **Um protocolo só (Rafael):** um protocolo central por entidade, sem protocolo por unidade ou por
+  área: a ferramenta precisa ser simples. O que o protocolo envia para uma área fica na área até
+  ser atribuído a alguém (regra atual da caixa).
+- **Administração:** pode ver a Entrada, mas para iniciar processo vale a regra atual do perfil
+  atuante (precisa estar numa área do Corporativo que autue).
+- **Data de recebimento:** o banco usa a data da mensagem para o recebimento e o prazo, seja qual
+  for o dia em que o protocolo iniciar o processo.
+- **Troca da caixa do protocolo:** as mensagens não ficam presas a uma caixa; quem confere é
+  calculado na hora, então as novas passam ao novo protocolo (teste).
+- **Dependência do PR #17:** a implementação parte da branch do PR #17 (caixa sem ninguém) e só é
+  mergeada depois dele.
+
 ## 1. O que é e o que não é
 
 - **É:** um formulário de teste em que alguém faz o papel do órgão e "envia" uma mensagem
