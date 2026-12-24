@@ -162,6 +162,9 @@ end $$;
 -- acesso a chamam linha a linha (perfil_vigente em cada processo de uma lista). O resultado fica
 -- guardado na transação com a chave "instante da consulta + token": a próxima consulta recalcula.
 -- Só esta função grava liame.sessao_ok_*; a API não expõe set_config, e a chave muda a cada consulta.
+-- Limite conhecido (S1 da 5ª auditoria): instruções enviadas juntas numa única mensagem do cliente
+-- compartilham statement_timestamp(). Uma função que mude a própria autorização e volte a checá-la
+-- no mesmo comando deve consultar privado.avaliar_sessao() direto (como o gancho faz), não esta.
 create function privado.sessao_permitida() returns boolean
 language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -389,6 +392,49 @@ begin
 end $$;
 create trigger encerra_teste after update of ativo on public.equipe_liame
   for each row execute function privado.encerra_teste_equipe();
+
+-- Mesmo corpo da 20261227120000_implantacao.sql, mais a trava da troca no início (ordem única).
+create or replace function public.mudar_situacao_entidade(p_entidade uuid, p_situacao public.situacao_entidade, p_justificativa text)
+returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_atual public.situacao_entidade;
+  v_falta text;
+begin
+  if not privado.e_equipe_liame() then
+    return privado.recusar(p_entidade, 'entidade.situacao', 'sem_permissao');
+  end if;
+  perform privado.exige_justificativa(p_justificativa);
+  -- I1 da 5ª auditoria do PR #21: a trava da troca vem antes da linha da entidade (o gatilho
+  -- encerra_teste_entidade a pede ao suspender; a troca a toma antes de gravar a sessão de teste,
+  -- que referencia a entidade). Mesma ordem nas duas: sem 40P01.
+  perform privado.trava_troca();
+  perform privado.trava_estrutura(p_entidade);
+  select situacao into v_atual from public.entidade where id = p_entidade for update;
+  if not found then
+    raise exception 'Entidade não encontrada' using errcode = 'no_data_found', hint = 'nao_encontrado';
+  end if;
+  if not ((v_atual = 'implantacao' and p_situacao = 'ativa')
+          or (v_atual = 'ativa' and p_situacao = 'suspensa')
+          or (v_atual = 'suspensa' and p_situacao = 'ativa')) then
+    raise exception 'Mudança de estado não permitida' using errcode = 'check_violation', hint = 'transicao_invalida';
+  end if;
+  if p_situacao = 'ativa' then
+    if v_atual = 'implantacao' then
+      select string_agg(x.rotulo, ', ') into v_falta
+      from public.painel_implantacao(p_entidade) x where x.obrigatoria and not x.ok;
+    elsif not exists (select 1 from public.perfil p where p.entidade_id = p_entidade and p.papel = 'admin_entidade' and p.ativo) then
+      v_falta := 'Administrador ativado';
+    end if;
+    if v_falta is not null then
+      raise exception 'Faltam itens obrigatórios: %', v_falta using errcode = 'check_violation', hint = 'implantacao_incompleta';
+    end if;
+  end if;
+  perform set_config('liame.mudando_situacao', p_entidade::text, true);
+  update public.entidade set situacao = p_situacao where id = p_entidade;
+  perform set_config('liame.mudando_situacao', '', true);
+  return jsonb_build_object('ok', true);
+end $$;
 
 create function privado.encerra_teste_entidade() returns trigger
 language plpgsql security definer set search_path = '' as $$

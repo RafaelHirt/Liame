@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import type { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { conectar, ID } from "./helpers";
 
 // Troca de usuário na homologação (plano v4, docs/PLANO-troca-de-usuario.md). Contas e sessões
@@ -554,6 +554,20 @@ describe("revogação e recuperação (auditoria do PR #21)", () => {
     });
   });
 
+  it("S1 da 5ª auditoria: o resultado guardado vale só para a consulta; a seguinte recalcula", async () => {
+    await cenario(async () => {
+      const sessao = randomUUID();
+      const permitida = async () => (await com({ sub: CARLOS, sessao }, "select privado.sessao_permitida() as p"))[0]!.p;
+      expect(await permitida()).toBe(true);
+      expect((await dono("select current_setting('liame.sessao_ok_valor', true) as v"))[0]!.v).toBe("t");
+      await dono("delete from auth.sessions where id = $1", [sessao]);
+      expect(await permitida()).toBe(false); // mesma transação, consulta seguinte: recalculou
+      // Um valor gravado à mão com outra chave não vale.
+      await dono("select set_config('liame.sessao_ok_valor', 't', true), set_config('liame.sessao_ok_chave', 'forjada', true)");
+      expect(await permitida()).toBe(false);
+    });
+  });
+
   it("I1 da 3ª auditoria: parâmetros nulos são recusados e nada é apagado", async () => {
     await cenario(async () => {
       const sessao = randomUUID();
@@ -832,6 +846,108 @@ describe("I1 da 4ª auditoria: trocar e voltar ao mesmo tempo na mesma sessão d
     await b.query("commit");
     expect(await pendente).toBe("sem_sessao");
     await a.query("rollback");
+  });
+});
+
+describe("I1 da 5ª auditoria: suspender a entidade e iniciar um teste nela ao mesmo tempo (duas conexões)", () => {
+  const HELENA = ID.usuario.helena; // admin da FAUR (fictícia)
+  const sessaoEquipe = randomUUID();
+  let a: Client;
+  let b: Client;
+  async function esperandoTrava(cx: Client) {
+    const [{ pid }] = (await cx.query("select pg_backend_pid() as pid")).rows as [{ pid: number }];
+    return async () => {
+      for (let i = 0; i < 100; i++) {
+        const [r] = await dono("select wait_event_type from pg_stat_activity where pid = $1", [pid]);
+        if (r?.wait_event_type === "Lock") return;
+        await new Promise((ok) => setTimeout(ok, 50));
+      }
+      throw new Error("a segunda conexão não chegou a esperar a trava");
+    };
+  }
+  /** Equipe muda a situação da FAUR (transação aberta em cx). */
+  async function situacao(cx: Client, nova: "suspensa" | "ativa") {
+    await cx.query("begin");
+    await cx.query("set local role authenticated");
+    await cx.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: EQUIPE, role: "authenticated", aal: "aal2", session_id: sessaoEquipe })]);
+    return cx.query("select public.mudar_situacao_entidade($1, $2, 'Teste de concorrência (fictício)') as r", [FAUR, nova]);
+  }
+  async function preparar() {
+    const [origemDaEquipe, nova] = [randomUUID(), randomUUID()];
+    await dono("insert into auth.sessions (id, user_id, created_at) values ($1, $2, now()), ($3, $4, now())", [origemDaEquipe, EQUIPE, nova, HELENA]);
+    return { origemDaEquipe, nova };
+  }
+  const registrar = (cx: Client, o: string, nova: string) =>
+    cx.query("select public.troca_registrar($1, $2, 'aal2', $3, $4)", [EQUIPE, o, HELENA, nova]);
+  const resultado = (p: Promise<unknown>) =>
+    p.then(() => "ok", (e: { code?: string; hint?: string }) => (e.code === "40P01" ? "40P01" : (e.hint ?? e.code ?? "erro")));
+  const abertasNaFaur = async () =>
+    (await dono("select count(*)::int as n from privado.sessao_teste where entidade_id = $1 and encerrada_em is null", [FAUR]))[0]!.n;
+
+  beforeAll(async () => {
+    a = await conectar();
+    b = await conectar();
+    await dono("insert into privado.configuracao (chave, valor) values ('troca_de_usuario', 'true') on conflict (chave) do update set valor = 'true'");
+    await dono("insert into auth.sessions (id, user_id, created_at) values ($1, $2, now())", [sessaoEquipe, EQUIPE]);
+    await dono("insert into privado.conta_ficticia (user_id, entidade_id, marcada_por) values ($1, $2, $3) on conflict do nothing", [HELENA, FAUR, EQUIPE]);
+  });
+  afterEach(async () => {
+    // Volta a FAUR a ativa (pela mesma função), se ficou suspensa.
+    if ((await dono("select situacao from public.entidade where id = $1", [FAUR]))[0]!.situacao === "suspensa") {
+      await situacao(a, "ativa");
+      await a.query("commit");
+    }
+  });
+  afterAll(async () => {
+    await a?.end();
+    await b?.end();
+    await dono("delete from auth.sessions where user_id = $1 or id = $2", [HELENA, sessaoEquipe]);
+    await dono("delete from privado.conta_ficticia where user_id = $1", [HELENA]);
+    await dono("delete from privado.configuracao where chave = 'troca_de_usuario'");
+  });
+
+  it("suspender chega primeiro: a troca espera e é recusada; nenhum teste aberto na entidade", async () => {
+    const { origemDaEquipe, nova } = await preparar();
+    expect(await resultado(situacao(a, "suspensa"))).toBe("ok");
+    await b.query("begin");
+    const aguardar = await esperandoTrava(b);
+    const trocou = resultado(registrar(b, origemDaEquipe, nova));
+    await aguardar();
+    await a.query("commit");
+    const r = await trocou;
+    await b.query(r === "ok" ? "commit" : "rollback");
+    expect(r).not.toBe("40P01");
+    expect(r).not.toBe("ok");
+    expect(await abertasNaFaur()).toBe(0);
+  });
+
+  it("a troca chega primeiro: a suspensão espera e encerra o teste recém-criado", async () => {
+    const { origemDaEquipe, nova } = await preparar();
+    await b.query("begin");
+    expect(await resultado(registrar(b, origemDaEquipe, nova))).toBe("ok");
+    const aguardar = await esperandoTrava(a);
+    const suspendeu = resultado(situacao(a, "suspensa"));
+    await aguardar();
+    await b.query("commit");
+    expect(await suspendeu).toBe("ok");
+    await a.query("commit");
+    expect(await abertasNaFaur()).toBe(0);
+    expect(await dono("select motivo_encerramento as m from privado.sessao_teste where sessao_equipe = $1", [origemDaEquipe])).toEqual([{ m: "entidade_suspensa" }]);
+  });
+
+  it("intercaladas (a reprodução da auditoria): troca parada logo após a trava, suspensão no meio", async () => {
+    const { origemDaEquipe, nova } = await preparar();
+    await b.query("begin");
+    await b.query("select privado.trava_troca()"); // o primeiro passo de troca_registrar
+    const aguardar = await esperandoTrava(a);
+    const suspendeu = resultado(situacao(a, "suspensa"));
+    await aguardar();
+    const trocou = await resultado(registrar(b, origemDaEquipe, nova));
+    await b.query(trocou === "ok" ? "commit" : "rollback");
+    const s = await suspendeu;
+    await a.query(s === "ok" ? "commit" : "rollback");
+    expect([trocou, s]).toEqual(["ok", "ok"]);
+    expect(await abertasNaFaur()).toBe(0);
   });
 });
 

@@ -304,7 +304,8 @@ Senha de todos: `LiameDemo2026`.
   `privado.sessao_teste` ou apaga em `auth.sessions` chama `privado.trava_troca()` antes de qualquer
   outra trava (evita deadlock entre trocar e voltar em duas abas). `privado.sessao_permitida()` guarda o
   resultado por consulta (GUC `liame.sessao_ok_*`, chave = início da consulta + claims), porque as
-  funções de acesso a chamam linha a linha; sem isso, listas grandes ficavam 3x mais lentas. A Edge
+  funções de acesso a chamam linha a linha; sem isso, listas grandes ficavam 3x mais lentas. Quem muda a própria autorização e a checa de novo no mesmo comando usa
+  `privado.avaliar_sessao()` direto. `mudar_situacao_entidade` também toma `trava_troca()` primeiro. A Edge
   Function só entrega tokens ao servidor Next.js (segredo `TROCA_TOKEN_SERVIDOR`, cabeçalho
   `x-liame-servidor`). Toda escrita numa sessão de teste vai para `privado.acao_teste`
   (pessoa real só na auditoria; a tela mostra a conta fictícia): **toda tabela nova de `public`
