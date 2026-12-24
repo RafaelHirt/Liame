@@ -239,3 +239,14 @@ test("duas sessões da equipe na mesma conta: com a consulta falhando, a faixa c
     await outro.close();
   }
 });
+
+test("Ambiente Liame com a sessão revogada (saiu em outra aba): vai ao login, sem tela de erro (I3 da 3ª auditoria)", async ({ page }) => {
+  await login(page, EQUIPE);
+  await segundoFator(page);
+  // A sessão some do Auth (como a saída em outra aba); este navegador ainda tem o token válido.
+  await banco("delete from auth.sessions where user_id = $1", [ids.equipe]);
+  await page.goto("/liame/entrar-como");
+  await expect(page).toHaveURL(/\/login(\?volta=[^&]*)?$/);
+  await expect(page.getByRole("button", { name: "Entrar" })).toBeVisible();
+  await expect(page.getByText("Não foi possível conferir o acesso")).toHaveCount(0);
+});

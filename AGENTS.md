@@ -298,7 +298,9 @@ Senha de todos: `LiameDemo2026`.
   usam `privado.trava_identidade`; marcar ou desmarcar (só quando muda de fato: a função é
   idempotente e devolve se mudou) apaga as sessões anteriores da conta. Regra (d): toda sessão com
   `session_id` só vale se ainda existir em `auth.sessions` (hint `sessao_encerrada`; vale para todas as
-  contas, na API e no Storage). `troca_registrar` confere que a sessão nova é da conta. A Edge
+  contas, na API e no Storage). `troca_registrar` trava primeiro a linha da sessão de origem em `auth.sessions` (a saída da equipe
+  no meio da troca espera ou faz a troca ser recusada com `sem_sessao`) e confere que a sessão nova é
+  da conta. `marcar_conta_de_teste` recusa parâmetros nulos. A Edge
   Function só entrega tokens ao servidor Next.js (segredo `TROCA_TOKEN_SERVIDOR`, cabeçalho
   `x-liame-servidor`). Toda escrita numa sessão de teste vai para `privado.acao_teste`
   (pessoa real só na auditoria; a tela mostra a conta fictícia): **toda tabela nova de `public`

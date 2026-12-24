@@ -10,7 +10,7 @@
 // servidor Next.js, enviado no cabeçalho x-liame-servidor: sem ele, nenhum token sai daqui.
 
 import { createClient } from "npm:@supabase/supabase-js@2.121.0";
-import { type DepsTroca, encerrar, entrar, projetoPermitido, type QuemPede, servidorAutorizado } from "../_shared/troca.ts";
+import { type DepsTroca, encerrar, entrar, projetoPermitido, type QuemPede, servidorAutorizado, lerSessaoDoAuth } from "../_shared/troca.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SEM_SESSAO = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false };
@@ -58,21 +58,11 @@ Deno.serve(async (req) => {
     },
     async identificar() {
       // Direto no Auth: valida o token e a existência da sessão (a API de dados já recusaria uma
-      // sessão de teste vencida). 401/403/404 = a sessão não existe mais; outra falha lança.
+      // sessão de teste vencida).
       const jwt = token.slice("Bearer ".length);
       const r = await fetch(`${url}/auth/v1/user`, { headers: { apikey: chavePublica(), Authorization: `Bearer ${jwt}` } });
-      // Só "sessão não existe" conta como já encerrada (I1 da reauditoria); qualquer outra recusa
-      // (configuração, rota, token inválido) é falha.
-      if (!r.ok) {
-        const e = (await r.json().catch(() => ({}))) as { error_code?: string };
-        if (e.error_code === "session_not_found") return null;
-        throw new Error("auth");
-      }
-      const u = (await r.json()) as { id?: string };
-      const c = claims(jwt);
-      const sessao = String(c.session_id ?? "");
-      if (!u.id || u.id !== c.sub || !UUID.test(sessao)) return null;
-      return { user_id: u.id, sessao, aal: String(c.aal ?? "") };
+      const corpo = (await r.json().catch(() => null)) as { id?: string; error_code?: string } | null;
+      return lerSessaoDoAuth(r.ok, corpo, claims(jwt));
     },
     async conferir(q, conta) {
       const { error } = await servico.rpc("troca_conferir", { p_solicitante: q.user_id, p_sessao: q.sessao, p_aal: q.aal, p_conta: conta });

@@ -101,7 +101,19 @@ async function marcar(conta: string, entidade: string = HMTJ) {
 }
 
 /** Começa (equipe → conta) ou troca (conta atual → outra) como a Edge Function faz. */
+/** Sessão de origem real no Auth (troca_conferir exige que exista e seja de quem pede). */
+async function origem(user: string = EQUIPE) {
+  const id = randomUUID();
+  vistas.add(id);
+  await dono("insert into auth.sessions (id, user_id, created_at) values ($1, $2, now())", [id, user]);
+  return id;
+}
+
 async function trocar(solicitante: string, sessao: string, aal: string, conta: string) {
+  if (!vistas.has(sessao)) {
+    vistas.add(sessao);
+    await dono("insert into auth.sessions (id, user_id, created_at) values ($1, $2, now()) on conflict (id) do nothing", [sessao, solicitante]);
+  }
   const nova = randomUUID();
   // A sessão nova existe no Auth (a Edge Function a cria antes de registrar).
   vistas.add(nova);
@@ -267,7 +279,9 @@ describe("origem da sessão (checagem central)", () => {
       );
       await dono("insert into privado.sessao_teste_conta (sessao_teste_id, user_id, auth_session_id) values ($1, $2, $3)", [st, CARLOS, sessao]);
       await recusada({ sub: CARLOS, sessao });
-      await expect(trocar(CARLOS, sessao, "aal1", CARLOS)).rejects.toMatchObject({ hint: "sessao_teste_encerrada" });
+      // A limpeza (dentro da troca) fecha o teste vencido e apaga a sessão no Auth: a troca a partir
+      // dela é recusada por falta da sessão de origem.
+      await expect(trocar(CARLOS, sessao, "aal1", CARLOS)).rejects.toMatchObject({ hint: "sem_sessao" });
     });
   });
 
@@ -540,14 +554,29 @@ describe("revogação e recuperação (auditoria do PR #21)", () => {
     });
   });
 
+  it("I1 da 3ª auditoria: parâmetros nulos são recusados e nada é apagado", async () => {
+    await cenario(async () => {
+      const sessao = randomUUID();
+      await dono("insert into auth.sessions (id, user_id, created_at) values ($1, $2, now())", [sessao, ID.usuario.marta]);
+      const antes = (await dono("select count(*)::int as n from public.registro_administrativo"))[0]!.n;
+      for (const [entidade, marcada] of [[null, false], [null, true], [HMTJ, null]] as const) {
+        await expect(com(equipe(randomUUID()), "select public.marcar_conta_de_teste($1, $2, $3)", [ID.usuario.marta, entidade, marcada]))
+          .rejects.toMatchObject({ hint: "pedido_invalido" });
+      }
+      expect(await dono("select count(*)::int as n from auth.sessions where id = $1", [sessao])).toEqual([{ n: 1 }]);
+      expect(await passa({ sub: ID.usuario.marta, sessao })).toBe("");
+      expect((await dono("select count(*)::int as n from public.registro_administrativo"))[0]!.n).toBe(antes);
+    });
+  });
+
   it("I2 da reauditoria: registrar recusa sessão nova que não é da conta de destino (ou não existe)", async () => {
     await cenario(async () => {
       await marcar(CARLOS);
       const deOutra = randomUUID();
       await dono("insert into auth.sessions (id, user_id) values ($1, $2)", [deOutra, JULIANA]);
-      await expect(servico("select public.troca_registrar($1, $2, 'aal2', $3, $4)", [EQUIPE, randomUUID(), CARLOS, deOutra]))
+      await expect(servico("select public.troca_registrar($1, $2, 'aal2', $3, $4)", [EQUIPE, await origem(), CARLOS, deOutra]))
         .rejects.toMatchObject({ hint: "sessao_invalida" });
-      await expect(servico("select public.troca_registrar($1, $2, 'aal2', $3, $4)", [EQUIPE, randomUUID(), CARLOS, randomUUID()]))
+      await expect(servico("select public.troca_registrar($1, $2, 'aal2', $3, $4)", [EQUIPE, await origem(), CARLOS, randomUUID()]))
         .rejects.toMatchObject({ hint: "sessao_invalida" });
       expect(await dono("select count(*)::int as n from privado.sessao_teste where equipe_user_id = $1", [EQUIPE])).toEqual([{ n: 0 }]);
     });
@@ -637,6 +666,85 @@ describe("B3: marcar e cadastrar perfil em outra entidade ao mesmo tempo (duas c
   });
 });
 
+describe("B1 da 3ª auditoria: saída da equipe durante uma troca em andamento (duas conexões)", () => {
+  let a: Client;
+  let b: Client;
+  async function esperandoTrava(cx: Client) {
+    const [{ pid }] = (await cx.query("select pg_backend_pid() as pid")).rows as [{ pid: number }];
+    return async () => {
+      for (let i = 0; i < 100; i++) {
+        const [r] = await dono("select wait_event_type from pg_stat_activity where pid = $1", [pid]);
+        if (r?.wait_event_type === "Lock") return;
+        await new Promise((ok) => setTimeout(ok, 50));
+      }
+      throw new Error("a segunda conexão não chegou a esperar a trava");
+    };
+  }
+  async function sessoes(conta: string) {
+    const origemDaEquipe = randomUUID();
+    const nova = randomUUID();
+    await dono("insert into auth.sessions (id, user_id, created_at) values ($1, $2, now()), ($3, $4, now())", [origemDaEquipe, EQUIPE, nova, conta]);
+    return { origemDaEquipe, nova };
+  }
+  const registrar = (cx: Client, o: string, nova: string) =>
+    cx.query("select public.troca_registrar($1, $2, 'aal2', $3, $4)", [EQUIPE, o, CARLOS, nova]);
+  const sair = (cx: Client, o: string) => cx.query("delete from auth.sessions where id = $1", [o]);
+
+  beforeAll(async () => {
+    a = await conectar();
+    b = await conectar();
+    await dono("insert into privado.configuracao (chave, valor) values ('troca_de_usuario', 'true') on conflict (chave) do update set valor = 'true'");
+    await dono("insert into privado.conta_ficticia (user_id, entidade_id, marcada_por) values ($1, $2, $3) on conflict do nothing", [CARLOS, HMTJ, EQUIPE]);
+  });
+  afterAll(async () => {
+    await a?.end();
+    await b?.end();
+    await dono("delete from auth.sessions where user_id = $1", [CARLOS]);
+    await dono("delete from privado.conta_ficticia where user_id = $1", [CARLOS]);
+    await dono("delete from privado.configuracao where chave = 'troca_de_usuario'");
+  });
+
+  it("a saída chega primeiro: a troca espera, é recusada e a sessão nova é descartada", async () => {
+    const { origemDaEquipe, nova } = await sessoes(CARLOS);
+    await a.query("begin");
+    await sair(a, origemDaEquipe);
+    await b.query("begin");
+    const aguardar = await esperandoTrava(b);
+    const pendente = registrar(b, origemDaEquipe, nova).then(() => "registrou", (e: { hint?: string }) => e.hint);
+    await aguardar();
+    await a.query("commit");
+    expect(await pendente).toBe("sem_sessao");
+    await b.query("rollback");
+    expect(await dono("select count(*)::int as n from privado.sessao_teste where sessao_equipe = $1", [origemDaEquipe])).toEqual([{ n: 0 }]);
+    // O que a Edge Function faz em seguida (descartar): a sessão nova some.
+    expect(await dono("select public.troca_descartar_sessao($1, $2) as ok", [CARLOS, nova])).toEqual([{ ok: true }]);
+  });
+
+  it("a troca chega primeiro: a saída espera o fim da gravação (ordem consistente)", async () => {
+    const { origemDaEquipe, nova } = await sessoes(CARLOS);
+    await b.query("begin");
+    await registrar(b, origemDaEquipe, nova);
+    const aguardar = await esperandoTrava(a);
+    const pendente = sair(a, origemDaEquipe).then(() => "saiu");
+    await aguardar();
+    await b.query("commit");
+    expect(await pendente).toBe("saiu");
+    expect(await dono("select count(*)::int as n from auth.sessions where id = $1", [origemDaEquipe])).toEqual([{ n: 0 }]);
+    expect(await dono("select count(*)::int as n from privado.sessao_teste where sessao_equipe = $1", [origemDaEquipe])).toEqual([{ n: 1 }]);
+  });
+
+  it("sessão de origem que já saiu (ou é de outra pessoa): recusa sem gravar", async () => {
+    const { origemDaEquipe, nova } = await sessoes(CARLOS);
+    await dono("delete from auth.sessions where id = $1", [origemDaEquipe]);
+    await expect(registrar(a, origemDaEquipe, nova)).rejects.toMatchObject({ hint: "sem_sessao" });
+    const deOutra = randomUUID();
+    await dono("insert into auth.sessions (id, user_id, created_at) values ($1, $2, now())", [deOutra, JULIANA]);
+    await expect(registrar(a, deOutra, nova)).rejects.toMatchObject({ hint: "sem_sessao" });
+    await dono("delete from auth.sessions where id = $1", [deOutra]);
+    expect(await dono("select count(*)::int as n from privado.sessao_teste where sessao_equipe = any($1)", [[origemDaEquipe, deOutra]])).toEqual([{ n: 0 }]);
+  });
+});
+
 // API de verdade: a checagem roda antes de cada requisição do PostgREST.
 const URL_API = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const CHAVE = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -669,7 +777,7 @@ describe("pela API (PostgREST)", () => {
       const upas = await entrar("dir.upas@hmtj.liame.test");
       // Login comum de conta fictícia (fora da troca): recusado.
       expect(await ler(upas.s)).toBe("sessao_teste_encerrada");
-      await dono("select public.troca_registrar($1, $2, 'aal2', $3, $4)", [EQUIPE, randomUUID(), UPAS, upas.sessao]);
+      await dono("select public.troca_registrar($1, $2, 'aal2', $3, $4)", [EQUIPE, await origem(), UPAS, upas.sessao]);
       expect(await ler(upas.s)).toBe("ok");
       const gas = await entrar("gas.hcri@hmtj.liame.test");
       await dono("select public.troca_registrar($1, $2, 'aal1', $3, $4)", [UPAS, upas.sessao, GAS, gas.sessao]);
@@ -702,7 +810,7 @@ describe("pela API (PostgREST)", () => {
     await dono("insert into privado.conta_ficticia (user_id, entidade_id, marcada_por) values ($1, $3, $4), ($2, $3, $4)", [UPAS, GAS, HMTJ, EQUIPE]);
     try {
       const upas = await entrar("dir.upas@hmtj.liame.test");
-      await dono("select public.troca_registrar($1, $2, 'aal2', $3, $4)", [EQUIPE, randomUUID(), UPAS, upas.sessao]);
+      await dono("select public.troca_registrar($1, $2, 'aal2', $3, $4)", [EQUIPE, await origem(), UPAS, upas.sessao]);
       const token = await tokenDe(upas.s);
       expect((await chamar(token, { acao: "entrar", conta: GAS }, null)).status).toBe(401);
       expect((await chamar(token, { acao: "entrar", conta: GAS }, "x".repeat(64))).corpo).toEqual({ ok: false, erro: "sem_permissao" });
@@ -744,7 +852,7 @@ describe("pela API (PostgREST)", () => {
     await dono(`create policy teste_troca on storage.objects for select to authenticated using (bucket_id = '${balde}')`);
     try {
       const upas = await entrar("dir.upas@hmtj.liame.test");
-      const [{ r }] = (await dono("select public.troca_registrar($1, $2, 'aal2', $3, $4) as r", [EQUIPE, randomUUID(), UPAS, upas.sessao])) as [{ r: { sessao_teste: string } }];
+      const [{ r }] = (await dono("select public.troca_registrar($1, $2, 'aal2', $3, $4) as r", [EQUIPE, await origem(), UPAS, upas.sessao])) as [{ r: { sessao_teste: string } }];
       const token = await tokenDe(upas.s);
       const baixar = async () => (await upas.s.storage.from(balde).download("ficticio.txt")).error ? "recusado" : "ok";
       expect(await ler(upas.s)).toBe("ok");

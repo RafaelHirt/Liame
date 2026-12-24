@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type DepsTroca, encerrar, entrar, projetoPermitido, servidorAutorizado } from "../../supabase/functions/_shared/troca";
+import { type DepsTroca, encerrar, entrar, lerSessaoDoAuth, projetoPermitido, servidorAutorizado } from "../../supabase/functions/_shared/troca";
 
 // Edge Function trocar-usuario (plano v4): ordem das etapas com dublês (sessões fictícias).
 
@@ -108,6 +108,28 @@ describe("encerrar (B1)", () => {
     expect(await encerrar(ja.d, "voltou")).toEqual({ ok: true, estado: "ja_encerrada" });
     const limpeza = deps({ async apagar() { throw new Error("rede"); } });
     expect(await encerrar(limpeza.d, "saiu")).toEqual({ ok: true, estado: "encerrada" });
+  });
+});
+
+describe("resposta do Auth ao identificar (I1 e I2 das auditorias)", () => {
+  const S = "11111111-2222-4333-8444-555555555555";
+  it("só session_not_found explícito é 'sem sessão'", () => {
+    expect(lerSessaoDoAuth(false, { error_code: "session_not_found" }, {})).toBeNull();
+    expect(() => lerSessaoDoAuth(false, { error_code: "bad_jwt" }, {})).toThrow();
+    expect(() => lerSessaoDoAuth(false, null, {})).toThrow();
+  });
+  it("identidade inconsistente é falha, não 'sem sessão'", () => {
+    expect(lerSessaoDoAuth(true, { id: "u" }, { sub: "u", session_id: S, aal: "aal2" })).toEqual({ user_id: "u", sessao: S, aal: "aal2" });
+    expect(() => lerSessaoDoAuth(true, {}, { sub: "u", session_id: S })).toThrow();
+    expect(() => lerSessaoDoAuth(true, { id: "outro" }, { sub: "u", session_id: S })).toThrow();
+    expect(() => lerSessaoDoAuth(true, { id: "u" }, { sub: "u", session_id: "x" })).toThrow();
+    expect(() => lerSessaoDoAuth(true, null, { sub: "u", session_id: S })).toThrow();
+  });
+  it("com identidade inconsistente e saída local falhando, a saída não é confirmada", async () => {
+    const { resultadoSaida } = await import("./troca");
+    const r = await encerrar(deps({ async identificar() { return lerSessaoDoAuth(true, { id: "outro" }, { sub: "u", session_id: S }); } }).d, "saiu");
+    expect(r).toEqual({ ok: false, erro: "falha" });
+    expect(resultadoSaida(r.ok ? r.estado : null, false)).toBe(false);
   });
 });
 

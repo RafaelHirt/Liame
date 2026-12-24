@@ -441,6 +441,11 @@ begin
   if p_solicitante is null or p_sessao is null or p_conta is null then
     raise exception 'Pedido inválido' using errcode = 'invalid_parameter_value', hint = 'pedido_invalido';
   end if;
+  -- B1 da 3ª auditoria: a sessão de origem ainda existe no Auth e é de quem pede (quem saiu em
+  -- outra aba no meio da troca não conclui a troca).
+  if not exists (select 1 from auth.sessions a where a.id = p_sessao and a.user_id = p_solicitante) then
+    raise exception 'A sessão de origem terminou' using errcode = 'insufficient_privilege', hint = 'sem_sessao';
+  end if;
   select * into v_conta from privado.sessao_teste_conta c where c.auth_session_id = p_sessao;
   if v_conta.auth_session_id is not null then
     select * into v_st from privado.sessao_teste s where s.id = v_conta.sessao_teste_id;
@@ -471,6 +476,10 @@ declare
   v_agora timestamptz := now();
   v_equipe uuid;
 begin
+  -- B1 da 3ª auditoria: ordem fixa das travas. Primeiro a linha da sessão de origem no Auth (a
+  -- saída — logout — apaga essa linha: se apagou antes, a troca é recusada abaixo; se a troca
+  -- chegou antes, a saída espera o fim desta transação). Depois a identidade da conta.
+  perform 1 from auth.sessions a where a.id = p_sessao and a.user_id = p_solicitante for update;
   perform privado.trava_identidade(p_conta);
   perform privado.limpar_sessoes_teste();
   v_entidade := public.troca_conferir(p_solicitante, p_sessao, p_aal, p_conta);
@@ -668,6 +677,9 @@ declare
   v_atual uuid;
 begin
   perform privado.exige_troca();
+  if p_conta is null or p_entidade is null or p_marcada is null then
+    raise exception 'Pedido inválido' using errcode = 'invalid_parameter_value', hint = 'pedido_invalido';
+  end if;
   if not privado.e_equipe_liame() then
     raise exception 'Só a equipe Liame marca contas de teste' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
   end if;
@@ -689,7 +701,7 @@ begin
     end if;
     insert into privado.conta_ficticia (user_id, entidade_id, marcada_por) values (p_conta, p_entidade, (select auth.uid()));
   else
-    if v_atual is distinct from p_entidade then return false; end if;
+    if v_atual is null or v_atual <> p_entidade then return false; end if;
     perform privado.encerrar_sessoes_teste('conta', p_conta, 'conta_desmarcada');
     delete from privado.conta_ficticia f where f.user_id = p_conta and f.entidade_id = p_entidade;
   end if;

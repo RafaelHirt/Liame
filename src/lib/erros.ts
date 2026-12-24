@@ -25,6 +25,7 @@ const POR_MOTIVO: Record<string, string> = {
   simulacao_desligada: "A entrada simulada não está ligada neste ambiente.",
   sessao_teste_encerrada: "O teste terminou. Entre de novo com a conta da equipe Liame.",
   sessao_encerrada: "Sua sessão terminou. Entre de novo.",
+  sem_sessao: "Sua sessão terminou durante a troca. Entre de novo com a conta da equipe.",
   sessao_invalida: "A sessão criada para a troca não conferiu com a conta de teste. Tente de novo.",
   troca_desligada: "A troca de usuário não está ligada neste ambiente.",
   conta_indisponivel: "Essa conta de teste não está disponível agora.",

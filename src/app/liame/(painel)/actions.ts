@@ -258,8 +258,10 @@ export async function marcarContaDeTeste(_: EstadoForm, dados: FormData): Promis
   const r = z.object({ conta: z.uuid(), entidade: z.uuid() }).safeParse({ conta, entidade: dados.get("entidade_id") });
   if (!r.success || (valor !== "1" && valor !== "0")) return { mensagem: "Pedido inválido." };
   const supabase = await criarClienteServidor();
-  const { error } = await supabase.rpc("marcar_conta_de_teste", { p_conta: r.data.conta, p_entidade: r.data.entidade, p_marcada: valor === "1" });
+  const { data: mudou, error } = await supabase.rpc("marcar_conta_de_teste", { p_conta: r.data.conta, p_entidade: r.data.entidade, p_marcada: valor === "1" });
   if (error) return { mensagem: mensagemDeErro(error) };
   refresh();
+  // Já estava assim (outra aba, clique repetido): só atualiza a tela, sem mensagem de alteração.
+  if (mudou !== true) return null;
   return { ok: true, mensagem: valor === "1" ? "Conta disponível para testes." : "Conta retirada dos testes." };
 }

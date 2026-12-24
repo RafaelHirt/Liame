@@ -115,3 +115,24 @@ export async function encerrar(deps: DepsTroca, motivo: "voltou" | "saiu"): Prom
   if (r.sessoes.length > 0) await deps.apagar(r.sessoes).catch(() => undefined);
   return { ok: true, estado: r.estado };
 }
+
+const UUID_SESSAO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Lê a resposta de /auth/v1/user (I1 e I2 das auditorias). null só quando o Auth diz explicitamente
+ * que a sessão não existe (session_not_found); qualquer outra recusa ou resposta inconsistente
+ * (id ausente, id diferente do sub do token, session_id inválido) lança: é falha, não "sem sessão".
+ */
+export function lerSessaoDoAuth(
+  ok: boolean,
+  corpo: { id?: string; error_code?: string } | null,
+  claims: { sub?: unknown; session_id?: unknown; aal?: unknown },
+): QuemPede | null {
+  if (!ok) {
+    if (corpo?.error_code === "session_not_found") return null;
+    throw new Error("auth");
+  }
+  const sessao = String(claims.session_id ?? "");
+  if (!corpo?.id || corpo.id !== claims.sub || !UUID_SESSAO.test(sessao)) throw new Error("auth_inconsistente");
+  return { user_id: corpo.id, sessao, aal: String(claims.aal ?? "") };
+}
