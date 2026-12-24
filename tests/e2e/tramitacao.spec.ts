@@ -203,8 +203,10 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     await expect(page.getByText("Respondido no prazo")).toBeVisible();
     await expect(andamento(page)).toContainText("Resposta registrada para SES/COFIN. Processo concluído dentro do prazo.");
     await expect(andamento(page)).toContainText("Conclusão excepcional pela diretoria, com justificativa nos autos.");
-    await expect(page.getByRole("link").filter({ hasText: "Despacho" }).filter({ hasText: /DR\d+/ })).toBeVisible();
-    await expect(page.getByRole("link").filter({ hasText: "Ofício de resposta" })).toBeVisible();
+    // Árvore (pacote D): o ofício de resposta é o último documento, em cima; o despacho da diretoria está nela.
+    const arvore = page.getByTestId("arvore");
+    await expect(arvore.locator("li[data-doc-tipo]").first()).toHaveAttribute("data-doc-tipo", "oficio_resposta");
+    await expect(arvore.locator('li[data-doc-tipo="despacho"]').first()).toBeVisible();
     await expect(page.getByRole("button", { name: /Responder ao órgão/ })).toHaveCount(0);
     await tela(page, "09-processo-respondido");
 

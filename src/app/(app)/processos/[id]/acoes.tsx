@@ -15,6 +15,7 @@ import {
 } from "./actions";
 import { rotuloEncaminhar, SeletorDestinos, type GrupoDestino } from "./destinos";
 import { type OpcaoModelo, UsarModelo } from "./modelo";
+import { IconeAcao } from "./icone-acao";
 
 type Grupo = GrupoDestino;
 type Minuta = { id: string; texto: string; autor_nome: string; atualizado_em: string; versao: number } | null;
@@ -154,17 +155,20 @@ export function AcoesProcesso(props: {
           <form action={assumir}>
             <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
             <button type="submit" className={estilo("assumir")} disabled={pendente}>
+              <IconeAcao nome="assumir" />
               {pendenteS ? "Assumindo…" : "Assumir processo"}
             </button>
           </form>
         )}
         {principal === "devolver" && props.podeComandar && (
           <button type="button" className={estilo("devolver")} aria-expanded={painel === "enviar"} onClick={() => alternar("enviar")}>
+            <IconeAcao nome="devolver" />
             Devolver para {props.acao.tipo === "devolver" ? props.acao.para.join(", ") : ""}
           </button>
         )}
         {props.aberto && (
           <button type="button" className={estilo("despacho")} aria-expanded={painel === "despacho"} onClick={() => alternar("despacho")}>
+            <IconeAcao nome="despacho" />
             Elaborar despacho{props.minutaDespacho ? " (minuta salva)" : ""}
           </button>
         )}
@@ -178,16 +182,19 @@ export function AcoesProcesso(props: {
               setSelecionados([props.encaminharDeVolta!.id]);
             }}
           >
+            <IconeAcao nome="enviar" />
             Encaminhar para {props.encaminharDeVolta.caminho}
           </button>
         )}
         {props.podeComandar && principal !== "devolver" && (
           <button type="button" className={estiloBotaoSecundario} aria-expanded={painel === "enviar"} onClick={() => alternar("enviar")}>
+            <IconeAcao nome="enviar" />
             Encaminhar para outra área
           </button>
         )}
         {props.atribuicao && (
           <button type="button" className={estiloBotaoSecundario} aria-expanded={painel === "atribuir"} onClick={() => alternar("atribuir")}>
+            <IconeAcao nome="atribuir" />
             {props.atribuicao.atual ? "Reatribuir" : "Atribuir"}
           </button>
         )}
@@ -195,6 +202,7 @@ export function AcoesProcesso(props: {
           <form action={concluir}>
             <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
             <button type="submit" className={estilo("ciencia")} disabled={pendente}>
+              <IconeAcao nome="concluir" />
               {props.rotuloConcluir}
             </button>
           </form>
@@ -203,6 +211,7 @@ export function AcoesProcesso(props: {
           <form action={reabrir}>
             <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
             <button type="submit" className={estiloBotaoSecundario} disabled={pendente}>
+              <IconeAcao nome="reabrir" />
               Reabrir processo na minha área
             </button>
           </form>
@@ -214,6 +223,7 @@ export function AcoesProcesso(props: {
             aria-expanded={painel === "responder"}
             onClick={() => alternar("responder")}
           >
+            <IconeAcao nome="responder" />
             Responder ao órgão{props.minutaResposta ? " (minuta salva)" : ""}
           </button>
         )}
