@@ -9,7 +9,10 @@
 --       encerramento da sessão de teste falhe) e a conta ainda for destino válido daquela entidade
 --       (privado.destino_de_teste, inteira: perfis alterados no meio do teste também valem);
 --   (c) conta fictícia com sessão não registrada: recusada;
---   (d) qualquer outra sessão: segue como antes.
+--   (d) qualquer outra sessão: segue como antes, desde que ainda exista no Auth (B1 da reauditoria
+--       do PR #21: sessão apagada — saída local, conta marcada e depois desmarcada — não volta a
+--       valer só porque o token ainda não expirou). Token sem session_id (só os testes de banco)
+--       segue como antes.
 -- A checagem roda antes de toda requisição da API (pgrst.db_pre_request), numa política restritiva
 -- do Storage e, como segunda barreira, nas funções de acesso. Chave `troca_de_usuario` ausente =
 -- desligada. Nunca em produção (a Edge Function confere o projeto e não é publicada lá).
@@ -118,7 +121,9 @@ language sql stable security definer set search_path = '' as $$
 $$;
 
 -- Decide pela origem da sessão (regras a–d do cabeçalho). Devolve a sessão de teste, se houver.
-create function privado.avaliar_sessao(p_uid uuid, p_sessao uuid, out permitida boolean, out sessao_teste_id uuid)
+-- `motivo` (quando recusada): 'teste' = ligada à troca; 'sessao' = sessão comum que saiu do Auth.
+create function privado.avaliar_sessao(p_uid uuid, p_sessao uuid, out permitida boolean, out sessao_teste_id uuid,
+                                       out motivo text)
 language plpgsql stable security definer set search_path = '' as $$
 declare
   v_conta privado.sessao_teste_conta;
@@ -126,6 +131,7 @@ declare
 begin
   permitida := true;
   sessao_teste_id := null;
+  motivo := 'teste';
   if p_uid is null then return; end if;
   if p_sessao is not null and exists (select 1 from privado.sessao_teste s where s.sessao_equipe = p_sessao) then
     permitida := false; return;                                                         -- (a)
@@ -144,7 +150,10 @@ begin
     return;
   end if;
   if exists (select 1 from privado.conta_ficticia f where f.user_id = p_uid) then
-    permitida := false;                                                                 -- (c)
+    permitida := false; return;                                                         -- (c)
+  end if;
+  if p_sessao is not null and not exists (select 1 from auth.sessions a where a.id = p_sessao) then
+    permitida := false; motivo := 'sessao';                                             -- (d)
   end if;
 end $$;
 
@@ -155,7 +164,8 @@ language sql stable security definer set search_path = '' as $$
     when (select auth.uid()) is null then true
     when not exists (select 1 from privado.conta_ficticia f where f.user_id = (select auth.uid()))
      and not exists (select 1 from privado.sessao_teste_conta c where c.auth_session_id = privado.sessao_token())
-     and not exists (select 1 from privado.sessao_teste s where s.sessao_equipe = privado.sessao_token()) then true
+     and not exists (select 1 from privado.sessao_teste s where s.sessao_equipe = privado.sessao_token())
+      then privado.sessao_token() is null or exists (select 1 from auth.sessions a where a.id = privado.sessao_token())
     else (select a.permitida from privado.avaliar_sessao((select auth.uid()), privado.sessao_token()) a)
   end
 $$;
@@ -175,7 +185,9 @@ declare
   v record;
 begin
   select * into v from privado.avaliar_sessao((select auth.uid()), privado.sessao_token());
-  if not v.permitida then
+  if not v.permitida and v.motivo = 'sessao' then
+    raise exception 'A sessão terminou' using errcode = 'insufficient_privilege', hint = 'sessao_encerrada';
+  elsif not v.permitida then
     raise exception 'A sessão de teste terminou' using errcode = 'insufficient_privilege', hint = 'sessao_teste_encerrada';
   end if;
   -- Lido pelo gatilho de auditoria (privado.registra_acao_teste). Vazio fora de sessão de teste.
@@ -465,6 +477,10 @@ begin
   if p_sessao_nova is null or p_sessao_nova = p_sessao then
     raise exception 'Pedido inválido' using errcode = 'invalid_parameter_value', hint = 'pedido_invalido';
   end if;
+  -- I2 da reauditoria: a sessão nova existe no Auth e é exatamente da conta de destino.
+  if not exists (select 1 from auth.sessions a where a.id = p_sessao_nova and a.user_id = p_conta) then
+    raise exception 'Sessão nova não confere com a conta' using errcode = 'insufficient_privilege', hint = 'sessao_invalida';
+  end if;
   select s.* into v_st from privado.sessao_teste s
     join privado.sessao_teste_conta c on c.sessao_teste_id = s.id
    where c.auth_session_id = p_sessao for update of s;
@@ -644,8 +660,12 @@ begin
              order by p.user_id, p.criado_em) x), '[]');
 end $$;
 
-create function public.marcar_conta_de_teste(p_conta uuid, p_entidade uuid, p_marcada boolean) returns void
+-- Devolve true quando o estado mudou. Repetir é seguro (nada muda, nada é registrado, nenhuma sessão
+-- é apagada); desmarcar só alcança a marcação daquela conta naquela entidade (B2 da reauditoria).
+create function public.marcar_conta_de_teste(p_conta uuid, p_entidade uuid, p_marcada boolean) returns boolean
 language plpgsql security definer set search_path = '' as $$
+declare
+  v_atual uuid;
 begin
   perform privado.exige_troca();
   if not privado.e_equipe_liame() then
@@ -655,26 +675,30 @@ begin
   -- trava, veem o que a outra operação já gravou.
   perform privado.trava_identidade(p_conta);
   perform privado.limpar_sessoes_teste();
+  select f.entidade_id into v_atual from privado.conta_ficticia f where f.user_id = p_conta;
   if p_marcada then
+    if v_atual = p_entidade then return false; end if;
     if not coalesce((select lower(u.email) like '%.liame.test' from auth.users u where u.id = p_conta), false)
        or exists (select 1 from public.equipe_liame e where e.user_id = p_conta)
        or not exists (select 1 from public.perfil p where p.user_id = p_conta and p.entidade_id = p_entidade) then
       raise exception 'Só contas de teste (.liame.test) da entidade' using errcode = 'check_violation', hint = 'conta_nao_ficticia';
     end if;
-    if exists (select 1 from public.perfil p where p.user_id = p_conta and p.entidade_id <> p_entidade) then
+    if v_atual is not null
+       or exists (select 1 from public.perfil p where p.user_id = p_conta and p.entidade_id <> p_entidade) then
       raise exception 'Conta de teste é exclusiva de uma entidade' using errcode = 'check_violation', hint = 'conta_ficticia_exclusiva';
     end if;
-    insert into privado.conta_ficticia (user_id, entidade_id, marcada_por) values (p_conta, p_entidade, (select auth.uid()))
-      on conflict (user_id) do nothing;
+    insert into privado.conta_ficticia (user_id, entidade_id, marcada_por) values (p_conta, p_entidade, (select auth.uid()));
   else
+    if v_atual is distinct from p_entidade then return false; end if;
     perform privado.encerrar_sessoes_teste('conta', p_conta, 'conta_desmarcada');
     delete from privado.conta_ficticia f where f.user_id = p_conta and f.entidade_id = p_entidade;
   end if;
-  -- I3 da auditoria: ao marcar ou desmarcar, nenhuma sessão anterior da conta sobrevive. Uma sessão
+  -- I3: ao marcar ou desmarcar de fato, nenhuma sessão anterior da conta sobrevive. Uma sessão
   -- aberta com senha enquanto a conta estava marcada (recusada) não vira sessão comum depois.
   delete from auth.sessions a where a.user_id = p_conta;
   perform privado.registrar_admin(p_entidade, case when p_marcada then 'marcar_conta_de_teste' else 'desmarcar_conta_de_teste' end,
     'conta_ficticia', p_conta, null, jsonb_build_object('marcada', p_marcada));
+  return true;
 end $$;
 
 revoke all on function public.troca_contas(), public.minha_sessao_teste(), public.contas_de_teste(uuid),

@@ -40,7 +40,7 @@ export async function estadoTeste(supabase?: Cliente): Promise<{ teste: SessaoDe
   const s = supabase ?? (await criarClienteServidor());
   try {
     const { data, error } = await s.rpc("minha_sessao_teste");
-    const recusada = error?.hint === "sessao_teste_encerrada";
+    const recusada = error?.hint === "sessao_teste_encerrada" || error?.hint === "sessao_encerrada";
     return { teste: (data as SessaoDeTeste | null) ?? null, recusada, erro: Boolean(error) && !recusada };
   } catch {
     return { teste: null, recusada: false, erro: true };
@@ -59,14 +59,15 @@ export async function sairDestaSessao(motivo: "voltou" | "saiu"): Promise<{ ok: 
   const loja = await cookies();
   const { teste, recusada, erro } = await estadoTeste(supabase);
   const talvezTeste = Boolean(teste) || recusada || erro || loja.has(COOKIE_TESTE);
-  const encerrado = talvezTeste ? (await chamarTroca(supabase, { acao: "encerrar", motivo }))?.ok === true : null;
+  const r = talvezTeste ? await chamarTroca(supabase, { acao: "encerrar", motivo }) : null;
+  const estado = r?.ok && typeof r.estado === "string" ? r.estado : null;
   let saiu = false;
   try {
     saiu = !(await supabase.auth.signOut({ scope: "local" })).error;
   } catch {
     saiu = false;
   }
-  if (!resultadoSaida(encerrado, saiu)) return { ok: false, email: null };
+  if (!resultadoSaida(estado, saiu)) return { ok: false, email: null };
   loja.delete(COOKIE_ENTIDADE);
   loja.delete(COOKIE_TESTE);
   return { ok: true, email: teste?.email_equipe ?? null };

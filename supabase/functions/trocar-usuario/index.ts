@@ -61,8 +61,13 @@ Deno.serve(async (req) => {
       // sessão de teste vencida). 401/403/404 = a sessão não existe mais; outra falha lança.
       const jwt = token.slice("Bearer ".length);
       const r = await fetch(`${url}/auth/v1/user`, { headers: { apikey: chavePublica(), Authorization: `Bearer ${jwt}` } });
-      if ([401, 403, 404].includes(r.status)) return null;
-      if (!r.ok) throw new Error("auth");
+      // Só "sessão não existe" conta como já encerrada (I1 da reauditoria); qualquer outra recusa
+      // (configuração, rota, token inválido) é falha.
+      if (!r.ok) {
+        const e = (await r.json().catch(() => ({}))) as { error_code?: string };
+        if (e.error_code === "session_not_found") return null;
+        throw new Error("auth");
+      }
       const u = (await r.json()) as { id?: string };
       const c = claims(jwt);
       const sessao = String(c.session_id ?? "");
@@ -85,7 +90,14 @@ Deno.serve(async (req) => {
       const { data: v } = await memoria.auth.verifyOtp({ type: "magiclink", token_hash: hash });
       const s = v?.session;
       if (!s) return null;
-      return { access_token: s.access_token, refresh_token: s.refresh_token, sessao: sessaoDoToken(s.access_token) };
+      const nova = { access_token: s.access_token, refresh_token: s.refresh_token, sessao: sessaoDoToken(s.access_token) };
+      // I2 da reauditoria: a sessão criada é exatamente da conta pedida (o banco confere de novo ao
+      // registrar). Divergência: descarta e falha.
+      if (s.user?.id !== conta || claims(s.access_token).sub !== conta || !UUID.test(nova.sessao)) {
+        await servico.auth.admin.signOut(s.access_token, "local").catch(() => undefined);
+        return null;
+      }
+      return nova;
     },
     async registrar(q, conta, nova) {
       const { data, error } = await servico.rpc("troca_registrar", {

@@ -25,14 +25,23 @@ describe("troca de usuário (tela)", () => {
   });
 });
 
-describe("saída de uma sessão (B1 da auditoria do PR #21)", () => {
-  it("basta uma revogação; com as duas falhando, não sai", async () => {
+describe("saída de uma sessão (B1 e I1 das auditorias do PR #21)", () => {
+  it("só conta como revogado o que de fato recusa o token", async () => {
     const { resultadoSaida } = await import("./troca");
-    expect(resultadoSaida(null, true)).toBe(true); // conta comum
-    expect(resultadoSaida(true, true)).toBe(true);
-    expect(resultadoSaida(false, true)).toBe(true); // encerramento falhou: a saída local apagou a sessão
-    expect(resultadoSaida(true, false)).toBe(true); // saída local falhou: o banco já recusa o teste encerrado
-    expect(resultadoSaida(false, false)).toBe(false);
+    expect(resultadoSaida(null, true)).toBe(true); // conta comum: a saída local basta
+    expect(resultadoSaida("encerrada", false)).toBe(true); // saída local falhou: o banco já recusa o teste encerrado
+    expect(resultadoSaida("ja_encerrada", false)).toBe(true);
+    expect(resultadoSaida("nao_atual", false)).toBe(true);
+    expect(resultadoSaida("sem_sessao", false)).toBe(true); // a sessão já não existe no Auth (regra d)
+    expect(resultadoSaida("nao_e_teste", false)).toBe(false); // nada foi revogado
+    expect(resultadoSaida("nao_e_teste", true)).toBe(true);
     expect(resultadoSaida(null, false)).toBe(false);
+    expect(resultadoSaida("estado_desconhecido", false)).toBe(false);
+  });
+
+  it("mesmos estados da Edge Function", async () => {
+    const tela = await import("./troca");
+    const funcao = await import("../../supabase/functions/_shared/troca");
+    expect([...tela.ESTADOS_QUE_REVOGAM]).toEqual([...funcao.ESTADOS_QUE_REVOGAM]);
   });
 });

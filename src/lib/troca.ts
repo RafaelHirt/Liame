@@ -32,10 +32,14 @@ export const MENSAGEM_TROCA: Record<string, string> = {
 export const mensagemTroca = (erro?: string) => MENSAGEM_TROCA[erro ?? ""] ?? "Não foi possível trocar de usuário. Tente de novo.";
 
 /**
- * Saída de uma sessão (B1 da auditoria do PR #21). `encerrado`: resultado do encerramento da sessão
- * de teste (null quando não era sessão de teste); `saiu`: a saída local apagou a sessão no Auth.
- * Basta uma das duas para o token deixar de valer; com as duas falhando, a tela avisa e não sai.
+ * Saída de uma sessão (B1 e I1 das auditorias do PR #21). `estado`: o que a Edge Function respondeu
+ * ao encerrar (null quando não foi chamada ou falhou); `saiu`: a saída local apagou a sessão no Auth
+ * (e o banco a recusa, regra d). Só conta como revogado o encerramento que de fato recusa o token
+ * ("nao_e_teste" não revoga nada). Com nenhuma revogação confirmada, a tela avisa e não sai.
  */
-export function resultadoSaida(encerrado: boolean | null, saiu: boolean): boolean {
-  return saiu || encerrado === true;
+/** Mesmo conjunto de ESTADOS_QUE_REVOGAM em supabase/functions/_shared/troca.ts (teste de unidade confere). */
+export const ESTADOS_QUE_REVOGAM = ["encerrada", "ja_encerrada", "nao_atual", "sem_sessao"] as const;
+
+export function resultadoSaida(estado: string | null, saiu: boolean): boolean {
+  return saiu || (estado !== null && (ESTADOS_QUE_REVOGAM as readonly string[]).includes(estado));
 }

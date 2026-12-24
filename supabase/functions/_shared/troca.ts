@@ -93,6 +93,12 @@ export async function entrar(deps: DepsTroca, conta: string): Promise<ResultadoE
 export type ResultadoEncerrar = { ok: true; estado: EstadoEncerrar } | Erro;
 
 /**
+ * I1 da reauditoria: estados em que o token desta sessão já não vale pelo encerramento em si (o
+ * banco recusa). "nao_e_teste" não revoga nada: aí só a saída local garante.
+ */
+export const ESTADOS_QUE_REVOGAM: readonly EstadoEncerrar[] = ["encerrada", "ja_encerrada", "nao_atual", "sem_sessao"];
+
+/**
  * Voltar para mim / sair (B1 da auditoria): nunca devolve sucesso sem o encerramento gravado. A
  * limpeza das sessões no Auth é complementar: o banco já recusa a sessão de teste encerrada.
  */

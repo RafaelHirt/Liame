@@ -29,7 +29,7 @@ export async function FaixaTeste() {
   const { data: teste, error } = await supabase.rpc("minha_sessao_teste");
   const t = teste as SessaoDeTeste | null;
   if (!t) {
-    if (!error || error.hint === "sessao_teste_encerrada" || !(await cookies()).has(COOKIE_TESTE)) return null;
+    if (!error || error.hint === "sessao_teste_encerrada" || error.hint === "sessao_encerrada" || !(await cookies()).has(COOKIE_TESTE)) return null;
     return (
       <div role="region" aria-label="Sessão de teste" data-testid="faixa-teste" className={ESTILO}>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

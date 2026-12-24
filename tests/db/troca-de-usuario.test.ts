@@ -25,6 +25,10 @@ afterAll(async () => {
 
 type Token = { sub?: string | null; sessao?: string | null; aal?: "aal1" | "aal2" };
 
+// Regra (d): sessão comum só vale se existir no Auth. Cada sessão simulada é criada em auth.sessions
+// na primeira vez que aparece (dentro da transação do teste); uma vez apagada, não volta.
+const vistas = new Set<string>();
+
 /** Transação desfeita no fim. Começa como dono, com a troca ligada. */
 async function cenario(fn: () => Promise<void>) {
   await c.query("begin");
@@ -44,6 +48,10 @@ async function com<T = Record<string, unknown>>(t: Token, sql: string, params: u
   try {
     // Cada requisição da API é uma transação: a sessão de teste da anterior não vale para esta.
     await c.query("select set_config('liame.sessao_teste', '', true)");
+    if (t.sub && t.sessao && !vistas.has(t.sessao)) {
+      vistas.add(t.sessao);
+      await c.query("insert into auth.sessions (id, user_id, created_at) values ($1, $2, now()) on conflict (id) do nothing", [t.sessao, t.sub]);
+    }
     if (t.sub) {
       await c.query("set local role authenticated");
       const claims: Record<string, string> = { sub: t.sub, role: "authenticated", aal: t.aal ?? "aal1" };
@@ -96,6 +104,7 @@ async function marcar(conta: string, entidade: string = HMTJ) {
 async function trocar(solicitante: string, sessao: string, aal: string, conta: string) {
   const nova = randomUUID();
   // A sessão nova existe no Auth (a Edge Function a cria antes de registrar).
+  vistas.add(nova);
   await dono("insert into auth.sessions (id, user_id) values ($1, $2)", [nova, conta]);
   const [r] = await servico("select public.troca_registrar($1, $2, $3, $4, $5) as r", [solicitante, sessao, aal, conta, nova]);
   return { nova, ...(r!.r as { sessao_teste: string; vence_em: string; anterior: string }) };
@@ -471,6 +480,79 @@ describe("revogação e recuperação (auditoria do PR #21)", () => {
     });
   });
 
+  it("regra (d) e B1 da reauditoria: sessão comum apagada no Auth não vale; marcar e desmarcar não a ressuscitam", async () => {
+    await cenario(async () => {
+      const comum = randomUUID();
+      expect(await passa({ sub: CARLOS, sessao: comum })).toBe("");
+      await dono("delete from auth.sessions where id = $1", [comum]);
+      await expect(passa({ sub: CARLOS, sessao: comum })).rejects.toMatchObject({ hint: "sessao_encerrada" });
+      const [nao] = await com({ sub: CARLOS, sessao: comum }, "select privado.sessao_permitida() as p");
+      expect(nao).toEqual({ p: false });
+      // Sessão aberta antes de marcar: marcar apaga; desmarcar não a traz de volta.
+      const antiga = randomUUID();
+      expect(await passa({ sub: JULIANA, sessao: antiga })).toBe("");
+      await marcar(JULIANA);
+      await recusada({ sub: JULIANA, sessao: antiga });
+      await com(equipe(randomUUID()), "select public.marcar_conta_de_teste($1, $2, false)", [JULIANA, HMTJ]);
+      await expect(passa({ sub: JULIANA, sessao: antiga })).rejects.toMatchObject({ hint: "sessao_encerrada" });
+      // A equipe que saiu localmente também não volta.
+      const daEquipe = randomUUID();
+      expect(await passa(equipe(daEquipe))).toBe("");
+      await dono("delete from auth.sessions where id = $1", [daEquipe]);
+      const [eq] = await com(equipe(daEquipe), "select privado.e_equipe_liame() as e");
+      expect(eq).toEqual({ e: false });
+    });
+  });
+
+  it("B2 da reauditoria: marcar e desmarcar são idempotentes e só alcançam aquela conta naquela entidade", async () => {
+    await cenario(async () => {
+      const marcarComo = async (conta: string, entidade: string, marcada: boolean) =>
+        (await com(equipe(randomUUID()), "select public.marcar_conta_de_teste($1, $2, $3) as mudou", [conta, entidade, marcada]))[0]!.mudou;
+      const sessoesDe = async (conta: string) => (await dono("select count(*)::int as n from auth.sessions where user_id = $1", [conta]))[0]!.n;
+      const registros = async (conta: string) =>
+        (await dono("select count(*)::int as n from public.registro_administrativo where alvo_id = $1 and operacao like '%conta_de_teste'", [conta]))[0]!.n;
+      const comum = randomUUID();
+      const daHelena = randomUUID();
+      await dono("insert into auth.sessions (id, user_id, created_at) values ($1, $2, now()), ($3, $4, now())", [comum, ID.usuario.marta, daHelena, ID.usuario.helena]);
+      // Conta comum sem marcação: nada muda, a sessão dela segue.
+      expect(await marcarComo(ID.usuario.marta, HMTJ, false)).toBe(false);
+      expect(await sessoesDe(ID.usuario.marta)).toBe(1);
+      expect(await passa({ sub: ID.usuario.marta, sessao: comum })).toBe("");
+      // Conta marcada em outra entidade: desmarcar pela HMTJ não toca nela.
+      expect(await marcarComo(ID.usuario.helena, FAUR, true)).toBe(true);
+      await dono("insert into auth.sessions (id, user_id, created_at) values ($1, $2, now())", [daHelena, ID.usuario.helena]);
+      expect(await marcarComo(ID.usuario.helena, HMTJ, false)).toBe(false);
+      expect(await sessoesDe(ID.usuario.helena)).toBe(1);
+      expect(await dono("select entidade_id from privado.conta_ficticia where user_id = $1", [ID.usuario.helena])).toEqual([{ entidade_id: FAUR }]);
+      // Repetir a marcação: nada muda, nenhuma sessão apagada, nenhum registro novo.
+      const antes = await registros(ID.usuario.helena);
+      expect(await marcarComo(ID.usuario.helena, FAUR, true)).toBe(false);
+      expect(await sessoesDe(ID.usuario.helena)).toBe(1);
+      expect(await registros(ID.usuario.helena)).toBe(antes);
+      // Marcar em outra entidade estando marcada: recusa.
+      await expect(marcarComo(ID.usuario.helena, HMTJ, true)).rejects.toMatchObject({ hint: expect.stringMatching(/conta_nao_ficticia|conta_ficticia_exclusiva/) });
+      // Desmarcar de fato apaga; repetir não faz nada.
+      expect(await marcarComo(ID.usuario.helena, FAUR, false)).toBe(true);
+      expect(await sessoesDe(ID.usuario.helena)).toBe(0);
+      const depois = await registros(ID.usuario.helena);
+      expect(await marcarComo(ID.usuario.helena, FAUR, false)).toBe(false);
+      expect(await registros(ID.usuario.helena)).toBe(depois);
+    });
+  });
+
+  it("I2 da reauditoria: registrar recusa sessão nova que não é da conta de destino (ou não existe)", async () => {
+    await cenario(async () => {
+      await marcar(CARLOS);
+      const deOutra = randomUUID();
+      await dono("insert into auth.sessions (id, user_id) values ($1, $2)", [deOutra, JULIANA]);
+      await expect(servico("select public.troca_registrar($1, $2, 'aal2', $3, $4)", [EQUIPE, randomUUID(), CARLOS, deOutra]))
+        .rejects.toMatchObject({ hint: "sessao_invalida" });
+      await expect(servico("select public.troca_registrar($1, $2, 'aal2', $3, $4)", [EQUIPE, randomUUID(), CARLOS, randomUUID()]))
+        .rejects.toMatchObject({ hint: "sessao_invalida" });
+      expect(await dono("select count(*)::int as n from privado.sessao_teste where equipe_user_id = $1", [EQUIPE])).toEqual([{ n: 0 }]);
+    });
+  });
+
   it("B3: sessão vigente fica presa à entidade e ao destino válido (perfil desativado no meio recusa)", async () => {
     await cenario(async () => {
       await marcar(JULIANA);
@@ -487,13 +569,25 @@ describe("B3: marcar e cadastrar perfil em outra entidade ao mesmo tempo (duas c
   const email = `concorrencia.${conta.slice(0, 8)}@hmtj.liame.test`;
   let a: Client;
   let b: Client;
-  const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  // S1 da reauditoria: só libera a primeira transação quando a segunda está de fato esperando a trava.
+  async function esperandoTrava(cx: Client) {
+    const [{ pid }] = (await cx.query("select pg_backend_pid() as pid")).rows as [{ pid: number }];
+    return async () => {
+      for (let i = 0; i < 100; i++) {
+        const [r] = await dono("select wait_event_type from pg_stat_activity where pid = $1", [pid]);
+        if (r?.wait_event_type === "Lock") return;
+        await new Promise((ok) => setTimeout(ok, 50));
+      }
+      throw new Error("a segunda conexão não chegou a esperar a trava");
+    };
+  }
 
   beforeAll(async () => {
     a = await conectar();
     b = await conectar();
     await dono("insert into privado.configuracao (chave, valor) values ('troca_de_usuario', 'true') on conflict (chave) do update set valor = 'true'");
     await dono("insert into auth.users (id, email, aud, role) values ($1, $2, 'authenticated', 'authenticated')", [conta, email]);
+    await dono("insert into auth.sessions (id, user_id, created_at) values ($1, $2, now())", [sessaoEquipe, EQUIPE]);
     await dono("insert into public.perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'area', $3, $4, 'Pessoa da concorrência (fictícia)')",
       [conta, HMTJ, ID.unidade.HEAL, ID.area.HEAL_GEMOD]);
   });
@@ -503,13 +597,15 @@ describe("B3: marcar e cadastrar perfil em outra entidade ao mesmo tempo (duas c
     await dono("delete from privado.conta_ficticia where user_id = $1", [conta]);
     await dono("delete from public.perfil where user_id = $1", [conta]);
     await dono("delete from auth.users where id = $1", [conta]);
+    await dono("delete from auth.sessions where id = $1", [sessaoEquipe]);
     await dono("delete from privado.configuracao where chave = 'troca_de_usuario'");
   });
 
+  const sessaoEquipe = randomUUID();
   async function marcarEm(cx: Client) {
     await cx.query("begin");
     await cx.query("set local role authenticated");
-    await cx.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: EQUIPE, role: "authenticated", aal: "aal2", session_id: randomUUID() })]);
+    await cx.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: EQUIPE, role: "authenticated", aal: "aal2", session_id: sessaoEquipe })]);
     await cx.query("select public.marcar_conta_de_teste($1, $2, true)", [conta, HMTJ]);
   }
   const perfilNaFaur = (cx: Client) =>
@@ -518,8 +614,9 @@ describe("B3: marcar e cadastrar perfil em outra entidade ao mesmo tempo (duas c
   it("marcar primeiro: o perfil na outra entidade espera e é recusado", async () => {
     await marcarEm(a);
     await b.query("begin");
+    const aguardar = await esperandoTrava(b);
     const pendente = perfilNaFaur(b).then(() => "gravou", (e: { hint?: string }) => e.hint);
-    await espera(300);
+    await aguardar();
     await a.query("commit");
     expect(await pendente).toBe("conta_ficticia_exclusiva");
     await b.query("rollback");
@@ -530,8 +627,9 @@ describe("B3: marcar e cadastrar perfil em outra entidade ao mesmo tempo (duas c
   it("perfil primeiro: a marcação espera e é recusada", async () => {
     await b.query("begin");
     await perfilNaFaur(b);
+    const aguardar = await esperandoTrava(a);
     const pendente = marcarEm(a).then(() => "marcou", (e: { hint?: string }) => e.hint);
-    await espera(300);
+    await aguardar();
     await b.query("commit");
     expect(await pendente).toBe("conta_ficticia_exclusiva");
     await a.query("rollback");
@@ -680,6 +778,49 @@ describe("pela API (PostgREST)", () => {
       await admin.storage.from(balde).remove(["ficticio.txt"]);
       await admin.storage.deleteBucket(balde);
       await dono("delete from privado.conta_ficticia where user_id = $1", [UPAS]);
+      await dono("delete from privado.configuracao where chave = 'troca_de_usuario'");
+    }
+  });
+
+  it("B1 da reauditoria: token comum emitido antes de marcar não volta a valer depois de desmarcar (API e Storage)", async () => {
+    const admin = createClient(URL_API!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
+    const balde = `teste-troca-${randomUUID().slice(0, 8)}`;
+    const sessaoEquipe = randomUUID();
+    const marcarPelaEquipe = async (marcada: boolean) => {
+      await c.query("begin");
+      try {
+        await com(equipe(sessaoEquipe), "select public.marcar_conta_de_teste($1, $2, $3)", [UPAS, HMTJ, marcada]);
+        await c.query("commit");
+      } catch (e) {
+        await c.query("rollback");
+        throw e;
+      }
+    };
+    await dono("insert into privado.configuracao (chave, valor) values ('troca_de_usuario', 'true') on conflict (chave) do update set valor = 'true'");
+    await admin.storage.createBucket(balde, { public: false });
+    await admin.storage.from(balde).upload("ficticio.txt", new Blob(["conteúdo fictício"]), { contentType: "text/plain" });
+    await dono(`create policy teste_troca on storage.objects for select to authenticated using (bucket_id = '${balde}')`);
+    try {
+      const upas = await entrar("dir.upas@hmtj.liame.test");
+      const baixar = async () => ((await upas.s.storage.from(balde).download("ficticio.txt")).error ? "recusado" : "ok");
+      expect(await ler(upas.s)).toBe("ok");
+      expect(await baixar()).toBe("ok");
+      await marcarPelaEquipe(true);
+      expect(await ler(upas.s)).toBe("sessao_teste_encerrada");
+      expect(await baixar()).toBe("recusado");
+      await marcarPelaEquipe(false);
+      // A marcação saiu, mas a sessão foi apagada no Auth: o token antigo (ainda não expirado) segue recusado.
+      expect(await ler(upas.s)).toBe("sessao_encerrada");
+      expect(await baixar()).toBe("recusado");
+      // Um login novo da pessoa volta a funcionar normalmente.
+      const nova = await entrar("dir.upas@hmtj.liame.test");
+      expect(await ler(nova.s)).toBe("ok");
+    } finally {
+      await dono("drop policy if exists teste_troca on storage.objects");
+      await admin.storage.from(balde).remove(["ficticio.txt"]);
+      await admin.storage.deleteBucket(balde);
+      await dono("delete from privado.conta_ficticia where user_id = $1", [UPAS]);
+      await dono("delete from auth.sessions where id = $1", [sessaoEquipe]);
       await dono("delete from privado.configuracao where chave = 'troca_de_usuario'");
     }
   });
