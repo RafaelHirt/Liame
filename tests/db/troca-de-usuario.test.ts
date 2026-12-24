@@ -745,6 +745,96 @@ describe("B1 da 3ª auditoria: saída da equipe durante uma troca em andamento (
   });
 });
 
+describe("I1 da 4ª auditoria: trocar e voltar ao mesmo tempo na mesma sessão de teste (duas conexões)", () => {
+  let a: Client;
+  let b: Client;
+  async function esperandoTrava(cx: Client) {
+    const [{ pid }] = (await cx.query("select pg_backend_pid() as pid")).rows as [{ pid: number }];
+    return async () => {
+      for (let i = 0; i < 100; i++) {
+        const [r] = await dono("select wait_event_type from pg_stat_activity where pid = $1", [pid]);
+        if (r?.wait_event_type === "Lock") return;
+        await new Promise((ok) => setTimeout(ok, 50));
+      }
+      throw new Error("a segunda conexão não chegou a esperar a trava");
+    };
+  }
+  /** Sessão de teste já iniciada: a equipe entrou como CARLOS; prepara a sessão nova de JULIANA. */
+  async function testeIniciado() {
+    const [origemDaEquipe, comoCarlos, novaJuliana] = [randomUUID(), randomUUID(), randomUUID()];
+    await dono("insert into auth.sessions (id, user_id, created_at) values ($1, $2, now()), ($3, $4, now()), ($5, $6, now())",
+      [origemDaEquipe, EQUIPE, comoCarlos, CARLOS, novaJuliana, JULIANA]);
+    await dono("select public.troca_registrar($1, $2, 'aal2', $3, $4)", [EQUIPE, origemDaEquipe, CARLOS, comoCarlos]);
+    return { comoCarlos, novaJuliana };
+  }
+  const trocar = (cx: Client, de: string, nova: string) =>
+    cx.query("select public.troca_registrar($1, $2, 'aal1', $3, $4)", [CARLOS, de, JULIANA, nova]);
+  const voltar = (cx: Client, de: string) =>
+    cx.query("select public.troca_encerrar($1, $2, 'voltou') as r", [CARLOS, de]);
+  const resultado = (p: Promise<{ rows: { r?: { estado: string } }[] }>) =>
+    p.then((x) => x.rows[0]?.r?.estado ?? "ok", (e: { code?: string; hint?: string }) => e.code === "40P01" ? "40P01" : (e.hint ?? e.code));
+
+  beforeAll(async () => {
+    a = await conectar();
+    b = await conectar();
+    await dono("insert into privado.configuracao (chave, valor) values ('troca_de_usuario', 'true') on conflict (chave) do update set valor = 'true'");
+    await dono("insert into privado.conta_ficticia (user_id, entidade_id, marcada_por) values ($1, $3, $4), ($2, $3, $4) on conflict do nothing",
+      [CARLOS, JULIANA, HMTJ, EQUIPE]);
+  });
+  afterAll(async () => {
+    await a?.end();
+    await b?.end();
+    await dono("delete from auth.sessions where user_id = any($1::uuid[])", [[CARLOS, JULIANA]]);
+    await dono("delete from privado.conta_ficticia where user_id = any($1::uuid[])", [[CARLOS, JULIANA]]);
+    await dono("delete from privado.configuracao where chave = 'troca_de_usuario'");
+  });
+
+  it("trocar chega primeiro: voltar espera e responde nao_atual, sem deadlock", async () => {
+    const { comoCarlos, novaJuliana } = await testeIniciado();
+    await a.query("begin");
+    expect(await resultado(trocar(a, comoCarlos, novaJuliana))).toBe("ok");
+    await b.query("begin");
+    const aguardar = await esperandoTrava(b);
+    const pendente = resultado(voltar(b, comoCarlos));
+    await aguardar();
+    await a.query("commit");
+    expect(await pendente).toBe("nao_atual");
+    await b.query("commit");
+  });
+
+  it("intercaladas (a reprodução da auditoria): trocar parado logo após seus primeiros passos, voltar no meio", async () => {
+    const { comoCarlos, novaJuliana } = await testeIniciado();
+    await a.query("begin");
+    // Exatamente os primeiros passos de troca_registrar: a trava da troca e a linha da sessão de origem.
+    await a.query("select privado.trava_troca()");
+    await a.query("select 1 from auth.sessions where id = $1 for update", [comoCarlos]);
+    await b.query("begin");
+    const aguardar = await esperandoTrava(b);
+    const voltou = resultado(voltar(b, comoCarlos));
+    await aguardar();
+    const trocou = resultado(trocar(a, comoCarlos, novaJuliana));
+    const r = [await trocou];
+    await a.query(r[0] === "ok" ? "commit" : "rollback");
+    r.push(await voltou);
+    await b.query("commit").catch(() => b.query("rollback"));
+    expect(r).not.toContain("40P01");
+    expect(r).toEqual(["ok", "nao_atual"]);
+  });
+
+  it("voltar chega primeiro: trocar espera e é recusado, sem deadlock", async () => {
+    const { comoCarlos, novaJuliana } = await testeIniciado();
+    await b.query("begin");
+    expect(await resultado(voltar(b, comoCarlos))).toBe("encerrada");
+    await a.query("begin");
+    const aguardar = await esperandoTrava(a);
+    const pendente = resultado(trocar(a, comoCarlos, novaJuliana));
+    await aguardar();
+    await b.query("commit");
+    expect(await pendente).toBe("sem_sessao");
+    await a.query("rollback");
+  });
+});
+
 // API de verdade: a checagem roda antes de cada requisição do PostgREST.
 const URL_API = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const CHAVE = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;

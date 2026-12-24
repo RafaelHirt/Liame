@@ -300,7 +300,11 @@ Senha de todos: `LiameDemo2026`.
   `session_id` só vale se ainda existir em `auth.sessions` (hint `sessao_encerrada`; vale para todas as
   contas, na API e no Storage). `troca_registrar` trava primeiro a linha da sessão de origem em `auth.sessions` (a saída da equipe
   no meio da troca espera ou faz a troca ser recusada com `sem_sessao`) e confere que a sessão nova é
-  da conta. `marcar_conta_de_teste` recusa parâmetros nulos. A Edge
+  da conta. `marcar_conta_de_teste` recusa parâmetros nulos. Ordem única de travas: toda operação que grava em
+  `privado.sessao_teste` ou apaga em `auth.sessions` chama `privado.trava_troca()` antes de qualquer
+  outra trava (evita deadlock entre trocar e voltar em duas abas). `privado.sessao_permitida()` guarda o
+  resultado por consulta (GUC `liame.sessao_ok_*`, chave = início da consulta + claims), porque as
+  funções de acesso a chamam linha a linha; sem isso, listas grandes ficavam 3x mais lentas. A Edge
   Function só entrega tokens ao servidor Next.js (segredo `TROCA_TOKEN_SERVIDOR`, cabeçalho
   `x-liame-servidor`). Toda escrita numa sessão de teste vai para `privado.acao_teste`
   (pessoa real só na auditoria; a tela mostra a conta fictícia): **toda tabela nova de `public`

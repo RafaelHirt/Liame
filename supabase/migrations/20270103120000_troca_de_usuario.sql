@@ -158,17 +158,33 @@ begin
 end $$;
 
 -- Atalho barato para as contas comuns (nem fictícias nem sessão de equipe guardada).
+-- S1 da 3ª auditoria (custo): a regra não muda dentro de uma mesma consulta, mas as funções de
+-- acesso a chamam linha a linha (perfil_vigente em cada processo de uma lista). O resultado fica
+-- guardado na transação com a chave "instante da consulta + token": a próxima consulta recalcula.
+-- Só esta função grava liame.sessao_ok_*; a API não expõe set_config, e a chave muda a cada consulta.
 create function privado.sessao_permitida() returns boolean
-language sql stable security definer set search_path = '' as $$
-  select case
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  -- Microssegundos do início da consulta (texto de timestamptz custa caro, chamado linha a linha).
+  v_chave text := (extract(epoch from statement_timestamp()) * 1e6)::bigint::text || '|'
+                  || coalesce(current_setting('request.jwt.claims', true), '');
+  v boolean;
+begin
+  if current_setting('liame.sessao_ok_chave', true) = v_chave then
+    return current_setting('liame.sessao_ok_valor', true) = 't';
+  end if;
+  v := case
     when (select auth.uid()) is null then true
     when not exists (select 1 from privado.conta_ficticia f where f.user_id = (select auth.uid()))
      and not exists (select 1 from privado.sessao_teste_conta c where c.auth_session_id = privado.sessao_token())
      and not exists (select 1 from privado.sessao_teste s where s.sessao_equipe = privado.sessao_token())
       then privado.sessao_token() is null or exists (select 1 from auth.sessions a where a.id = privado.sessao_token())
     else (select a.permitida from privado.avaliar_sessao((select auth.uid()), privado.sessao_token()) a)
-  end
-$$;
+  end;
+  perform set_config('liame.sessao_ok_chave', v_chave, true);
+  perform set_config('liame.sessao_ok_valor', case when v then 't' else 'f' end, true);
+  return v;
+end $$;
 revoke all on function privado.sessao_token(), privado.sessao_teste_vigente(privado.sessao_teste),
   privado.avaliar_sessao(uuid, uuid), privado.sessao_permitida() from public;
 grant execute on function privado.sessao_token(), privado.sessao_permitida() to authenticated;
@@ -289,6 +305,18 @@ end $$;
 
 -- 4. Encerramento automático (desativar equipe, suspender entidade, desligar recurso, desmarcar) --
 
+-- I1 da 4ª auditoria: ordem única das travas. Toda operação da troca que grava em sessao_teste ou
+-- apaga em auth.sessions toma ESTA trava antes de qualquer outra (linhas de auth.sessions,
+-- sessao_teste, identidade da conta). Com isso, trocar e voltar ao mesmo tempo (duas abas) se
+-- enfileiram em vez de travar uma à outra (40P01). É reentrante na mesma transação. O logout direto
+-- do Auth só trava a própria linha de auth.sessions, depois desta, então não forma ciclo. Volume
+-- pequeno (só homologação), então uma trava única não pesa.
+create function privado.trava_troca() returns void
+language sql volatile security definer set search_path = '' as $$
+  select pg_advisory_xact_lock(hashtextextended('liame:troca', 0))
+$$;
+revoke all on function privado.trava_troca() from public;
+
 -- Apaga no Auth as sessões das sessões de teste já encerradas (as que nasceram de troca e a sessão
 -- da equipe guardada). O banco já as recusa; apagar impede renovar o token e libera o Auth.
 create function privado.revogar_sessoes_encerradas(p_ids uuid[] default null) returns integer
@@ -296,6 +324,7 @@ language plpgsql security definer set search_path = '' as $$
 declare
   v integer;
 begin
+  perform privado.trava_troca();
   delete from auth.sessions a
    where exists (select 1 from privado.sessao_teste s
                   where s.encerrada_em is not null
@@ -313,6 +342,7 @@ language plpgsql security definer set search_path = '' as $$
 declare
   v_ids uuid[];
 begin
+  perform privado.trava_troca();
   with fechadas as (
     update privado.sessao_teste s set encerrada_em = now(), motivo_encerramento = p_motivo
      where s.encerrada_em is null
@@ -335,6 +365,7 @@ revoke all on function privado.encerrar_sessoes_teste(text, uuid, text) from pub
 create function privado.limpar_sessoes_teste() returns void
 language plpgsql security definer set search_path = '' as $$
 begin
+  perform privado.trava_troca();
   update privado.sessao_teste s
      set encerrada_em = now(),
          motivo_encerramento = case
@@ -476,7 +507,8 @@ declare
   v_agora timestamptz := now();
   v_equipe uuid;
 begin
-  -- B1 da 3ª auditoria: ordem fixa das travas. Primeiro a linha da sessão de origem no Auth (a
+  perform privado.trava_troca();  -- I1 da 4ª auditoria: sempre a primeira
+  -- B1 da 3ª auditoria: depois, a linha da sessão de origem no Auth (a
   -- saída — logout — apaga essa linha: se apagou antes, a troca é recusada abaixo; se a troca
   -- chegou antes, a saída espera o fim desta transação). Depois a identidade da conta.
   perform 1 from auth.sessions a where a.id = p_sessao and a.user_id = p_solicitante for update;
@@ -528,6 +560,7 @@ begin
   if p_motivo not in ('voltou', 'saiu') or p_solicitante is null or p_sessao is null then
     raise exception 'Pedido inválido' using errcode = 'invalid_parameter_value', hint = 'pedido_invalido';
   end if;
+  perform privado.trava_troca();  -- I1 da 4ª auditoria: antes de travar sessao_teste
   select s.* into v_st from privado.sessao_teste s
     join privado.sessao_teste_conta c on c.sessao_teste_id = s.id
    where c.auth_session_id = p_sessao and c.user_id = p_solicitante
@@ -563,6 +596,7 @@ language plpgsql security definer set search_path = '' as $$
 declare
   v integer;
 begin
+  perform privado.trava_troca();
   delete from auth.sessions a
    where a.id = any (p_sessoes)
      and (exists (select 1 from privado.sessao_teste_conta c where c.auth_session_id = a.id)
@@ -577,6 +611,7 @@ end $$;
 create function public.troca_descartar_sessao(p_conta uuid, p_sessao uuid) returns boolean
 language plpgsql security definer set search_path = '' as $$
 begin
+  perform privado.trava_troca();
   delete from auth.sessions a
    where a.id = p_sessao and a.user_id = p_conta and a.created_at > now() - interval '15 minutes'
      and not exists (select 1 from privado.sessao_teste_conta c where c.auth_session_id = a.id);
@@ -685,6 +720,7 @@ begin
   end if;
   -- B3: mesma trava do gatilho conta_ficticia_exclusiva (perfil); as conferências abaixo, depois da
   -- trava, veem o que a outra operação já gravou.
+  perform privado.trava_troca();  -- I1 da 4ª auditoria: antes da trava de identidade
   perform privado.trava_identidade(p_conta);
   perform privado.limpar_sessoes_teste();
   select f.entidade_id into v_atual from privado.conta_ficticia f where f.user_id = p_conta;
