@@ -169,6 +169,10 @@ documentos internos. Por ser modelo central, só segue com plano próprio audita
 
 - Arquivos e mensagens crescem no Supabase Storage (que já roda na AWS, S3) e no Postgres; não
   é preciso sair do Supabase por volume.
+- **Decisão do Rafael (24/12/2026):** o banco continua no Supabase (produção em São Paulo). A
+  hospedagem das telas vai para o AWS Amplify em São Paulo na montagem da produção, depois das
+  melhorias de experiência. Antes, testar a compatibilidade com a versão do Next.js do Liame; se
+  não houver, contêiner na AWS ou manter Netlify/Vercel. Netlify fica de reserva por alguns dias.
 - Medir as telas mais lentas (abrir processo, Controle) com dados de volume.
 - Produção no Supabase Pro na região de São Paulo (hoje a homologação está nos EUA: cada clique
   atravessa o continente, e a região também importa para a LGPD).
