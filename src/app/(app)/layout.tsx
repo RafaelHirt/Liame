@@ -3,6 +3,7 @@ import { BuscaTopo } from "@/components/busca-topo";
 import { Marca } from "@/components/marca";
 import { type EntradaDoMenu, ListaNavegacao, Navegacao } from "@/components/navegacao";
 import { type AreaDoMenu, MenuUsuario } from "@/components/menu-usuario";
+import { FaixaTeste } from "@/components/troca/faixa-teste";
 import { eAtuante } from "@/lib/atuacao";
 import { ROTULO_PAPEL } from "@/lib/formato";
 import { ROTULO_SITUACAO } from "@/lib/painel-implantacao";
@@ -88,6 +89,9 @@ export default function LayoutApp({ children }: LayoutProps<"/">) {
         </Suspense>
       </aside>
       <div className="min-w-0">
+        <Suspense fallback={null}>
+          <FaixaTeste />
+        </Suspense>
         <header className="nao-imprimir border-b border-linha bg-cartao/70 px-6 py-3 backdrop-blur md:px-10">
           <Suspense fallback={<div className="h-10" />}>
             <Topo />

@@ -35,6 +35,8 @@ export const obterSessaoLiame = cache(async (): Promise<SessaoLiame> => {
   if (!claims?.sub) redirect("/login?volta=/liame");
 
   const { data: situacao, error } = await supabase.rpc("minha_equipe_liame");
+  // Sessão revogada (saiu em outra aba, teste encerrado): login, não tela de erro (I3 da reauditoria).
+  if (error?.hint === "sessao_encerrada" || error?.hint === "sessao_teste_encerrada") redirect("/troca/encerrada");
   if (error) throw new Error("Não foi possível conferir o acesso ao Ambiente Liame.");
   if (situacao === "nao") redirect("/liame/sem-acesso");
   if (situacao !== "ok") redirect("/liame/segundo-fator");

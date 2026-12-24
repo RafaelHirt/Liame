@@ -280,6 +280,39 @@ Senha de todos: `LiameDemo2026`.
   (`/entrada/simular`) ou equipe (`/liame/entidades/[id]/simular`, sem ver a Entrada), aviso fixo de
   dados fictícios, sem confirmação. O processo mostra a mensagem de origem só a quem confere
   (`mensagem_do_processo`).
+- Troca de usuário (`docs/PLANO-troca-de-usuario.md` v4): só homologação, desligada por padrão
+  (`privado.configuracao` 'troca_de_usuario' = true; o seed local NÃO liga; homologação hospedada só
+  com OK do Rafael; produção nunca: a Edge Function `trocar-usuario` recusa fora do projeto de
+  homologação e do Supabase local, e não está no workflow de publicação). A equipe (aal2) marca
+  contas `.liame.test` de uma entidade (`privado.conta_ficticia`, `marcar_conta_de_teste`) e entra
+  como elas em um clique; a sessão de teste dura 8 h absolutas (`privado.sessao_teste`). O
+  `session_id` do token é a fonte da verdade (`privado.avaliar_sessao`, regras a–d): conta marcada só
+  vale numa sessão registrada da sessão de teste atual e vigente; a equipe fica recusada enquanto o
+  teste está aberto. `gancho.antes_da_requisicao` (pgrst.db_pre_request) barra toda requisição da
+  API com hint `sessao_teste_encerrada`; Storage tem a policy restritiva `sessao_de_teste`, e
+  `e_equipe_liame`/`perfil_vigente`/`entidades_acesso_pleno`/`unidades_monitoradas` também conferem
+  `privado.sessao_permitida()`. A regra (b) também exige a sessão no Auth e o destino inteiro
+  (`destino_de_teste`): sair localmente revoga na hora, mesmo se o encerramento falhar. Encerrar é
+  idempotente (`troca_encerrar` devolve o estado; falha nunca vira sucesso); `limpar_sessoes_teste`
+  fecha as que já não valem e apaga no Auth as sessões dos testes encerrados. Marcar/cadastrar perfil
+  usam `privado.trava_identidade`; marcar ou desmarcar (só quando muda de fato: a função é
+  idempotente e devolve se mudou) apaga as sessões anteriores da conta. Regra (d): toda sessão com
+  `session_id` só vale se ainda existir em `auth.sessions` (hint `sessao_encerrada`; vale para todas as
+  contas, na API e no Storage). `troca_registrar` trava primeiro a linha da sessão de origem em `auth.sessions` (a saída da equipe
+  no meio da troca espera ou faz a troca ser recusada com `sem_sessao`) e confere que a sessão nova é
+  da conta. `marcar_conta_de_teste` recusa parâmetros nulos. Ordem única de travas: toda operação que grava em
+  `privado.sessao_teste` ou apaga em `auth.sessions` chama `privado.trava_troca()` antes de qualquer
+  outra trava (evita deadlock entre trocar e voltar em duas abas). `privado.sessao_permitida()` guarda o
+  resultado por consulta (GUC `liame.sessao_ok_*`, chave = início da consulta + claims), porque as
+  funções de acesso a chamam linha a linha; sem isso, listas grandes ficavam 3x mais lentas. Quem muda a própria autorização e a checa de novo no mesmo comando usa
+  `privado.avaliar_sessao()` direto. `mudar_situacao_entidade` também toma `trava_troca()` primeiro. A Edge
+  Function só entrega tokens ao servidor Next.js (segredo `TROCA_TOKEN_SERVIDOR`, cabeçalho
+  `x-liame-servidor`). Toda escrita numa sessão de teste vai para `privado.acao_teste`
+  (pessoa real só na auditoria; a tela mostra a conta fictícia): **toda tabela nova de `public`
+  precisa de `select privado.auditar_em_teste('public.<tabela>')` na migração** (o teste de banco
+  confere o inventário). Sair é sempre `signOut({ scope: "local" })` (`sairDestaSessao`; convite
+  idem): nunca o global, que derrubaria outra pessoa da equipe na mesma conta. Desligar o recurso, desativar a equipe, suspender a
+  entidade ou desmarcar a conta encerram na hora. Conta marcada não entra pelo login com senha.
 - Autuação (iniciar processo): exige área; sem área marcada, o processo fica na própria área
   (gerado, recebido e atribuído a quem iniciou). A diretoria ativa da unidade sempre recebe para conhecimento (com ou sem
   `recebe_ciencia`), salvo se já recebe para providências; demais áreas, só com `recebe_ciencia`.

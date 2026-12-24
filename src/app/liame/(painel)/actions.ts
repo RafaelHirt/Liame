@@ -250,3 +250,18 @@ export async function responderPedido(_: EstadoForm, dados: FormData): Promise<E
     mensagem: aprovar ? `Pedido aprovado: o tema entrou no catálogo com o código ${(data as { codigo: string }).codigo}.` : "Pedido recusado, com a resposta registrada.",
   };
 }
+
+/** Troca de usuário (homologação): marca ou desmarca uma conta .liame.test como conta de teste. */
+export async function marcarContaDeTeste(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
+  await obterSessaoLiame();
+  const [conta, valor] = String(dados.get("conta") ?? "").split("|");
+  const r = z.object({ conta: z.uuid(), entidade: z.uuid() }).safeParse({ conta, entidade: dados.get("entidade_id") });
+  if (!r.success || (valor !== "1" && valor !== "0")) return { mensagem: "Pedido inválido." };
+  const supabase = await criarClienteServidor();
+  const { data: mudou, error } = await supabase.rpc("marcar_conta_de_teste", { p_conta: r.data.conta, p_entidade: r.data.entidade, p_marcada: valor === "1" });
+  if (error) return { mensagem: mensagemDeErro(error) };
+  refresh();
+  // Já estava assim (outra aba, clique repetido): só atualiza a tela, sem mensagem de alteração.
+  if (mudou !== true) return null;
+  return { ok: true, mensagem: valor === "1" ? "Conta disponível para testes." : "Conta retirada dos testes." };
+}

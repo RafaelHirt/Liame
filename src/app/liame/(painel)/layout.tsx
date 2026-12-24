@@ -1,12 +1,16 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { Marca } from "@/components/marca";
 import { ListaNavegacaoLiame, NavegacaoLiame } from "@/components/navegacao-liame";
 import { iniciais } from "@/lib/formato";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
+import { criarClienteServidor } from "@/lib/supabase/server";
 import { sair } from "../../login/actions";
 
 async function Topo() {
   const s = await obterSessaoLiame();
+  // Troca de usuário (homologação): o atalho só aparece com o recurso ligado.
+  const { data: contas } = await (await criarClienteServidor()).rpc("troca_contas");
   return (
     <div className="flex items-center justify-between gap-4">
       <div className="min-w-0">
@@ -21,6 +25,11 @@ async function Topo() {
         <span className="grid size-9 place-items-center rounded-full bg-info text-xs font-semibold text-white" aria-hidden="true">
           {iniciais(s.nome)}
         </span>
+        {contas !== null && (
+          <Link href="/liame/entrar-como" className="rounded-lg px-2 py-1 text-sm font-medium text-marca hover:bg-papel">
+            Entrar como…
+          </Link>
+        )}
         <form action={sair}>
           <button type="submit" className="rounded-lg px-2 py-1 text-sm text-apagado hover:text-perigo">
             Sair

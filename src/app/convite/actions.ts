@@ -65,7 +65,8 @@ export async function aceitarConvite(entrada: { token: string; email: string; se
   const { data, error } = await supabase.rpc("aceitar_convite", { p_token: r.data.token });
   const resp = data as { ok: boolean; erro?: string; perfis?: number; aguarda_confirmacao?: boolean; entidade_ativa?: boolean } | null;
   if (error || !resp?.ok) {
-    await supabase.auth.signOut();
+    // Só a sessão aberta aqui (B2 da auditoria do PR #21): nunca derruba as outras da conta.
+    await supabase.auth.signOut({ scope: "local" });
     return { ok: false, mensagem: resp?.erro === "convite_utilizado" ? "Este convite já foi usado. Entre pela página de login." : LINK_INVALIDO };
   }
   return { ok: true, aguardaConfirmacao: Boolean(resp.aguarda_confirmacao), perfis: Number(resp.perfis ?? 0), entidadeAtiva: Boolean(resp.entidade_ativa) };
