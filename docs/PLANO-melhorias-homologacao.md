@@ -73,30 +73,65 @@ Um PR por pacote. O D pode ser dividido em dois PRs (árvore e documentos; envio
 
 ## D. Processo estilo SEI (decisão D-1)
 
-Hoje a tela do processo é uma página longa, só permite despacho e o envio fica no meio das
-informações. Proposta, seguindo a lógica do SEI:
+Hoje a tela do processo é uma página longa, só permite despacho, o editor é uma caixa de texto e o
+envio fica no meio das informações. A proposta copia a **estrutura** do SEI 4 (lida nos manuais e
+prints de telas, ver `docs/sei-referencia.md` §12), com o visual do Liame.
 
-- **Árvore à esquerda:** o número do processo no topo e os documentos em ordem, com ícone por tipo.
-  Clicar num documento mostra o conteúdo à direita. Clicar no número mostra a capa do processo
-  (dados, com quem está, prazos e andamento).
-- **Barra de ações única no topo** (ícones com nome): Incluir documento, Enviar, Retorno
-  programado, Concluir, Copiar link, Anotação, Acompanhamento especial.
-- **Incluir documento:** escolhe o tipo (Despacho, Ofício, Memorando, Informação, Documento
-  externo) e o modelo, se houver. "Documento externo" é um arquivo enviado (PDF), com data e
-  número de origem.
-- **Minuta antes de oficializar:** o documento nasce como minuta, editável só pela área que o fez.
-  Ao "Finalizar", vira oficial e nunca mais muda (a regra de imutabilidade continua valendo para
-  tudo o que foi finalizado ou enviado). A minuta pode ser excluída; o documento oficial não.
-- **Editor melhor:** área de texto do tamanho da página, com título, negrito, itálico, listas e
-  tabela simples; salva sozinho enquanto é minuta.
-- **Enviar:** uma janela só com busca de áreas, as sugeridas pelo tema já marcadas, "manter aberto
-  na minha área", retorno programado (U10) e o resumo de para onde vai antes de confirmar.
+**Tela do processo: duas colunas fixas.**
+
+- **Esquerda, a árvore:** no topo o número do processo (com botão de copiar); abaixo, os
+  documentos em ordem de inclusão, cada um com ícone do tipo, "Tipo + número + nome na árvore" e
+  a sigla da área que o gerou. Documento ainda não lido pela minha área em destaque; minuta com
+  marca "minuta". Mais de 20 documentos agrupam em pastas, mostrando sempre os últimos. Embaixo
+  da árvore: "Andamento" (histórico) e "Processos relacionados".
+- **Direita, o conteúdo:** clicar no número mostra a capa (dados, com quem está, prazos);
+  clicar num documento mostra o documento inteiro, como uma folha.
+- **Barra de ações no topo da direita**, sempre visível, ícone com nome escrito (o SEI só tem
+  ícones; nós escrevemos o nome para quem está começando). Do processo: Incluir documento,
+  Enviar, Concluir, Retorno programado, Anotação, Acompanhamento especial, Copiar link. Quando um
+  documento está selecionado, aparecem também as ações dele: Editar (só minuta da minha área),
+  Finalizar, Excluir (só minuta), Imprimir/PDF.
+
+**Incluir documento: duas etapas curtas, como no SEI.**
+
+1. Escolher o tipo: os mais usados pela área aparecem primeiro, com busca por digitação.
+   Tipos iniciais: Despacho, Ofício, Memorando, Informação, Documento externo.
+2. Uma tela só com: Texto inicial (Nenhum, Modelo da área ou Copiar de outro documento) e Nome na
+   árvore (opcional). Salvar abre o editor. Ficam de fora os campos do SEI que não servem ao
+   Liame (classificação arquivística, interessados, nível de acesso por documento).
+
+**Documento externo** (o ofício do ente, um PDF): tipo, data do documento, número (quando houver),
+nome na árvore e o arquivo. Entra direto na árvore e abre no próprio navegador.
+
+**Minuta antes de oficializar** (o mesmo ciclo do SEI, sem assinatura por enquanto): o documento
+nasce como minuta, só a área que o fez vê, edita e pode excluir. "Finalizar" torna oficial e
+visível a quem tem acesso ao processo; a partir daí nunca muda nem se apaga (regra de
+imutabilidade). Enviar o processo com minuta aberta avisa antes. Correção depois de finalizado é
+outro documento, como no SEI.
+
+**Editor:** abre na direita, do tamanho de uma folha A4, com o cabeçalho do tipo de documento já
+montado. Barra com estilos (título, parágrafo), negrito, itálico, sublinhado, listas, tabela
+simples, colar sem formatação. Salva sozinho enquanto é minuta.
+
+**Enviar: uma janela só**, igual à do SEI: campo de áreas com busca (as do tema já sugeridas e
+"mostrar áreas por onde tramitou"), "Manter aberto na minha área", "Remover anotação" e Retorno
+programado em data certa ou prazo em dias (corridos ou úteis, U10). Resumo de para onde vai antes
+de confirmar.
+
+**Controle de Processos no padrão SEI:** duas colunas, Recebidos e Gerados; número em destaque
+enquanto ninguém da área abriu (o "vermelho" do SEI); ícones de prazo, anotação e marcador na
+linha; seleção em lote para enviar ou concluir.
 
 Impacto no banco (aditivo): novos tipos de documento; situação `minuta`/`oficial` com data de
-finalização; arquivo do documento externo no Storage (com o registro de acesso já exigido pela
-LGPD). Assinatura eletrônica **não** entra aqui: o bloco de assinatura continua aguardando decisão.
+finalização; número e nome na árvore; arquivo do documento externo no Storage (com o registro de
+acesso exigido pela LGPD). Assinatura eletrônica e bloco de assinatura **não** entram aqui:
+continuam aguardando decisão própria.
 
-**D-1 (Rafael):** aprovar a minuta editável antes de finalizar e a lista de tipos de documento.
+Antes do código: esboço navegável das telas (árvore, incluir documento, editor, enviar) para o
+Rafael validar.
+
+**D-1 (Rafael):** aprovar a minuta editável antes de finalizar, a lista inicial de tipos de
+documento e o esboço das telas.
 
 ## E. Numeração e origem (decisão D-2, modelo central)
 
