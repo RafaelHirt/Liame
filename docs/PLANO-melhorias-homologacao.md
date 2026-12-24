@@ -22,7 +22,7 @@ o processo como uma árvore de documentos. Cada mudança abaixo é medida assim:
 | A. Ajustes rápidos | C1, C4, C6, C7, C16, U4, U15 | pequeno | não | só validação |
 | B. Implantação clara | C5, C8–C15, C17–C20 | médio | pouco (aditivo) | A |
 | C. Uso diário simples | U1–U3, U10, U13, U16–U19 | médio | pouco (aditivo) | A |
-| D. Processo estilo SEI | U6–U9 | grande | sim (aditivo) | decisão D-1 |
+| D. Processo estilo SEI | U6–U9 | grande | sim (aditivo) | decisões D-1 e D-3 |
 | E. Numeração e origem | U11, U12 | grande | sim (modelo central) | decisão D-2 |
 | F. Desempenho | U5 | médio | não | Supabase Pro |
 
@@ -71,67 +71,76 @@ Um PR por pacote. O D pode ser dividido em dois PRs (árvore e documentos; envio
 | U18 "Com quem está" | Pouco legível no Controle. | Coluna com as siglas das áreas onde está aberto e um ícone de prazo; passar o mouse mostra o nome completo. |
 | U19 Ordenar | Ordem fixa. | Ordenar por "Mais recentes" ou "Vence primeiro"; a escolha fica lembrada. |
 
-## D. Processo estilo SEI (decisão D-1)
+## D. Processo estilo SEI (decisões D-1 e D-3)
 
 Hoje a tela do processo é uma página longa, só permite despacho, o editor é uma caixa de texto e o
-envio fica no meio das informações. A proposta copia a **estrutura** do SEI 4 (lida nos manuais e
-prints de telas, ver `docs/sei-referencia.md` §12), com o visual do Liame.
+envio fica no meio das informações. A proposta copia a **estrutura** do SEI 4 (manuais e prints
+de telas em `docs/sei-referencia.md` §12, e a observação do SEI real feita pelo Rafael com outro
+Claude em 24/12/2026), com o visual do Liame. Desenho clicável com dados fictícios:
+[Liame · telas novas com a engrenagem do SEI](https://claude.ai/artifact/CrHdhJUfo8V1wX79BAYSGc).
 
-**Tela do processo: duas colunas fixas.**
+**1. Tela do processo**
 
-- **Esquerda, a árvore:** no topo o número do processo (com botão de copiar); abaixo, os
-  documentos em ordem de inclusão, cada um com ícone do tipo, "Tipo + número + nome na árvore" e
-  a sigla da área que o gerou. Documento ainda não lido pela minha área em destaque; minuta com
-  marca "minuta". Mais de 20 documentos agrupam em pastas, mostrando sempre os últimos. Embaixo
-  da árvore: "Andamento" (histórico) e "Processos relacionados".
-- **Direita, o conteúdo:** clicar no número mostra a capa (dados, com quem está, prazos);
-  clicar num documento mostra o documento inteiro, como uma folha.
-- **Barra de ações no topo da direita**, sempre visível, ícone com nome escrito (o SEI só tem
-  ícones; nós escrevemos o nome para quem está começando). Do processo: Incluir documento,
-  Enviar, Concluir, Retorno programado, Anotação, Acompanhamento especial, Copiar link. Quando um
-  documento está selecionado, aparecem também as ações dele: Editar (só minuta da minha área),
-  Finalizar, Excluir (só minuta), Imprimir/PDF.
+- Cabeçalho: número do processo, ofício de origem, assunto; à direita, prazo do órgão, com quem
+  está e "você está em" (a área).
+- **Árvore à esquerda, invertida:** o documento mais recente em cima e o que abriu o processo
+  embaixo, marcado "Raiz: abertura do processo". Cada documento guarda seu número de ordem
+  (1, 2, 3…), então inverter não atrapalha citar. Botão "Mais recente em cima / Mais antigo em
+  cima" para quem prefere a ordem do SEI. Cada item: tipo e nome, área que gerou, data e hora,
+  e a situação quando houver (minuta, aguardando assinatura). Processos grandes agrupam em
+  pastas de 20, só a mais recente aberta. Embaixo: Consultar andamento, Processos relacionados,
+  Anotação da área.
+- **Direita:** o documento selecionado como uma folha; no número do processo, a capa.
+- **Barra de ações com nome escrito**, sempre visível: Incluir documento, Enviar, Atribuir, Dar
+  ciência, Concluir na área, Gerar PDF (e Assinar / Pôr em bloco, ver D-3). "Enviar" abre ao
+  lado, sem esconder o documento.
 
-**Incluir documento: duas etapas curtas, como no SEI.**
+**2. Controle de Processos**
 
-1. Escolher o tipo: os mais usados pela área aparecem primeiro, com busca por digitação.
-   Tipos iniciais: Despacho, Ofício, Memorando, Informação, Documento externo.
-2. Uma tela só com: Texto inicial (Nenhum, Modelo da área ou Copiar de outro documento) e Nome na
-   árvore (opcional). Salvar abre o editor. Ficam de fora os campos do SEI que não servem ao
-   Liame (classificação arquivística, interessados, nível de acesso por documento).
+- Uma lista com filtros rápidos: Todos, Recebidos, Gerados, Meus, Vencidos ou até 3 dias (com a
+  quantidade em cada um), busca por número, ofício ou assunto e "Iniciar processo".
+- Colunas: processo, assunto (com a última novidade embaixo, ex.: "Documento novo da GEFIN"),
+  origem, responsável e prazo do órgão em data e em dias ("vencido há 2 dias", "em 4 dias").
+- Em negrito o que ninguém da área abriu ainda; abrir registra o recebimento (o "vermelho" do SEI).
+- Seleção em lote: Enviar, Atribuir, Incluir documento, Marcador, Anotar, Concluir.
 
-**Documento externo** (o ofício do ente, um PDF): tipo, data do documento, número (quando houver),
-nome na árvore e o arquivo. Entra direto na árvore e abre no próprio navegador.
+**3. Incluir documento: dados e editor na mesma tela**
 
-**Minuta antes de oficializar** (o mesmo ciclo do SEI, sem assinatura por enquanto): o documento
-nasce como minuta, só a área que o fez vê, edita e pode excluir. "Finalizar" torna oficial e
-visível a quem tem acesso ao processo; a partir daí nunca muda nem se apaga (regra de
-imutabilidade). Enviar o processo com minuta aberta avisa antes. Correção depois de finalizado é
-outro documento, como no SEI.
+- Esquerda: tipo de documento em botões (Ofício, Despacho, Memorando, Relatório, Nota técnica,
+  Parecer, Ata, Arquivo externo), "Começar de" (em branco, modelo da área ou outro documento),
+  Nome na árvore, Destinatário e Quem pode ler (áreas por onde o processo passou, ou só a minha
+  área e a diretoria).
+- Direita: o editor do tamanho de uma folha, com o cabeçalho da unidade já montado; barra com
+  negrito, itálico, sublinhado, lista, tabela, texto padrão e **Citar documento do processo**
+  (insere o link "Ofício nº 2.184/2026 (documento 1)").
+- Topo: Voltar ao processo, Salvar minuta (e Pôr em bloco / Assinar, ver D-3).
+- **Arquivo externo** (PDF do ente, planilha): tipo, data, número, nome na árvore e o arquivo;
+  abre no navegador.
 
-**Editor:** abre na direita, do tamanho de uma folha A4, com o cabeçalho do tipo de documento já
-montado. Barra com estilos (título, parágrafo), negrito, itálico, sublinhado, listas, tabela
-simples, colar sem formatação. Salva sozinho enquanto é minuta.
+**4. Minuta antes de oficializar.** O documento nasce como minuta: só a área que o fez vê, edita
+e exclui. Ao oficializar (Finalizar, ou Assinar se D-3 for aprovado) passa a ser visível a quem
+pode ler e nunca mais muda nem se apaga. Correção depois disso é outro documento, como no SEI.
 
-**Enviar: uma janela só**, igual à do SEI: campo de áreas com busca (as do tema já sugeridas e
-"mostrar áreas por onde tramitou"), "Manter aberto na minha área", "Remover anotação" e Retorno
-programado em data certa ou prazo em dias (corridos ou úteis, U10). Resumo de para onde vai antes
-de confirmar.
+**5. Enviar:** painel ao lado com busca de áreas (as do tema sugeridas e "áreas por onde
+tramitou"), manter aberto na minha área, remover anotação e retorno programado em data ou dias
+corridos/úteis (U10).
 
-**Controle de Processos no padrão SEI:** duas colunas, Recebidos e Gerados; número em destaque
-enquanto ninguém da área abriu (o "vermelho" do SEI); ícones de prazo, anotação e marcador na
-linha; seleção em lote para enviar ou concluir.
+**6. Blocos de assinatura (D-3):** lista de blocos recebidos, enviados e devolvidos, com quantos
+faltam assinar; ao abrir um bloco, os documentos com caixa de seleção, "Assinar N" e "Devolver".
 
-Impacto no banco (aditivo): novos tipos de documento; situação `minuta`/`oficial` com data de
-finalização; número e nome na árvore; arquivo do documento externo no Storage (com o registro de
-acesso exigido pela LGPD). Assinatura eletrônica e bloco de assinatura **não** entram aqui:
-continuam aguardando decisão própria.
+Impacto no banco (aditivo): novos tipos de documento; situação minuta/oficial; número de ordem,
+nome na árvore, destinatário e quem pode ler; arquivo externo no Storage (com o registro de
+acesso exigido pela LGPD); recebimento por área. Bloco e assinatura só se D-3 for aprovado.
 
-Antes do código: esboço navegável das telas (árvore, incluir documento, editor, enviar) para o
-Rafael validar.
+**Ordem dentro do D:** primeiro a tela do processo, a árvore e o Controle (não dependem de função
+nova); depois incluir documento, minuta e arquivo externo; por último, se aprovado, blocos e
+assinatura.
 
-**D-1 (Rafael):** aprovar a minuta editável antes de finalizar, a lista inicial de tipos de
-documento e o esboço das telas.
+**D-1 (Rafael):** aprovar o desenho das telas 1 a 5, a minuta e a lista de tipos de documento.
+
+**D-3 (Rafael):** assinatura eletrônica e blocos de assinatura entram agora ou depois? É
+funcionalidade nova (já estava aguardando decisão) e precisa definir o que vale como assinatura
+(senha do Liame com segundo fator, ou certificado digital).
 
 ## E. Numeração e origem (decisão D-2, modelo central)
 
@@ -158,6 +167,8 @@ documentos internos. Por ser modelo central, só segue com plano próprio audita
 
 ## F. Desempenho
 
+- Arquivos e mensagens crescem no Supabase Storage (que já roda na AWS, S3) e no Postgres; não
+  é preciso sair do Supabase por volume.
 - Medir as telas mais lentas (abrir processo, Controle) com dados de volume.
 - Produção no Supabase Pro na região de São Paulo (hoje a homologação está nos EUA: cada clique
   atravessa o continente, e a região também importa para a LGPD).
@@ -167,13 +178,13 @@ documentos internos. Por ser modelo central, só segue com plano próprio audita
 
 1. A (logo após a validação).
 2. B e C em paralelo, um PR cada.
-3. D depois da decisão D-1, com esboço de telas antes do código.
+3. D depois da decisão D-1 (desenho já feito), blocos e assinatura só com D-3.
 4. E depois da decisão D-2, com plano próprio.
 5. F junto com a contratação do Supabase Pro.
 
 ## Fora deste plano
 
-Envio de e-mail e WhatsApp, e-mail real de entrada, OCR, assinatura eletrônica, Fase 3 e
+Envio de e-mail e WhatsApp, e-mail real de entrada, OCR, Fase 3 e
 planilha de pessoas continuam dependendo de decisão própria.
 
 ## Perguntas para a auditoria do Codex
