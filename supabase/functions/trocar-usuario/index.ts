@@ -6,10 +6,11 @@
 //   { "acao": "encerrar", "motivo": "voltou" | "saiu" } → encerra a sessão de teste e limpa.
 // O link de uso único nunca sai daqui (nem vai para log); erros são genéricos. Recusa fora do
 // projeto de homologação (I3). NUNCA publicar em produção. SUPABASE_URL e as chaves o Supabase
-// injeta; não há segredo próprio.
+// injeta; o único segredo próprio é TROCA_TOKEN_SERVIDOR (I2 da auditoria do PR #21), o mesmo do
+// servidor Next.js, enviado no cabeçalho x-liame-servidor: sem ele, nenhum token sai daqui.
 
 import { createClient } from "npm:@supabase/supabase-js@2.121.0";
-import { type DepsTroca, encerrar, entrar, projetoPermitido, type QuemPede } from "../_shared/troca.ts";
+import { type DepsTroca, encerrar, entrar, projetoPermitido, type QuemPede, servidorAutorizado } from "../_shared/troca.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SEM_SESSAO = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false };
@@ -23,17 +24,20 @@ function chavePublica() {
 function chaveServico() {
   return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}").default ?? "";
 }
-function sessaoDoToken(token: string): string {
+function claims(token: string): Record<string, unknown> {
   const parte = token.split(".")[1] ?? "";
-  const json = JSON.parse(atob(parte.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(parte.length / 4) * 4, "=")));
-  return String(json.session_id ?? "");
+  return JSON.parse(atob(parte.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(parte.length / 4) * 4, "=")));
 }
+const sessaoDoToken = (token: string) => String(claims(token).session_id ?? "");
 const dica = (e: { hint?: string | null } | null) => (e?.hint && /^[a-z_]+$/.test(e.hint) ? e.hint : "falha");
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return resposta({ ok: false, erro: "metodo" }, 405);
   const url = Deno.env.get("SUPABASE_URL") ?? "";
   if (!projetoPermitido(url)) return resposta({ ok: false, erro: "ambiente" }, 403);
+  if (!servidorAutorizado(req.headers.get("x-liame-servidor"), Deno.env.get("TROCA_TOKEN_SERVIDOR"))) {
+    return resposta({ ok: false, erro: "sem_permissao" }, 401);
+  }
   const token = req.headers.get("Authorization") ?? "";
   if (!token.startsWith("Bearer ")) return resposta({ ok: false, erro: "sem_sessao" }, 401);
   let corpo: { acao?: unknown; conta?: unknown; motivo?: unknown } = {};
@@ -51,6 +55,19 @@ Deno.serve(async (req) => {
       const { data, error } = await usuario.rpc("troca_quem_pede");
       const q = data as QuemPede | null;
       return error || !q?.user_id || !q?.sessao ? null : q;
+    },
+    async identificar() {
+      // Direto no Auth: valida o token e a existência da sessão (a API de dados já recusaria uma
+      // sessão de teste vencida). 401/403/404 = a sessão não existe mais; outra falha lança.
+      const jwt = token.slice("Bearer ".length);
+      const r = await fetch(`${url}/auth/v1/user`, { headers: { apikey: chavePublica(), Authorization: `Bearer ${jwt}` } });
+      if ([401, 403, 404].includes(r.status)) return null;
+      if (!r.ok) throw new Error("auth");
+      const u = (await r.json()) as { id?: string };
+      const c = claims(jwt);
+      const sessao = String(c.session_id ?? "");
+      if (!u.id || u.id !== c.sub || !UUID.test(sessao)) return null;
+      return { user_id: u.id, sessao, aal: String(c.aal ?? "") };
     },
     async conferir(q, conta) {
       const { error } = await servico.rpc("troca_conferir", { p_solicitante: q.user_id, p_sessao: q.sessao, p_aal: q.aal, p_conta: conta });
@@ -78,9 +95,17 @@ Deno.serve(async (req) => {
       const r = data as { vence_em: string; anterior: string };
       return { ok: true, vence_em: r.vence_em, anterior: r.anterior };
     },
+    async descartar(nova, conta) {
+      // Revoga pelo Auth só esta sessão; depois confere no banco (e apaga, se ainda estiver lá).
+      await servico.auth.admin.signOut(nova.access_token, "local").catch(() => undefined);
+      const { data, error } = await servico.rpc("troca_descartar_sessao", { p_conta: conta, p_sessao: nova.sessao });
+      return !error && data === true;
+    },
     async encerrar(q, motivo) {
       const { data, error } = await servico.rpc("troca_encerrar", { p_solicitante: q.user_id, p_sessao: q.sessao, p_motivo: motivo });
-      return error ? [] : ((data as string[] | null) ?? []);
+      const r = data as { estado?: string; sessoes?: string[] } | null;
+      if (error || !r?.estado || !Array.isArray(r.sessoes)) throw new Error("encerrar");
+      return r as Awaited<ReturnType<DepsTroca["encerrar"]>>;
     },
     async apagar(sessoes) {
       const { error } = await servico.rpc("troca_apagar_sessoes", { p_sessoes: sessoes });
@@ -96,7 +121,8 @@ Deno.serve(async (req) => {
       return resposta(r, r.ok ? 200 : r.erro === "sem_sessao" ? 401 : 409);
     }
     if (corpo.acao === "encerrar" && (corpo.motivo === "voltou" || corpo.motivo === "saiu")) {
-      return resposta(await encerrar(deps, corpo.motivo));
+      const r = await encerrar(deps, corpo.motivo);
+      return resposta(r, r.ok ? 200 : 503);
     }
     return resposta({ ok: false, erro: "pedido_invalido" }, 400);
   } catch (e) {

@@ -139,19 +139,27 @@ test("equipe marca as contas, entra como protocolo, troca para a área e volta c
   // A área abre um processo: o acesso fica ligado à pessoa real da equipe (só na auditoria).
   await page.goto(`/processos/${METAS}`);
   await expect(page.getByRole("main").getByText(/Seu acesso a este documento foi registrado/).first()).toBeVisible();
-  const acoes = await banco<{ tabela: string; equipe_user_id: string }>(
-    `select distinct a.tabela, s.equipe_user_id from privado.acao_teste a join privado.sessao_teste s on s.id = a.sessao_teste_id
-      where s.equipe_user_id = $1`,
+  // O acesso fica na conta fictícia (o que a tela mostra); a pessoa real só na auditoria (S1).
+  const acessos = await banco<{ user_id: string; processo_id: string; equipe_user_id: string }>(
+    `select d.user_id, doc.processo_id, s.equipe_user_id
+       from privado.acao_teste a
+       join privado.sessao_teste s on s.id = a.sessao_teste_id
+       join public.acesso_documento d on d.id::text = a.linha_id
+       join public.documento doc on doc.id = d.documento_id
+      where a.tabela = 'acesso_documento' and s.equipe_user_id = $1`,
     [ids.equipe],
   );
-  expect(acoes.map((a) => a.tabela)).toContain("acesso_documento");
+  expect(acessos.length).toBeGreaterThan(0);
+  for (const a of acessos) expect(a).toEqual({ user_id: ids.area, processo_id: METAS, equipe_user_id: ids.equipe });
   const registro = await banco("select autor_tipo from registro_administrativo where autor = $1 and operacao = 'entrar_como_conta_de_teste'", [ids.equipe]);
   expect(registro).toHaveLength(2);
 
-  // Voltar para mim: login da equipe com o e-mail preenchido e o segundo fator de novo.
+  // Voltar para mim: login da equipe com o e-mail preenchido (fora da URL: I4) e o segundo fator de novo.
   await faixa(page).getByRole("button", { name: "Voltar para mim" }).click();
   await expect(page).toHaveURL(/\/login\?/);
   await expect(page.getByLabel("E-mail")).toHaveValue(EQUIPE);
+  expect(page.url()).not.toContain(encodeURIComponent(EQUIPE));
+  expect(page.url()).not.toContain("liame.test");
   await page.getByLabel("Senha").fill(SENHA);
   await page.getByRole("button", { name: "Entrar" }).click();
   await segundoFator(page);
@@ -159,9 +167,16 @@ test("equipe marca as contas, entra como protocolo, troca para a área e volta c
     .toEqual([{ motivo_encerramento: "voltou" }]);
 });
 
-test("conta de teste não entra pelo login com senha", async ({ page }) => {
-  await login(page, PROTOCOLO.email);
-  await expect(page).toHaveURL(/\/login\?erro=teste-encerrado/);
+test("conta de teste não entra pelo login com senha e a sessão aberta é apagada (I3)", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("E-mail").fill(PROTOCOLO.email);
+  await page.getByLabel("Senha").fill(SENHA);
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "conta de teste" })).toHaveText(
+    "Esta é uma conta de teste da homologação: ela só entra pelo “Entrar como…” da equipe Liame.",
+  );
+  await expect(page).toHaveURL(/\/login$/);
+  expect(await banco("select count(*)::int as n from auth.sessions where user_id = $1", [ids.protocolo])).toEqual([{ n: 0 }]);
 });
 
 test("recurso desligado durante o teste: a próxima ação leva ao login da equipe", async ({ page }) => {
@@ -180,4 +195,47 @@ test("recurso desligado durante o teste: a próxima ação leva ao login da equi
   }
   expect(await banco("select count(*)::int as n from privado.sessao_teste where equipe_user_id = $1 and motivo_encerramento = 'recurso_desligado'", [ids.equipe]))
     .toEqual([{ n: 1 }]);
+});
+
+test("duas sessões da equipe na mesma conta: com a consulta falhando, a faixa continua e sair não derruba a outra (B2, I5)", async ({ page, browser }) => {
+  await login(page, EQUIPE);
+  await segundoFator(page);
+  await page.goto("/liame/entrar-como");
+  await page.getByRole("button", { name: `Entrar como ${PROTOCOLO.nome}` }).click();
+  await expect(faixa(page)).toContainText(`Você está como ${PROTOCOLO.nome}`);
+
+  const outro = await browser.newContext();
+  try {
+    const b = await outro.newPage();
+    await login(b, EQUIPE);
+    await segundoFator(b);
+    await b.goto("/liame/entrar-como");
+    await b.getByRole("button", { name: `Entrar como ${PROTOCOLO.nome}` }).click();
+    await expect(faixa(b)).toContainText(`Você está como ${PROTOCOLO.nome}`);
+
+    // A consulta da faixa e do sair passa a falhar (permissão retirada só durante o teste).
+    await banco("revoke execute on function public.minha_sessao_teste() from authenticated");
+    try {
+      await page.reload();
+      await expect(faixa(page)).toContainText("Você está numa sessão de teste");
+      await page.getByTestId("menu-usuario").click();
+      await page.getByRole("menuitem", { name: "Sair" }).click();
+      await expect(page).toHaveURL(/\/login$/);
+    } finally {
+      await banco("grant execute on function public.minha_sessao_teste() to authenticated");
+    }
+    // A outra sessão segue, com a faixa completa.
+    await b.reload();
+    await expect(faixa(b)).toContainText(`Você está como ${PROTOCOLO.nome}`);
+    const sessoes = await banco<{ motivo_encerramento: string | null }>(
+      "select motivo_encerramento from privado.sessao_teste where equipe_user_id = $1 order by iniciada_em desc limit 2",
+      [ids.equipe],
+    );
+    // A mais recente (a outra sessão) segue aberta; a que saiu foi encerrada.
+    expect(sessoes).toEqual([{ motivo_encerramento: null }, { motivo_encerramento: "saiu" }]);
+    await faixa(b).getByRole("button", { name: "Voltar para mim" }).click();
+    await expect(b).toHaveURL(/\/login\?/);
+  } finally {
+    await outro.close();
+  }
 });

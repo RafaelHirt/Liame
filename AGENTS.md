@@ -291,11 +291,17 @@ Senha de todos: `LiameDemo2026`.
   teste está aberto. `gancho.antes_da_requisicao` (pgrst.db_pre_request) barra toda requisição da
   API com hint `sessao_teste_encerrada`; Storage tem a policy restritiva `sessao_de_teste`, e
   `e_equipe_liame`/`perfil_vigente`/`entidades_acesso_pleno`/`unidades_monitoradas` também conferem
-  `privado.sessao_permitida()`. Toda escrita numa sessão de teste vai para `privado.acao_teste`
+  `privado.sessao_permitida()`. A regra (b) também exige a sessão no Auth e o destino inteiro
+  (`destino_de_teste`): sair localmente revoga na hora, mesmo se o encerramento falhar. Encerrar é
+  idempotente (`troca_encerrar` devolve o estado; falha nunca vira sucesso); `limpar_sessoes_teste`
+  fecha as que já não valem e apaga no Auth as sessões dos testes encerrados. Marcar/cadastrar perfil
+  usam `privado.trava_identidade`; marcar ou desmarcar apaga as sessões anteriores da conta. A Edge
+  Function só entrega tokens ao servidor Next.js (segredo `TROCA_TOKEN_SERVIDOR`, cabeçalho
+  `x-liame-servidor`). Toda escrita numa sessão de teste vai para `privado.acao_teste`
   (pessoa real só na auditoria; a tela mostra a conta fictícia): **toda tabela nova de `public`
   precisa de `select privado.auditar_em_teste('public.<tabela>')` na migração** (o teste de banco
-  confere o inventário). Encerrar (voltar/sair) apaga só as sessões daquela sessão de teste, nunca
-  `signOut()` global (`encerrarTeste`, `sair`). Desligar o recurso, desativar a equipe, suspender a
+  confere o inventário). Sair é sempre `signOut({ scope: "local" })` (`sairDestaSessao`; convite
+  idem): nunca o global, que derrubaria outra pessoa da equipe na mesma conta. Desligar o recurso, desativar a equipe, suspender a
   entidade ou desmarcar a conta encerram na hora. Conta marcada não entra pelo login com senha.
 - Autuação (iniciar processo): exige área; sem área marcada, o processo fica na própria área
   (gerado, recebido e atribuído a quem iniciou). A diretoria ativa da unidade sempre recebe para conhecimento (com ou sem

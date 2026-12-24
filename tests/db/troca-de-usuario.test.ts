@@ -5,9 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { conectar, ID } from "./helpers";
 
 // Troca de usuário na homologação (plano v4, docs/PLANO-troca-de-usuario.md). Contas e sessões
-// fictícias. As sessões do Supabase são simuladas por identificadores (a regra só olha o
-// session_id do token); o bloco final usa a API de verdade (PostgREST) para provar a checagem
-// antes de toda requisição (pgrst.db_pre_request).
+// fictícias. As sessões do Supabase são simuladas (linhas em auth.sessions criadas na transação
+// do teste); o bloco final usa a API de verdade (PostgREST, Auth, Storage e a Edge Function) para
+// provar a checagem antes de toda requisição (pgrst.db_pre_request) e a revogação.
 
 const EQUIPE = "50000000-0000-4000-8000-000000000009"; // implantacao@liame.test (seed)
 const CARLOS = ID.usuario.carlos; // HMTJ
@@ -95,6 +95,8 @@ async function marcar(conta: string, entidade: string = HMTJ) {
 /** Começa (equipe → conta) ou troca (conta atual → outra) como a Edge Function faz. */
 async function trocar(solicitante: string, sessao: string, aal: string, conta: string) {
   const nova = randomUUID();
+  // A sessão nova existe no Auth (a Edge Function a cria antes de registrar).
+  await dono("insert into auth.sessions (id, user_id) values ($1, $2)", [nova, conta]);
   const [r] = await servico("select public.troca_registrar($1, $2, $3, $4, $5) as r", [solicitante, sessao, aal, conta, nova]);
   return { nova, ...(r!.r as { sessao_teste: string; vence_em: string; anterior: string }) };
 }
@@ -286,19 +288,22 @@ describe("duas pessoas da equipe na mesma conta fictícia", () => {
       const outra = await outraEquipe();
       const t2 = await trocar(outra, randomUUID(), "aal2", CARLOS);
       expect(t2.sessao_teste).not.toBe(t1.sessao_teste);
-      // Sessões do Auth (fictícias) para provar a limpeza individual.
+      // Uma sessão comum da conta (fictícia) para provar que a limpeza é individual.
       const comum = randomUUID();
-      for (const id of [t1.nova, t2.nova, comum]) await dono("insert into auth.sessions (id, user_id) values ($1, $2)", [id, CARLOS]);
+      await dono("insert into auth.sessions (id, user_id) values ($1, $2)", [comum, CARLOS]);
 
       const [r] = await servico("select public.troca_encerrar($1, $2, 'voltou') as s", [CARLOS, t1.nova]);
-      expect(new Set(r!.s as string[])).toEqual(new Set([t1.nova, se1]));
+      const enc = r!.s as { estado: string; sessoes: string[] };
+      expect(enc.estado).toBe("encerrada");
+      expect(new Set(enc.sessoes)).toEqual(new Set([t1.nova, se1]));
       await recusada({ sub: CARLOS, sessao: t1.nova });
       expect(await passa({ sub: CARLOS, sessao: t2.nova })).toBe(t2.sessao_teste);
-
-      const [n] = await servico("select public.troca_apagar_sessoes($1::uuid[]) as n", [[t1.nova, comum]]);
-      expect(n).toEqual({ n: 1 });
-      expect((await dono("select id from auth.sessions where id = any($1::uuid[]) order by id", [[t1.nova, t2.nova, comum]])).map((x) => x.id).sort())
+      // O encerramento já apagou no Auth as sessões daquele teste; a outra pessoa e a sessão comum seguem.
+      expect((await dono("select id from auth.sessions where id = any($1::uuid[])", [[t1.nova, t2.nova, comum]])).map((x) => x.id).sort())
         .toEqual([t2.nova, comum].sort());
+      // A limpeza pela Edge Function não alcança sessão que não nasceu de troca.
+      const [n] = await servico("select public.troca_apagar_sessoes($1::uuid[]) as n", [[comum]]);
+      expect(n).toEqual({ n: 0 });
     });
   });
 });
@@ -318,8 +323,12 @@ describe("auditoria das ações", () => {
       const t = await trocar(EQUIPE, randomUUID(), "aal2", CARLOS);
       await dono("select set_config('liame.sessao_teste', $1, true)", [t.sessao_teste]);
       await dono("insert into public.feriado (entidade_id, data, descricao) values ($1, '2031-01-02', 'Feriado fictício')", [HMTJ]);
-      const [m] = await dono("select id from public.marcador where entidade_id = $1 limit 1", [HMTJ]);
-      if (m) await dono("insert into public.processo_marcador (processo_id, marcador_id) values ($1, $2) on conflict do nothing", [ID.processo.METAS, m.id]);
+      // Marcador criado pelo próprio teste (S1): a chave composta sempre é exercitada.
+      const [m] = await dono(
+        "insert into public.marcador (entidade_id, area_id, nome, cor) values ($1, $2, 'Marcador fictício do teste', (enum_range(null::public.cor_marcador))[1]) returning id",
+        [HMTJ, ID.area.HEAL_GEMOD],
+      );
+      await dono("insert into public.processo_marcador (entidade_id, processo_id, area_id, marcador_id) values ($1, $2, $3, $4)", [HMTJ, ID.processo.METAS, ID.area.HEAL_GEMOD, m!.id]);
       await dono("select set_config('liame.sessao_teste', '', true)");
       await dono("insert into public.feriado (entidade_id, data, descricao) values ($1, '2031-01-03', 'Fora do teste (fictício)')", [HMTJ]);
       const acoes = await dono(
@@ -328,7 +337,7 @@ describe("auditoria das ações", () => {
         [t.sessao_teste],
       );
       expect(acoes[0]).toMatchObject({ tabela: "feriado", operacao: "insert", equipe_user_id: EQUIPE });
-      if (m) expect(acoes.find((a) => a.tabela === "processo_marcador")?.linha_id).toBe(`${ID.processo.METAS}/${m.id}`);
+      expect(acoes.find((a) => a.tabela === "processo_marcador")?.linha_id).toBe(`${ID.processo.METAS}/${m!.id}`);
       expect(acoes.filter((a) => a.tabela === "feriado")).toHaveLength(1);
     });
   });
@@ -366,6 +375,167 @@ describe("telas", () => {
       const [comum] = await com({ sub: ID.usuario.marta }, "select public.troca_contas() as l, public.minha_sessao_teste() as m");
       expect(comum).toEqual({ l: null, m: null });
     });
+  });
+});
+
+describe("revogação e recuperação (auditoria do PR #21)", () => {
+  it("B1: sessão assumida que saiu do Auth é recusada na hora; a limpeza fecha o teste como sessão revogada", async () => {
+    await cenario(async () => {
+      await marcar(CARLOS);
+      const t = await trocar(EQUIPE, randomUUID(), "aal2", CARLOS);
+      expect(await passa({ sub: CARLOS, sessao: t.nova })).toBe(t.sessao_teste);
+      // Saída local (o Auth apaga a sessão) com o encerramento do teste falhando: o token já não vale.
+      await dono("delete from auth.sessions where id = $1", [t.nova]);
+      await recusada({ sub: CARLOS, sessao: t.nova });
+      const [nao] = await com({ sub: CARLOS, sessao: t.nova }, "select privado.sessao_permitida() as p");
+      expect(nao).toEqual({ p: false });
+      await dono("select privado.limpar_sessoes_teste()");
+      expect(await dono("select motivo_encerramento from privado.sessao_teste where id = $1", [t.sessao_teste]))
+        .toEqual([{ motivo_encerramento: "sessao_revogada" }]);
+    });
+  });
+
+  it("B1: encerrar é idempotente e diz o que aconteceu", async () => {
+    await cenario(async () => {
+      await marcar(CARLOS);
+      await marcar(JULIANA);
+      const se = randomUUID();
+      const t1 = await trocar(EQUIPE, se, "aal2", CARLOS);
+      const t2 = await trocar(CARLOS, t1.nova, "aal1", JULIANA);
+      const enc = async (conta: string, sessao: string) =>
+        (await servico("select public.troca_encerrar($1, $2, 'voltou') as r", [conta, sessao]))[0]!.r as { estado: string; sessoes: string[] };
+      expect(await enc(CARLOS, t1.nova)).toEqual({ estado: "nao_atual", sessoes: [t1.nova] });
+      expect(await enc(ID.usuario.marta, randomUUID())).toEqual({ estado: "nao_e_teste", sessoes: [] });
+      const primeira = await enc(JULIANA, t2.nova);
+      expect(primeira.estado).toBe("encerrada");
+      expect(new Set(primeira.sessoes)).toEqual(new Set([t1.nova, t2.nova, se]));
+      expect((await enc(JULIANA, t2.nova)).estado).toBe("ja_encerrada");
+      expect(await dono("select count(*)::int as n from public.registro_administrativo where operacao = 'encerrar_teste' and depois ->> 'sessao_teste' = $1", [t1.sessao_teste]))
+        .toEqual([{ n: 1 }]);
+    });
+  });
+
+  it("I1: descartar apaga só a sessão nova sem vínculo, da conta informada", async () => {
+    await cenario(async () => {
+      await marcar(CARLOS);
+      const solta = randomUUID();
+      const outraConta = randomUUID();
+      await dono("insert into auth.sessions (id, user_id, created_at) values ($1, $2, now()), ($3, $4, now())", [solta, CARLOS, outraConta, JULIANA]);
+      const t = await trocar(EQUIPE, randomUUID(), "aal2", CARLOS);
+      const descartar = async (conta: string, sessao: string) =>
+        (await servico("select public.troca_descartar_sessao($1, $2) as ok", [conta, sessao]))[0]!.ok;
+      expect(await descartar(CARLOS, outraConta)).toBe(false); // de outra conta: fica
+      expect(await descartar(CARLOS, t.nova)).toBe(false); // já registrada: fica
+      expect(await descartar(CARLOS, solta)).toBe(true);
+      expect(await dono("select id from auth.sessions where id = any($1::uuid[]) order by id", [[solta, outraConta, t.nova]]))
+        .toHaveLength(2);
+      await expect(com(equipe(randomUUID()), "select public.troca_descartar_sessao($1, $2)", [CARLOS, t.nova])).rejects.toMatchObject({ code: "42501" });
+    });
+  });
+
+  it("I1: encerramento automático e vencimento apagam no Auth as sessões do teste", async () => {
+    await cenario(async () => {
+      await marcar(CARLOS);
+      await marcar(JULIANA);
+      const se1 = randomUUID();
+      await dono("insert into auth.sessions (id, user_id) values ($1, $2)", [se1, EQUIPE]);
+      const t1 = await trocar(EQUIPE, se1, "aal2", CARLOS);
+      await com(equipe(randomUUID()), "select public.mudar_situacao_entidade($1, 'suspensa', 'Suspensão fictícia para o teste')", [HMTJ]);
+      expect(await dono("select count(*)::int as n from auth.sessions where id = any($1::uuid[])", [[t1.nova, se1]])).toEqual([{ n: 0 }]);
+    });
+    await cenario(async () => {
+      await marcar(CARLOS);
+      const t = await trocar(EQUIPE, randomUUID(), "aal2", CARLOS);
+      // Vence (relógio simulado: o teste começou há 9 horas).
+      await dono("alter table privado.sessao_teste disable trigger protege");
+      await dono("update privado.sessao_teste set iniciada_em = iniciada_em - interval '9 hours', vence_em = vence_em - interval '9 hours' where id = $1", [t.sessao_teste]);
+      await dono("alter table privado.sessao_teste enable trigger protege");
+      await recusada({ sub: CARLOS, sessao: t.nova });
+      await dono("select privado.limpar_sessoes_teste()");
+      expect(await dono("select motivo_encerramento from privado.sessao_teste where id = $1", [t.sessao_teste])).toEqual([{ motivo_encerramento: "venceu" }]);
+      expect(await dono("select count(*)::int as n from auth.sessions where id = $1", [t.nova])).toEqual([{ n: 0 }]);
+    });
+  });
+
+  it("I3: marcar e desmarcar apagam toda sessão anterior da conta (a aberta com senha não vira comum)", async () => {
+    await cenario(async () => {
+      const antes = randomUUID();
+      await dono("insert into auth.sessions (id, user_id) values ($1, $2)", [antes, CARLOS]);
+      await marcar(CARLOS);
+      expect(await dono("select count(*)::int as n from auth.sessions where user_id = $1", [CARLOS])).toEqual([{ n: 0 }]);
+      const comSenha = randomUUID();
+      await dono("insert into auth.sessions (id, user_id) values ($1, $2)", [comSenha, CARLOS]);
+      await recusada({ sub: CARLOS, sessao: comSenha });
+      await com(equipe(randomUUID()), "select public.marcar_conta_de_teste($1, $2, false)", [CARLOS, HMTJ]);
+      expect(await dono("select count(*)::int as n from auth.sessions where user_id = $1", [CARLOS])).toEqual([{ n: 0 }]);
+    });
+  });
+
+  it("B3: sessão vigente fica presa à entidade e ao destino válido (perfil desativado no meio recusa)", async () => {
+    await cenario(async () => {
+      await marcar(JULIANA);
+      const t = await trocar(EQUIPE, randomUUID(), "aal2", JULIANA);
+      expect(await passa({ sub: JULIANA, sessao: t.nova })).toBe(t.sessao_teste);
+      await dono("update public.perfil set ativo = false where user_id = $1", [JULIANA]);
+      await recusada({ sub: JULIANA, sessao: t.nova });
+    });
+  });
+});
+
+describe("B3: marcar e cadastrar perfil em outra entidade ao mesmo tempo (duas conexões)", () => {
+  const conta = randomUUID();
+  const email = `concorrencia.${conta.slice(0, 8)}@hmtj.liame.test`;
+  let a: Client;
+  let b: Client;
+  const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  beforeAll(async () => {
+    a = await conectar();
+    b = await conectar();
+    await dono("insert into privado.configuracao (chave, valor) values ('troca_de_usuario', 'true') on conflict (chave) do update set valor = 'true'");
+    await dono("insert into auth.users (id, email, aud, role) values ($1, $2, 'authenticated', 'authenticated')", [conta, email]);
+    await dono("insert into public.perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'area', $3, $4, 'Pessoa da concorrência (fictícia)')",
+      [conta, HMTJ, ID.unidade.HEAL, ID.area.HEAL_GEMOD]);
+  });
+  afterAll(async () => {
+    await a?.end();
+    await b?.end();
+    await dono("delete from privado.conta_ficticia where user_id = $1", [conta]);
+    await dono("delete from public.perfil where user_id = $1", [conta]);
+    await dono("delete from auth.users where id = $1", [conta]);
+    await dono("delete from privado.configuracao where chave = 'troca_de_usuario'");
+  });
+
+  async function marcarEm(cx: Client) {
+    await cx.query("begin");
+    await cx.query("set local role authenticated");
+    await cx.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: EQUIPE, role: "authenticated", aal: "aal2", session_id: randomUUID() })]);
+    await cx.query("select public.marcar_conta_de_teste($1, $2, true)", [conta, HMTJ]);
+  }
+  const perfilNaFaur = (cx: Client) =>
+    cx.query("insert into public.perfil (user_id, entidade_id, papel, nome_exibicao) values ($1, $2, 'admin_entidade', 'Pessoa da concorrência (fictícia)')", [conta, FAUR]);
+
+  it("marcar primeiro: o perfil na outra entidade espera e é recusado", async () => {
+    await marcarEm(a);
+    await b.query("begin");
+    const pendente = perfilNaFaur(b).then(() => "gravou", (e: { hint?: string }) => e.hint);
+    await espera(300);
+    await a.query("commit");
+    expect(await pendente).toBe("conta_ficticia_exclusiva");
+    await b.query("rollback");
+    expect(await dono("select count(*)::int as n from public.perfil where user_id = $1 and entidade_id = $2", [conta, FAUR])).toEqual([{ n: 0 }]);
+    await dono("delete from privado.conta_ficticia where user_id = $1", [conta]);
+  });
+
+  it("perfil primeiro: a marcação espera e é recusada", async () => {
+    await b.query("begin");
+    await perfilNaFaur(b);
+    const pendente = marcarEm(a).then(() => "marcou", (e: { hint?: string }) => e.hint);
+    await espera(300);
+    await b.query("commit");
+    expect(await pendente).toBe("conta_ficticia_exclusiva");
+    await a.query("rollback");
+    expect(await dono("select count(*)::int as n from privado.conta_ficticia where user_id = $1", [conta])).toEqual([{ n: 0 }]);
   });
 });
 
@@ -413,6 +583,103 @@ describe("pela API (PostgREST)", () => {
       expect(await ler(comum.s)).toBe("ok");
     } finally {
       await dono("delete from privado.conta_ficticia where user_id = any($1::uuid[])", [[UPAS, GAS]]);
+      await dono("delete from privado.configuracao where chave = 'troca_de_usuario'");
+    }
+  });
+
+  const FUNCAO = `${URL_API}/functions/v1/trocar-usuario`;
+  const chamar = async (token: string, corpo: unknown, servidor: string | null = process.env.TROCA_TOKEN_SERVIDOR ?? "") => {
+    const r = await fetch(FUNCAO, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: CHAVE!, Authorization: `Bearer ${token}`, ...(servidor === null ? {} : { "x-liame-servidor": servidor }) },
+      body: JSON.stringify(corpo),
+    });
+    return { status: r.status, corpo: (await r.json()) as Record<string, unknown> };
+  };
+  const tokenDe = async (s: Cliente) => (await s.auth.getSession()).data.session!.access_token;
+
+  it("Edge Function: só com o segredo do servidor (I2); registro que falha não deixa sessão nova (I1)", async () => {
+    expect(process.env.TROCA_TOKEN_SERVIDOR, "falta TROCA_TOKEN_SERVIDOR").toBeTruthy();
+    await dono("insert into privado.configuracao (chave, valor) values ('troca_de_usuario', 'true') on conflict (chave) do update set valor = 'true'");
+    await dono("insert into privado.conta_ficticia (user_id, entidade_id, marcada_por) values ($1, $3, $4), ($2, $3, $4)", [UPAS, GAS, HMTJ, EQUIPE]);
+    try {
+      const upas = await entrar("dir.upas@hmtj.liame.test");
+      await dono("select public.troca_registrar($1, $2, 'aal2', $3, $4)", [EQUIPE, randomUUID(), UPAS, upas.sessao]);
+      const token = await tokenDe(upas.s);
+      expect((await chamar(token, { acao: "entrar", conta: GAS }, null)).status).toBe(401);
+      expect((await chamar(token, { acao: "entrar", conta: GAS }, "x".repeat(64))).corpo).toEqual({ ok: false, erro: "sem_permissao" });
+      // Falha forçada no registro (gatilho temporário): a sessão criada para a GAS some do Auth.
+      const [{ n: antes }] = (await dono("select count(*)::int as n from auth.sessions where user_id = $1", [GAS])) as [{ n: number }];
+      await dono(`create function privado.falha_teste() returns trigger language plpgsql as $f$
+                  begin raise exception 'falha simulada'; end $f$`);
+      await dono("create trigger falha_teste before insert on privado.sessao_teste_conta for each row execute function privado.falha_teste()");
+      try {
+        const r = await chamar(token, { acao: "entrar", conta: GAS });
+        expect(r.corpo.ok).toBe(false);
+        expect(JSON.stringify(r.corpo)).not.toContain("token");
+      } finally {
+        await dono("drop trigger falha_teste on privado.sessao_teste_conta");
+        await dono("drop function privado.falha_teste()");
+      }
+      expect(await dono("select count(*)::int as n from auth.sessions where user_id = $1", [GAS])).toEqual([{ n: antes }]);
+      // A troca de verdade, com o segredo, segue funcionando.
+      const ok = await chamar(token, { acao: "entrar", conta: GAS });
+      expect(ok.corpo).toMatchObject({ ok: true });
+      expect(await ler(upas.s)).toBe("sessao_teste_encerrada");
+      await chamar(ok.corpo.access_token as string, { acao: "encerrar", motivo: "voltou" });
+    } finally {
+      await dono("delete from privado.conta_ficticia where user_id = any($1::uuid[])", [[UPAS, GAS]]);
+      await dono("delete from privado.configuracao where chave = 'troca_de_usuario'");
+    }
+  });
+
+  it("B1: encerramento que falha não vira sucesso; a saída local revoga o token na API de dados e no Storage", async () => {
+    const segredo = process.env.SUPABASE_SECRET_KEY;
+    expect(segredo, "falta SUPABASE_SECRET_KEY").toBeTruthy();
+    const admin = createClient(URL_API!, segredo!, { auth: { persistSession: false, autoRefreshToken: false } });
+    const balde = `teste-troca-${randomUUID().slice(0, 8)}`;
+    await dono("insert into privado.configuracao (chave, valor) values ('troca_de_usuario', 'true') on conflict (chave) do update set valor = 'true'");
+    await dono("insert into privado.conta_ficticia (user_id, entidade_id, marcada_por) values ($1, $2, $3)", [UPAS, HMTJ, EQUIPE]);
+    await admin.storage.createBucket(balde, { public: false });
+    await admin.storage.from(balde).upload("ficticio.txt", new Blob(["conteúdo fictício"]), { contentType: "text/plain" });
+    // Política permissiva temporária só deste balde, para o Storage ter o que recusar.
+    await dono(`create policy teste_troca on storage.objects for select to authenticated using (bucket_id = '${balde}')`);
+    try {
+      const upas = await entrar("dir.upas@hmtj.liame.test");
+      const [{ r }] = (await dono("select public.troca_registrar($1, $2, 'aal2', $3, $4) as r", [EQUIPE, randomUUID(), UPAS, upas.sessao])) as [{ r: { sessao_teste: string } }];
+      const token = await tokenDe(upas.s);
+      const baixar = async () => (await upas.s.storage.from(balde).download("ficticio.txt")).error ? "recusado" : "ok";
+      expect(await ler(upas.s)).toBe("ok");
+      expect(await baixar()).toBe("ok");
+
+      // Banco falhando no encerramento (gatilho temporário): a função responde falha, nunca sucesso.
+      await dono(`create function privado.falha_teste() returns trigger language plpgsql as $f$
+                  begin raise exception 'falha simulada'; end $f$`);
+      await dono("create trigger falha_teste before update on privado.sessao_teste for each row execute function privado.falha_teste()");
+      try {
+        const r = await chamar(token, { acao: "encerrar", motivo: "voltou" });
+        expect(r.status).toBe(503);
+        expect(r.corpo).toEqual({ ok: false, erro: "falha" });
+      } finally {
+        await dono("drop trigger falha_teste on privado.sessao_teste");
+        await dono("drop function privado.falha_teste()");
+      }
+      // A aplicação sai localmente (só esta sessão): o token antigo para de valer na hora.
+      const sair = await fetch(`${URL_API}/auth/v1/logout?scope=local`, { method: "POST", headers: { apikey: CHAVE!, Authorization: `Bearer ${token}` } });
+      expect(sair.status).toBe(204);
+      expect(await ler(upas.s)).toBe("sessao_teste_encerrada");
+      expect(await baixar()).toBe("recusado");
+      // Repetir o encerramento depois da saída é seguro.
+      expect((await chamar(token, { acao: "encerrar", motivo: "voltou" })).corpo).toEqual({ ok: true, estado: "sem_sessao" });
+      // Recuperação: a próxima operação da troca fecha o teste que ficou aberto.
+      await dono("select privado.limpar_sessoes_teste()");
+      expect(await dono("select motivo_encerramento from privado.sessao_teste where id = $1", [r.sessao_teste]))
+        .toEqual([{ motivo_encerramento: "sessao_revogada" }]);
+    } finally {
+      await dono("drop policy if exists teste_troca on storage.objects");
+      await admin.storage.from(balde).remove(["ficticio.txt"]);
+      await admin.storage.deleteBucket(balde);
+      await dono("delete from privado.conta_ficticia where user_id = $1", [UPAS]);
       await dono("delete from privado.configuracao where chave = 'troca_de_usuario'");
     }
   });

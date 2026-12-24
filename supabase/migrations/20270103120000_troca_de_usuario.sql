@@ -5,7 +5,9 @@
 -- teste" (8 horas, sem renovação). O banco decide pela ORIGEM da sessão do token:
 --   (a) sessão da equipe guardada ao começar (sessao_equipe): recusada para sempre;
 --   (b) sessão registrada em sessao_teste_conta: só passa se for a sessao_atual de uma sessão de
---       teste vigente, com a conta ainda fictícia daquela entidade;
+--       teste vigente, ainda existir no Auth (sair desta sessão revoga na hora, mesmo que o
+--       encerramento da sessão de teste falhe) e a conta ainda for destino válido daquela entidade
+--       (privado.destino_de_teste, inteira: perfis alterados no meio do teste também valem);
 --   (c) conta fictícia com sessão não registrada: recusada;
 --   (d) qualquer outra sessão: segue como antes.
 -- A checagem roda antes de toda requisição da API (pgrst.db_pre_request), numa política restritiva
@@ -33,7 +35,8 @@ create table privado.sessao_teste (
   sessao_atual        uuid not null,
   encerrada_em        timestamptz,
   motivo_encerramento text check (motivo_encerramento in
-    ('voltou', 'saiu', 'venceu', 'equipe_desativada', 'entidade_suspensa', 'conta_desmarcada', 'recurso_desligado')),
+    ('voltou', 'saiu', 'venceu', 'equipe_desativada', 'entidade_suspensa', 'conta_desmarcada', 'recurso_desligado',
+     'sessao_revogada')),
   check (vence_em = iniciada_em + interval '8 hours'),
   check ((encerrada_em is null) = (motivo_encerramento is null))
 );
@@ -135,7 +138,8 @@ begin
     permitida := v_conta.user_id = p_uid
       and v_st.sessao_atual = p_sessao
       and privado.sessao_teste_vigente(v_st)
-      and exists (select 1 from privado.conta_ficticia f where f.user_id = p_uid and f.entidade_id = v_st.entidade_id);
+      and exists (select 1 from auth.sessions a where a.id = p_sessao)
+      and privado.destino_de_teste(p_uid, v_st.entidade_id);
     if permitida then sessao_teste_id := v_st.id; end if;
     return;
   end if;
@@ -273,20 +277,66 @@ end $$;
 
 -- 4. Encerramento automático (desativar equipe, suspender entidade, desligar recurso, desmarcar) --
 
+-- Apaga no Auth as sessões das sessões de teste já encerradas (as que nasceram de troca e a sessão
+-- da equipe guardada). O banco já as recusa; apagar impede renovar o token e libera o Auth.
+create function privado.revogar_sessoes_encerradas(p_ids uuid[] default null) returns integer
+language plpgsql security definer set search_path = '' as $$
+declare
+  v integer;
+begin
+  delete from auth.sessions a
+   where exists (select 1 from privado.sessao_teste s
+                  where s.encerrada_em is not null
+                    and (p_ids is null or s.id = any (p_ids))
+                    and (s.sessao_equipe = a.id
+                         or exists (select 1 from privado.sessao_teste_conta c
+                                     where c.sessao_teste_id = s.id and c.auth_session_id = a.id)));
+  get diagnostics v = row_count;
+  return v;
+end $$;
+revoke all on function privado.revogar_sessoes_encerradas(uuid[]) from public;
+
 create function privado.encerrar_sessoes_teste(p_onde text, p_id uuid, p_motivo text) returns void
 language plpgsql security definer set search_path = '' as $$
+declare
+  v_ids uuid[];
 begin
-  update privado.sessao_teste s set encerrada_em = now(), motivo_encerramento = p_motivo
-   where s.encerrada_em is null
-     and case p_onde
-           when 'equipe' then s.equipe_user_id = p_id
-           when 'entidade' then s.entidade_id = p_id
-           when 'conta' then exists (select 1 from privado.sessao_teste_conta c
-                                      where c.auth_session_id = s.sessao_atual and c.user_id = p_id)
-           else true
-         end;
+  with fechadas as (
+    update privado.sessao_teste s set encerrada_em = now(), motivo_encerramento = p_motivo
+     where s.encerrada_em is null
+       and case p_onde
+             when 'equipe' then s.equipe_user_id = p_id
+             when 'entidade' then s.entidade_id = p_id
+             when 'conta' then exists (select 1 from privado.sessao_teste_conta c
+                                        where c.auth_session_id = s.sessao_atual and c.user_id = p_id)
+             else true
+           end
+    returning s.id)
+  select array_agg(id) into v_ids from fechadas;
+  if v_ids is not null then perform privado.revogar_sessoes_encerradas(v_ids); end if;
 end $$;
 revoke all on function privado.encerrar_sessoes_teste(text, uuid, text) from public;
+
+-- Recuperação (B1/I1 da auditoria do PR #21): fecha as sessões de teste abertas que já não valem
+-- (venceram, ou a sessão atual saiu do Auth porque a pessoa saiu e o encerramento falhou) e apaga
+-- no Auth as sessões das encerradas. Roda a cada troca, encerramento e marcação.
+create function privado.limpar_sessoes_teste() returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  update privado.sessao_teste s
+     set encerrada_em = now(),
+         motivo_encerramento = case
+           when now() >= s.vence_em then 'venceu'
+           when not privado.recurso_ligado('troca_de_usuario') then 'recurso_desligado'
+           when not exists (select 1 from public.equipe_liame e where e.user_id = s.equipe_user_id and e.ativo) then 'equipe_desativada'
+           when exists (select 1 from public.entidade en where en.id = s.entidade_id and en.situacao = 'suspensa') then 'entidade_suspensa'
+           else 'sessao_revogada'
+         end
+   where s.encerrada_em is null
+     and (not privado.sessao_teste_vigente(s) or not exists (select 1 from auth.sessions a where a.id = s.sessao_atual));
+  perform privado.revogar_sessoes_encerradas();
+end $$;
+revoke all on function privado.limpar_sessoes_teste() from public;
 
 create function privado.encerra_teste_equipe() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -320,9 +370,12 @@ create trigger encerra_teste after update or delete on privado.configuracao
   for each row execute function privado.encerra_teste_recurso();
 
 -- Conta fictícia é exclusiva de uma entidade: não ganha perfil em outra.
+-- B3 da auditoria: a mesma trava de identidade de marcar_conta_de_teste serializa as duas operações;
+-- a consulta depois da trava vê o que a outra já gravou.
 create function privado.conta_ficticia_exclusiva() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
+  perform privado.trava_identidade(new.user_id);
   if exists (select 1 from privado.conta_ficticia f where f.user_id = new.user_id and f.entidade_id <> new.entidade_id) then
     raise exception 'Conta de teste é exclusiva de uma entidade' using errcode = 'check_violation', hint = 'conta_ficticia_exclusiva';
   end if;
@@ -401,11 +454,14 @@ create function public.troca_registrar(p_solicitante uuid, p_sessao uuid, p_aal 
 returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
-  v_entidade uuid := public.troca_conferir(p_solicitante, p_sessao, p_aal, p_conta);
+  v_entidade uuid;
   v_st privado.sessao_teste;
   v_agora timestamptz := now();
   v_equipe uuid;
 begin
+  perform privado.trava_identidade(p_conta);
+  perform privado.limpar_sessoes_teste();
+  v_entidade := public.troca_conferir(p_solicitante, p_sessao, p_aal, p_conta);
   if p_sessao_nova is null or p_sessao_nova = p_sessao then
     raise exception 'Pedido inválido' using errcode = 'invalid_parameter_value', hint = 'pedido_invalido';
   end if;
@@ -431,21 +487,32 @@ begin
   return jsonb_build_object('sessao_teste', v_st.id, 'vence_em', v_st.vence_em, 'anterior', p_sessao);
 end $$;
 
--- Voltar para mim / sair: encerra a sessão de teste da sessão atual e devolve as sessões dela,
--- para a limpeza (só as daquela sessão de teste: outra pessoa na mesma conta segue).
-create function public.troca_encerrar(p_solicitante uuid, p_sessao uuid, p_motivo text) returns uuid[]
+-- Voltar para mim / sair (B1 da auditoria: idempotente e sem falha silenciosa). Estados:
+--   encerrada     a sessão de teste estava aberta e foi encerrada agora;
+--   ja_encerrada  já estava encerrada (repetir é seguro);
+--   nao_atual     sessão antiga da sessão de teste (já recusada): devolve só ela para a limpeza;
+--   nao_e_teste   a sessão não nasceu de troca.
+-- Devolve as sessões daquela sessão de teste para a limpeza (outra pessoa na mesma conta segue).
+-- Qualquer erro vira falha na Edge Function (nunca "sucesso" com lista vazia).
+create function public.troca_encerrar(p_solicitante uuid, p_sessao uuid, p_motivo text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   v_st privado.sessao_teste;
+  v_estado text;
 begin
-  if p_motivo not in ('voltou', 'saiu') then
+  if p_motivo not in ('voltou', 'saiu') or p_solicitante is null or p_sessao is null then
     raise exception 'Pedido inválido' using errcode = 'invalid_parameter_value', hint = 'pedido_invalido';
   end if;
   select s.* into v_st from privado.sessao_teste s
     join privado.sessao_teste_conta c on c.sessao_teste_id = s.id
-   where c.auth_session_id = p_sessao and c.user_id = p_solicitante and s.sessao_atual = p_sessao
+   where c.auth_session_id = p_sessao and c.user_id = p_solicitante
    for update of s;
-  if v_st.id is null then return '{}'; end if;
+  if v_st.id is null then
+    return jsonb_build_object('estado', 'nao_e_teste', 'sessoes', '[]'::jsonb);
+  end if;
+  if v_st.sessao_atual <> p_sessao then
+    return jsonb_build_object('estado', 'nao_atual', 'sessoes', jsonb_build_array(p_sessao));
+  end if;
   if v_st.encerrada_em is null then
     update privado.sessao_teste
        set encerrada_em = now(), motivo_encerramento = case when now() >= v_st.vence_em then 'venceu' else p_motivo end
@@ -454,9 +521,14 @@ begin
       (autor, autor_tipo, entidade_id, operacao, alvo_tabela, depois, origem, autoria)
     values (v_st.equipe_user_id, 'equipe', v_st.entidade_id, 'encerrar_teste', 'sessao_teste',
             jsonb_build_object('sessao_teste', v_st.id, 'motivo', p_motivo), 'aplicacao', 'comprovada');
+    v_estado := 'encerrada';
+  else
+    v_estado := 'ja_encerrada';
   end if;
-  return array(select c.auth_session_id from privado.sessao_teste_conta c where c.sessao_teste_id = v_st.id)
-         || v_st.sessao_equipe;
+  perform privado.limpar_sessoes_teste();
+  return jsonb_build_object('estado', v_estado, 'sessoes',
+    to_jsonb(array(select c.auth_session_id from privado.sessao_teste_conta c where c.sessao_teste_id = v_st.id)
+             || v_st.sessao_equipe));
 end $$;
 
 -- Limpeza no Supabase: apaga só as sessões informadas, e só se nasceram de troca ou forem a
@@ -474,10 +546,24 @@ begin
   return v;
 end $$;
 
+-- I1 da auditoria: descarta a sessão recém-criada quando o registro falha (ela não tem vínculo,
+-- então troca_apagar_sessoes não a alcança). Só a sessão informada, da conta informada, ainda sem
+-- vínculo e criada há pouco. Devolve true quando a sessão não existe mais no Auth.
+create function public.troca_descartar_sessao(p_conta uuid, p_sessao uuid) returns boolean
+language plpgsql security definer set search_path = '' as $$
+begin
+  delete from auth.sessions a
+   where a.id = p_sessao and a.user_id = p_conta and a.created_at > now() - interval '15 minutes'
+     and not exists (select 1 from privado.sessao_teste_conta c where c.auth_session_id = a.id);
+  return not exists (select 1 from auth.sessions a where a.id = p_sessao);
+end $$;
+
 revoke all on function public.troca_conferir(uuid, uuid, text, uuid), public.troca_registrar(uuid, uuid, text, uuid, uuid),
-  public.troca_encerrar(uuid, uuid, text), public.troca_apagar_sessoes(uuid[]) from public, anon, authenticated;
+  public.troca_encerrar(uuid, uuid, text), public.troca_apagar_sessoes(uuid[]), public.troca_descartar_sessao(uuid, uuid)
+  from public, anon, authenticated;
 grant execute on function public.troca_conferir(uuid, uuid, text, uuid), public.troca_registrar(uuid, uuid, text, uuid, uuid),
-  public.troca_encerrar(uuid, uuid, text), public.troca_apagar_sessoes(uuid[]) to service_role;
+  public.troca_encerrar(uuid, uuid, text), public.troca_apagar_sessoes(uuid[]), public.troca_descartar_sessao(uuid, uuid)
+  to service_role;
 
 -- 7. Telas -------------------------------------------------------------------------------------------
 
@@ -565,6 +651,10 @@ begin
   if not privado.e_equipe_liame() then
     raise exception 'Só a equipe Liame marca contas de teste' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
   end if;
+  -- B3: mesma trava do gatilho conta_ficticia_exclusiva (perfil); as conferências abaixo, depois da
+  -- trava, veem o que a outra operação já gravou.
+  perform privado.trava_identidade(p_conta);
+  perform privado.limpar_sessoes_teste();
   if p_marcada then
     if not coalesce((select lower(u.email) like '%.liame.test' from auth.users u where u.id = p_conta), false)
        or exists (select 1 from public.equipe_liame e where e.user_id = p_conta)
@@ -580,6 +670,9 @@ begin
     perform privado.encerrar_sessoes_teste('conta', p_conta, 'conta_desmarcada');
     delete from privado.conta_ficticia f where f.user_id = p_conta and f.entidade_id = p_entidade;
   end if;
+  -- I3 da auditoria: ao marcar ou desmarcar, nenhuma sessão anterior da conta sobrevive. Uma sessão
+  -- aberta com senha enquanto a conta estava marcada (recusada) não vira sessão comum depois.
+  delete from auth.sessions a where a.user_id = p_conta;
   perform privado.registrar_admin(p_entidade, case when p_marcada then 'marcar_conta_de_teste' else 'desmarcar_conta_de_teste' end,
     'conta_ficticia', p_conta, null, jsonb_build_object('marcada', p_marcada));
 end $$;

@@ -55,7 +55,7 @@ export async function obterSessao(opcoes: { uso?: "operacao" | "estrutura" } = {
       supabase.from("entidade").select("id, sigla, nome, situacao").order("sigla"),
     ]);
   // Troca de usuário (homologação): a sessão de teste terminou (8 horas, voltou, foi desligada…).
-  if ([erroPerfis, erroEntidades].some((e) => e?.hint === "sessao_teste_encerrada")) redirect("/login?erro=teste-encerrado");
+  if ([erroPerfis, erroEntidades].some((e) => e?.hint === "sessao_teste_encerrada")) redirect("/troca/encerrada");
   if (erroPerfis || erroEntidades) throw new Error("Não foi possível carregar seu perfil.");
 
   const legiveis = new Map(((entidades ?? []) as Entidade[]).map((e) => [e.id, e]));

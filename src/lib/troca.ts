@@ -30,3 +30,12 @@ export const MENSAGEM_TROCA: Record<string, string> = {
   ambiente: "A troca de usuário só funciona na homologação.",
 };
 export const mensagemTroca = (erro?: string) => MENSAGEM_TROCA[erro ?? ""] ?? "Não foi possível trocar de usuário. Tente de novo.";
+
+/**
+ * Saída de uma sessão (B1 da auditoria do PR #21). `encerrado`: resultado do encerramento da sessão
+ * de teste (null quando não era sessão de teste); `saiu`: a saída local apagou a sessão no Auth.
+ * Basta uma das duas para o token deixar de valer; com as duas falhando, a tela avisa e não sai.
+ */
+export function resultadoSaida(encerrado: boolean | null, saiu: boolean): boolean {
+  return saiu || encerrado === true;
+}

@@ -24,3 +24,15 @@ describe("troca de usuário (tela)", () => {
     expect(mensagemTroca("qualquer")).toBe("Não foi possível trocar de usuário. Tente de novo.");
   });
 });
+
+describe("saída de uma sessão (B1 da auditoria do PR #21)", () => {
+  it("basta uma revogação; com as duas falhando, não sai", async () => {
+    const { resultadoSaida } = await import("./troca");
+    expect(resultadoSaida(null, true)).toBe(true); // conta comum
+    expect(resultadoSaida(true, true)).toBe(true);
+    expect(resultadoSaida(false, true)).toBe(true); // encerramento falhou: a saída local apagou a sessão
+    expect(resultadoSaida(true, false)).toBe(true); // saída local falhou: o banco já recusa o teste encerrado
+    expect(resultadoSaida(false, false)).toBe(false);
+    expect(resultadoSaida(null, false)).toBe(false);
+  });
+});

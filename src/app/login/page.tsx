@@ -1,9 +1,18 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { Suspense } from "react";
+import { z } from "zod";
+import { COOKIE_VOLTA } from "@/lib/troca-servidor";
 import { Marca } from "@/components/marca";
 import { FormLogin } from "./form-login";
 
 export const metadata: Metadata = { title: "Entrar" };
+
+/** E-mail lembrado de "Voltar para mim" (troca de usuário): vem de um cookie curto, nunca da URL. */
+async function FormularioComEmail() {
+  const lembrado = (await cookies()).get(COOKIE_VOLTA)?.value ?? "";
+  return <FormLogin email={z.email().safeParse(lembrado).success ? lembrado : ""} />;
+}
 
 export default function PaginaLogin() {
   return (
@@ -27,7 +36,7 @@ export default function PaginaLogin() {
           <h1 className="text-2xl font-semibold tracking-tight">Entrar</h1>
           <p className="mb-6 mt-1 text-apagado">Use o e-mail cadastrado pela sua entidade.</p>
           <Suspense fallback={<div className="h-48" />}>
-            <FormLogin />
+            <FormularioComEmail />
           </Suspense>
         </div>
       </section>
