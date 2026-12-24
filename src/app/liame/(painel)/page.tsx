@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { CampoCnpj } from "@/components/campo-cnpj";
 import { Formulario } from "@/components/formulario";
 import { Cabecalho, Carregando, Cartao, estiloBotaoSecundario, estiloCampo, Selo, Vazio } from "@/components/ui";
 import { type EntidadeResumo, carregarIndicadores, listarEntidades } from "@/lib/liame";
@@ -163,14 +164,7 @@ async function Painel({ busca }: { busca: Promise<BuscaBruta> }) {
                 <input name="sigla" required maxLength={12} placeholder="Sigla" aria-label="Sigla da entidade" className={`${estiloCampo} font-mono uppercase`} />
                 <input name="nome" required maxLength={200} placeholder="Nome da entidade" aria-label="Nome da entidade" className={estiloCampo} />
               </div>
-              <input
-                name="cnpj"
-                inputMode="numeric"
-                maxLength={18}
-                placeholder="CNPJ (opcional)"
-                aria-label="CNPJ da entidade"
-                className={estiloCampo}
-              />
+              <CampoCnpj name="cnpj" placeholder="CNPJ (opcional)" aria-label="CNPJ da entidade" />
               <p className="text-xs text-apagado">Nasce em implantação: só a equipe e a administração da entidade configuram até a ativação.</p>
             </Formulario>
           </Cartao>

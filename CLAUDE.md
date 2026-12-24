@@ -313,6 +313,14 @@ Senha de todos: `LiameDemo2026`.
   confere o inventário). Sair é sempre `signOut({ scope: "local" })` (`sairDestaSessao`; convite
   idem): nunca o global, que derrubaria outra pessoa da equipe na mesma conta. Desligar o recurso, desativar a equipe, suspender a
   entidade ou desmarcar a conta encerram na hora. Conta marcada não entra pelo login com senha.
+- Formulários (pacote A do `docs/PLANO-melhorias-homologacao.md`): erro do servidor nunca apaga o que
+  foi digitado. Formulário com Server Action envia por `onSubmit` (`useEnvio` em
+  `src/components/use-envio.ts`, já usado por `Formulario`, `FormLinha`, `confirmar-acao` e
+  `ferramentas`), não por `<form action>`: o React limpa os campos depois de todo envio. Com
+  `onSubmit`, `formAction` de botão é ignorado: a escolha do botão vai por `name`/`value` ou
+  `data-*` (ex.: `data-minuta` nos painéis do processo). Campo de senha é `CampoSenha` (olho; o
+  botão fica fora do rótulo). A página do convite relê o link a cada mudança do "#" e desconecta a
+  sessão aberta no navegador (`encerrarSessaoAnterior`, `scope: "local"`) antes do formulário.
 - Autuação (iniciar processo): exige área; sem área marcada, o processo fica na própria área
   (gerado, recebido e atribuído a quem iniciou). A diretoria ativa da unidade sempre recebe para conhecimento (com ou sem
   `recebe_ciencia`), salvo se já recebe para providências; demais áreas, só com `recebe_ciencia`.

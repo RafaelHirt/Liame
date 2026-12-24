@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
+import { CampoSenha } from "@/components/campo-senha";
 import { estiloBotao, estiloCampo } from "@/components/ui";
-import { aceitarConvite, consultarConvite, type InfoConvite } from "./actions";
+import { aceitarConvite, consultarConvite, encerrarSessaoAnterior, type InfoConvite } from "./actions";
 
-type Estado = { fase: "lendo" } | { fase: "sem_link" } | { fase: "info"; info: InfoConvite } | { fase: "feito"; aguarda: boolean; perfis: number; ativa: boolean };
+type Estado = { fase: "lendo" } | { fase: "sem_link" } | { fase: "info"; info: InfoConvite; saiu?: boolean } | { fase: "feito"; aguarda: boolean; perfis: number; ativa: boolean };
 
 export function FormConvite() {
   const [token, setToken] = useState<string | null>(null);
@@ -13,17 +14,31 @@ export function FormConvite() {
   const [erro, setErro] = useState<string | null>(null);
   const [pendente, iniciar] = useTransition();
 
-  // O link vem depois do "#": o navegador não o envia ao servidor. Lido uma vez e tirado da barra.
+  // O link vem depois do "#": o navegador não o envia ao servidor. Lido e tirado da barra.
+  // C16: colar outro link na mesma aba muda só o "#" e não recarrega a página; por isso o convite
+  // é relido a cada mudança do "#", e um convite válido desconecta a conta aberta neste navegador.
   useEffect(() => {
-    const t = window.location.hash.slice(1);
-    if (t) window.history.replaceState(null, "", window.location.pathname);
-    (t ? consultarConvite(t) : Promise.resolve(null))
-      .then((info) => {
-        if (!t || !info) return setEstado({ fase: "sem_link" });
-        setToken(t);
-        setEstado({ fase: "info", info });
-      })
-      .catch(() => setEstado({ fase: "info", info: { valido: false } }));
+    let atual = 0;
+    const ler = () => {
+      const t = window.location.hash.slice(1);
+      if (!t && atual > 0) return; // o replaceState abaixo não dispara hashchange; nada a reler
+      const vez = ++atual;
+      if (t) window.history.replaceState(null, "", window.location.pathname);
+      setErro(null);
+      setEstado({ fase: "lendo" });
+      (t ? consultarConvite(t) : Promise.resolve(null))
+        .then(async (info) => {
+          if (!t || !info) return vez === atual && setEstado({ fase: "sem_link" });
+          const saiu = info.valido ? await encerrarSessaoAnterior().catch(() => false) : false;
+          if (vez !== atual) return;
+          setToken(t);
+          setEstado({ fase: "info", info, saiu });
+        })
+        .catch(() => vez === atual && setEstado({ fase: "info", info: { valido: false } }));
+    };
+    ler();
+    window.addEventListener("hashchange", ler);
+    return () => window.removeEventListener("hashchange", ler);
   }, []);
 
   if (estado.fase === "lendo") return <p className="text-apagado">Conferindo o convite…</p>;
@@ -82,23 +97,26 @@ export function FormConvite() {
         });
       }}
     >
-      <div className="rounded-lg border border-linha bg-papel px-3 py-2 text-sm">
+      <div className="rounded-lg border border-linha bg-papel px-3 py-2 text-sm" data-testid="convite-de">
         Convite de <b>{info.entidade}</b> para <span className="font-mono">{info.email}</span>
       </div>
+      {estado.saiu && (
+        <p role="status" className="text-xs text-apagado" data-testid="convite-saiu">
+          A conta que estava aberta neste navegador foi desconectada. Entre com os dados deste convite.
+        </p>
+      )}
       <label className="block">
         <span className="mb-1 block text-sm font-medium">Seu e-mail</span>
         <input name="email" type="email" autoComplete="username" required className={estiloCampo} />
       </label>
-      <label className="block">
-        <span className="mb-1 block text-sm font-medium">{info.podeCriarConta ? "Crie sua senha (mínimo 8 caracteres)" : "Sua senha do Liame"}</span>
-        <input name="senha" type="password" autoComplete={info.podeCriarConta ? "new-password" : "current-password"} required minLength={8} className={estiloCampo} />
-      </label>
-      {info.podeCriarConta && (
-        <label className="block">
-          <span className="mb-1 block text-sm font-medium">Repita a senha</span>
-          <input name="repetir" type="password" autoComplete="new-password" required minLength={8} className={estiloCampo} />
-        </label>
-      )}
+      <CampoSenha
+        rotulo={info.podeCriarConta ? "Crie sua senha (mínimo 8 caracteres)" : "Sua senha do Liame"}
+        name="senha"
+        autoComplete={info.podeCriarConta ? "new-password" : "current-password"}
+        required
+        minLength={8}
+      />
+      {info.podeCriarConta && <CampoSenha rotulo="Repita a senha" name="repetir" autoComplete="new-password" required minLength={8} />}
       {!info.podeCriarConta && <p className="text-xs text-apagado">Use a conta que você já tem no Liame com este e-mail.</p>}
       {erro && (
         <p role="alert" className="text-sm text-perigo">

@@ -44,6 +44,21 @@ async function login(page: Page, email: string) {
   await page.waitForURL((url) => url.pathname !== "/login");
 }
 
+/** E-mail da conta conectada neste navegador (cookie de sessão do Supabase), ou null. */
+async function emailDaSessao(page: Page): Promise<string | null> {
+  const partes = (await page.context().cookies())
+    .filter((c) => /^sb-.+-auth-token(\.\d+)?$/.test(c.name))
+    .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
+  if (!partes.length) return null;
+  const bruto = partes.map((c) => c.value).join("");
+  const json = bruto.startsWith("base64-") ? Buffer.from(bruto.slice(7), "base64url").toString("utf8") : decodeURIComponent(bruto);
+  try {
+    return (JSON.parse(json) as { user?: { email?: string } }).user?.email ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function banco<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
   const c = new Client({ connectionString: process.env.DATABASE_URL });
   await c.connect();
@@ -386,22 +401,26 @@ test("pessoas convidadas aceitam o convite e criam a própria senha", async ({ p
   await page.getByRole("button", { name: "Aceitar convite" }).click();
   await expect(page.getByTestId("convite-aceito")).toContainText("assim que a implantação da entidade for concluída");
   await tela(page, "68-convite-aceito");
+  expect(await emailDaSessao(page)).toBe(ANA.email);
+
+  // C16: o segundo convite no MESMO navegador (Ana ainda conectada) desconecta a Ana antes do
+  // formulário e diz de quem é o convite; ao aceitar, a sessão é da Carla, não da Ana.
+  await page.goto(links[CARLA.email]!);
+  await expect(page.getByTestId("convite-saiu")).toBeVisible();
+  await expect(page.getByTestId("convite-de")).toContainText(`c***@${dominio}`); // e-mail mascarado (já era assim)
+  expect(await emailDaSessao(page)).toBeNull();
+  await page.getByLabel("Seu e-mail").fill(CARLA.email);
+  await page.getByLabel(/Crie sua senha/).fill(SENHA_NOVA);
+  await page.getByLabel("Repita a senha").fill(SENHA_NOVA);
+  await page.getByRole("button", { name: "Aceitar convite" }).click();
+  await expect(page.getByTestId("convite-aceito")).toContainText("depois da confirmação da equipe Liame");
+  expect(await emailDaSessao(page)).toBe(CARLA.email);
 
   // Uso único: o mesmo link não vale de novo.
   await page.context().clearCookies();
   await page.goto("/login");
   await page.goto(links[ANA.email]!);
   await expect(page.getByTestId("convite-invalido")).toBeVisible();
-
-  // Administradora: aceita, mas a administração espera a confirmação da equipe.
-  await page.context().clearCookies();
-  await page.goto("/login");
-  await page.goto(links[CARLA.email]!);
-  await page.getByLabel("Seu e-mail").fill(CARLA.email);
-  await page.getByLabel(/Crie sua senha/).fill(SENHA_NOVA);
-  await page.getByLabel("Repita a senha").fill(SENHA_NOVA);
-  await page.getByRole("button", { name: "Aceitar convite" }).click();
-  await expect(page.getByTestId("convite-aceito")).toContainText("depois da confirmação da equipe Liame");
   const [admin] = await banco<{ n: number }>(
     "select count(*)::int as n from perfil where entidade_id = $1 and papel = 'admin_entidade' and ativo",
     [entidadeId],

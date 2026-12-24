@@ -25,6 +25,20 @@ export async function consultarConvite(t: string): Promise<InfoConvite> {
   return { valido: true, entidade: c.entidade ?? "", email: c.email ?? "", podeCriarConta: Boolean(c.pode_criar_conta) && clienteAdministrativo() !== null };
 }
 
+/**
+ * C16 do plano de melhorias: abrir um segundo convite no mesmo navegador não pode continuar na conta
+ * de quem estava conectado. Com um convite válido na tela, a sessão aberta neste navegador é
+ * encerrada (só ela, nunca as outras da conta) antes de mostrar o formulário. Diz se havia sessão.
+ */
+export async function encerrarSessaoAnterior(): Promise<boolean> {
+  const supabase = await criarClienteServidor();
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) return false;
+  await supabase.auth.signOut({ scope: "local" });
+  (await cookies()).delete(COOKIE_ENTIDADE);
+  return true;
+}
+
 export type ResultadoAceite = { ok: false; mensagem: string } | { ok: true; aguardaConfirmacao: boolean; perfis: number; entidadeAtiva: boolean };
 
 export async function aceitarConvite(entrada: { token: string; email: string; senha: string; repetir: string }): Promise<ResultadoAceite> {

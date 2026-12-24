@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
+import { useEnvio } from "@/components/use-envio";
 import { SELO_SEM_USUARIOS } from "@/lib/painel-caixas";
 import { aplicarSugestao } from "@/lib/sugestao-destino";
 import type { EstadoForm } from "@/components/formulario";
@@ -54,7 +55,8 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
   /** Unidade já escolhida (o "para" da mensagem); as rotas vêm carregadas para ela. */
   unidadeInicial?: string;
 }) {
-  const [estado, enviar, pendente] = useActionState(acao, null);
+  // Faltou algo: a mensagem aparece e nada do que foi digitado se perde (U15).
+  const { estado, pendente, aoEnviar, ref } = useEnvio(acao, { limparNoSucesso: false });
   const inicial = unidadeInicial ?? (unidades.length === 1 ? unidades[0]!.id : "");
   const [unidade, setUnidade] = useState(inicial);
   const [prazoTipo, setPrazoTipo] = useState<"corridos" | "uteis" | "data_fixa">("corridos");
@@ -93,7 +95,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
   };
 
   return (
-    <form action={enviar} className="grid gap-6 lg:grid-cols-[1fr_380px]">
+    <form ref={ref} onSubmit={aoEnviar} className="grid gap-6 lg:grid-cols-[1fr_380px]">
       <input type="hidden" name="perfil_id" value={perfilId} />
       {mensagem && <input type="hidden" name="mensagem_id" value={mensagem.id} />}
       <section className="rounded-cartao border border-linha bg-cartao p-5">

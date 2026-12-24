@@ -150,7 +150,7 @@ export async function reaproveitarLeitura(entrada: { importacao_id: string; ante
   const x = recusa(error, data);
   if (x) return x;
   refresh();
-  return { ok: true, mensagem: "Leitura anterior usada (sem nova cobrança)." };
+  return { ok: true, mensagem: "Leitura anterior usada." };
 }
 
 /**

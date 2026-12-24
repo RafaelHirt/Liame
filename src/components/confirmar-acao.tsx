@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEnvio } from "@/components/use-envio";
 import type { EstadoForm } from "@/components/formulario";
 import { estiloBotao, estiloBotaoSecundario, estiloCampo } from "@/components/ui";
 
@@ -38,7 +39,7 @@ export function ConfirmarAcao({
   testid?: string;
 }) {
   const dialogo = useRef<HTMLDialogElement>(null);
-  const [estado, enviar, pendente] = useActionState(acao, null);
+  const { estado, pendente, aoEnviar, ref } = useEnvio(acao);
   const [digitado, setDigitado] = useState("");
   const id = useId();
   const liberado = !confirmarDigitando || digitado.trim().toUpperCase() === confirmarDigitando.toUpperCase();
@@ -70,7 +71,7 @@ export function ConfirmarAcao({
         aria-labelledby={`${id}-titulo`}
         className="m-auto w-[min(92vw,32rem)] rounded-cartao border border-linha bg-cartao p-0 text-tinta shadow-xl backdrop:bg-tinta/40"
       >
-        <form action={enviar} className="space-y-4 p-6" data-sem-aviso>
+        <form ref={ref} onSubmit={aoEnviar} className="space-y-4 p-6" data-sem-aviso>
           {Object.entries(ocultos).map(([k, v]) => (
             <input key={k} type="hidden" name={k} value={v} />
           ))}

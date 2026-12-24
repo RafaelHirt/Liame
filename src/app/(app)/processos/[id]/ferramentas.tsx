@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useActionState } from "react";
+import { type ReactNode } from "react";
+import { useEnvio } from "@/components/use-envio";
 import type { EstadoForm } from "@/components/formulario";
 import { SeloMarcador } from "@/components/marcador";
 import { Cartao, estiloBotao, estiloBotaoSecundario, estiloCampo } from "@/components/ui";
@@ -29,9 +30,9 @@ function Mini({ acao, ids, rotulo, children, secundario, rotuloAria, className =
   rotuloAria?: string;
   className?: string;
 }) {
-  const [estado, enviar, pendente] = useActionState(acao, null);
+  const { estado, pendente, aoEnviar, ref } = useEnvio(acao);
   return (
-    <form action={enviar} className={className} aria-label={rotuloAria}>
+    <form ref={ref} onSubmit={aoEnviar} className={className} aria-label={rotuloAria}>
       <input type="hidden" name="perfil_id" value={ids.perfilId} />
       <input type="hidden" name="processo_id" value={ids.processoId} />
       {children}

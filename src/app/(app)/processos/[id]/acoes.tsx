@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, useTransition, type FormEvent } from "react";
 import type { ProximaAcao } from "@/lib/proxima-acao";
 import type { EstadoForm } from "@/components/formulario";
 import { estiloBotao, estiloBotaoSecundario, estiloCampo } from "@/components/ui";
@@ -102,6 +102,23 @@ export function AcoesProcesso(props: {
   const [, reabrir, pendenteA] = useActionState(envolver(reabrirProcesso), null);
   const [, atribuir, pendenteT] = useActionState(envolver(atribuirProcesso), null);
   const [, assumir, pendenteS] = useActionState(envolver(assumirProcesso), null);
+  // Erro não apaga o texto digitado (U15): estes formulários enviam pelo onSubmit, sem a limpeza
+  // automática do React; dando certo, o painel fecha (envolver).
+  const [enviando, iniciarEnvio] = useTransition();
+  // Botão com data-minuta ("salvar"/"excluir") grava ou exclui a minuta em vez de enviar: o
+  // onSubmit ignora o formAction dos botões, então a escolha vai pelo próprio botão.
+  const semLimpar = (acao: (d: FormData) => void) => (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const botao = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const dados = new FormData(e.currentTarget, botao);
+    const operacao = botao?.dataset.minuta;
+    if (operacao === "salvar" || operacao === "excluir") {
+      dados.set("operacao", operacao);
+      iniciarEnvio(() => minuta(dados));
+      return;
+    }
+    iniciarEnvio(() => acao(dados));
+  };
   const [selecionados, setSelecionados] = useState<string[]>([]);
   // Minutas como estavam quando o painel foi aberto: o texto na tela, o id e a versão andam
   // juntos. Se outra pessoa gravar depois (e a página recarregar os dados), os campos ocultos
@@ -124,7 +141,7 @@ export function AcoesProcesso(props: {
     d.set("operacao", operacao);
     minuta(d);
   };
-  const pendente = pendenteE || pendenteM || pendenteC || pendenteR || pendenteA || pendenteT || pendenteS;
+  const pendente = enviando || pendenteE || pendenteM || pendenteC || pendenteR || pendenteA || pendenteT || pendenteS;
   // Próxima ação em destaque (botão principal); as demais continuam como secundárias.
   const principal = props.acao.tipo;
   const estilo = (tipo: ProximaAcao["tipo"]) => (principal === tipo ? `${estiloBotao} py-1.5` : estiloBotaoSecundario);
@@ -248,7 +265,7 @@ export function AcoesProcesso(props: {
       )}
 
       {painel === "enviar" && (
-        <form action={enviar} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Encaminhar para outra área">
+        <form onSubmit={semLimpar(enviar)} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Encaminhar para outra área">
           <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
           {props.devolverPara.length > 0 && (
             <p className="rounded-lg bg-alerta-suave px-3 py-2 text-sm text-alerta" data-testid="aviso-devolver">
@@ -279,7 +296,7 @@ export function AcoesProcesso(props: {
       )}
 
       {painel === "despacho" && (
-        <form action={minuta} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Elaborar despacho">
+        <form onSubmit={semLimpar(minuta)} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Elaborar despacho">
           <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
           <input type="hidden" name="tipo" value="despacho" />
           <input type="hidden" name="rascunho_id" value={base.despacho?.id ?? ""} />
@@ -346,7 +363,7 @@ export function AcoesProcesso(props: {
       )}
 
       {painel === "responder" && (
-        <form action={responder} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Responder ao órgão">
+        <form onSubmit={semLimpar(responder)} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Responder ao órgão">
           <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
           <input type="hidden" name="tipo" value="oficio_resposta" />
           <input type="hidden" name="rascunho_id" value={base.resposta?.id ?? ""} />
@@ -396,11 +413,11 @@ export function AcoesProcesso(props: {
             <button type="submit" className={estiloBotao} disabled={pendente}>
               {pendenteR ? "Registrando…" : "Registrar resposta e concluir"}
             </button>
-            <button type="submit" formAction={minutaCom("salvar")} className={estiloBotaoSecundario} disabled={pendente}>
+            <button type="submit" data-minuta="salvar" className={estiloBotaoSecundario} disabled={pendente}>
               Salvar minuta
             </button>
             {base.resposta && (
-              <button type="submit" formAction={minutaCom("excluir")} className={estiloBotaoSecundario} disabled={pendente}>
+              <button type="submit" data-minuta="excluir" className={estiloBotaoSecundario} disabled={pendente}>
                 Excluir minuta
               </button>
             )}

@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { Formulario } from "@/components/formulario";
+import { CampoSenha } from "@/components/campo-senha";
 import { estiloCampo } from "@/components/ui";
 import { entrar, sair } from "./actions";
 
@@ -36,10 +37,7 @@ export function FormLogin({ email = "" }: { email?: string }) {
           <span className="mb-1 block text-sm font-medium">E-mail</span>
           <input name="email" type="email" autoComplete="username" required defaultValue={email} className={estiloCampo} />
         </label>
-        <label className="block">
-          <span className="mb-1 block text-sm font-medium">Senha</span>
-          <input name="senha" type="password" autoComplete="current-password" required className={estiloCampo} />
-        </label>
+        <CampoSenha rotulo="Senha" name="senha" autoComplete="current-password" required />
       </Formulario>
       {(semPerfil || testeEncerrado || saidaFalhou) && (
         <form action={sair} className="mt-4">
