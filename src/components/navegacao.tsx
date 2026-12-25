@@ -15,11 +15,9 @@ const GRUPOS: { titulo?: string; itens: Item[] }[] = [
   {
     itens: [
       { href: "/", rotulo: "Início" },
-      { href: "/processos", rotulo: "Controle de Processos" },
-      { href: "/processos/novo", rotulo: "Iniciar processo" },
-      { href: "/retornos", rotulo: "Retorno programado" },
-      { href: "/acompanhamento", rotulo: "Acompanhamento especial" },
-      { href: "/pesquisa", rotulo: "Pesquisa" },
+      // Controle, Iniciar, Retorno programado, Acompanhamento especial e Pesquisa ficam nas abas
+      // de Processos (pacote UX).
+      { href: "/processos", rotulo: "Processos" },
     ],
   },
   {
@@ -82,7 +80,7 @@ export function ListaNavegacao({ atual, soEstrutura = false, entrada = null, per
                   <Link
                     href={item.href}
                     aria-current={
-                      atual === item.href.split("?")[0] || (item.href === "/processos" && /^\/processos\/(?!novo$)/.test(atual)) ? "page" : undefined
+                      atual === item.href.split("?")[0] || (item.href === "/processos" && /^\/(processos\/|retornos$|acompanhamento$|pesquisa$)/.test(atual)) ? "page" : undefined
                     }
                     className="flex min-h-11 items-center justify-between rounded-lg px-2.5 text-sm font-semibold text-[#d7e7e3] hover:bg-[#1c4037] aria-[current=page]:bg-[#20574b] aria-[current=page]:text-white"
                   >

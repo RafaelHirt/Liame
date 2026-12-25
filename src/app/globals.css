@@ -50,4 +50,31 @@ body {
   .nao-imprimir {
     display: none !important;
   }
+  /* "Imprimir / PDF" do documento: só a folha, copiada para #area-impressao. */
+  body[data-imprimir] > *:not(#area-impressao) {
+    display: none !important;
+  }
+  #area-impressao {
+    display: block !important;
+  }
+  body[data-imprimir] {
+    background: #fff !important;
+  }
+}
+#area-impressao {
+  display: none;
+}
+
+/* Menu lateral encurtado (pacote UX): fica só o botão de abrir; o processo ganha a largura. */
+@media (min-width: 48rem) {
+  html[data-menu="curto"] .grade-app {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  html[data-menu="curto"] .so-menu-aberto {
+    display: none;
+  }
+  html[data-menu="curto"] .cabeca-menu {
+    justify-content: center;
+    padding-inline: 0;
+  }
 }

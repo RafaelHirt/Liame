@@ -8,13 +8,13 @@ import { useEffect, useRef, type ReactNode } from "react";
  * (I1 da 1ª auditoria do PR #24). Sem remontar os elementos, para o foco do teclado ficar no
  * item que abriu (S2 da 2ª auditoria).
  */
-export function PastaArvore({ aberta, selecionado, romano, resumo, children }: { aberta: boolean; selecionado: string; romano: string; resumo: ReactNode; children: ReactNode }) {
+export function PastaArvore({ aberta, selecionado, chave, resumo, children }: { aberta: boolean; selecionado: string; chave: string; resumo: ReactNode; children: ReactNode }) {
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (ref.current) ref.current.open = aberta;
   }, [aberta, selecionado]);
   return (
-    <details ref={ref} open={aberta} className="group" data-pasta={romano}>
+    <details ref={ref} open={aberta} className="group" data-pasta={chave}>
       {resumo}
       {children}
     </details>

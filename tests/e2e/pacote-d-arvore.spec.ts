@@ -3,8 +3,8 @@ import { Client } from "pg";
 
 // Pacote D, etapa 1: árvore do processo no estilo do SEI, invertida (último documento em cima, a
 // raiz com o número do processo embaixo), e a raiz mostra em que áreas o processo está aberto.
-// As bordas das pastas de 20 (20, 21, 40, 41) estão nos testes de unidade (src/lib/arvore.test.ts);
-// aqui, 41 documentos reais. Todo processo nasce com um documento: não há processo sem documentos.
+// Pacote UX: pastas por mês (regras e bordas nos testes de unidade, src/lib/arvore.test.ts);
+// aqui, 41 documentos reais em três meses. Todo processo nasce com um documento: não há processo sem documentos.
 test.skip(!process.env.E2E_SUPABASE, "requer Supabase local em execução (npx supabase start)");
 
 const SENHA = "LiameDemo2026"; // senha FICTÍCIA do seed local
@@ -61,6 +61,64 @@ test("árvore invertida: último documento em cima e aberto; a raiz mostra as á
   await page.screenshot({ path: "test-results/telas/90-processo-arvore.png", fullPage: true });
 });
 
+test("pacote UX: abas de Processos, menu curto, documento ampliado e Imprimir / PDF só com a folha", async ({ page }) => {
+  await entrar(page, "juliana@hmtj.liame.test");
+  // Menu lateral: Processos no lugar de Controle, Iniciar, Retorno, Acompanhamento e Pesquisa
+  // (a Pesquisa fica na busca do topo, sem aba).
+  const menu = page.getByRole("navigation", { name: "Principal" });
+  for (const antigo of ["Controle de Processos", "Iniciar processo", "Retorno programado", "Acompanhamento especial", "Pesquisa"]) {
+    await expect(menu.getByRole("link", { name: antigo, exact: true })).toHaveCount(0);
+  }
+  await menu.getByRole("link", { name: "Processos", exact: true }).click();
+  const abas = page.getByRole("navigation", { name: "Seções de processos" });
+  await expect(abas.getByRole("link", { name: "Controle de Processos" })).toHaveAttribute("aria-current", "page");
+  await expect(abas.getByRole("link", { name: "Pesquisa" })).toHaveCount(0);
+  const como = new URL(page.url()).searchParams.get("como");
+  await abas.getByRole("link", { name: "Retorno programado" }).click();
+  await expect(page).toHaveURL(/\/retornos/);
+  if (como) expect(new URL(page.url()).searchParams.get("como")).toBe(como); // mantém a área em uso
+  await expect(menu.getByRole("link", { name: "Processos", exact: true })).toHaveAttribute("aria-current", "page");
+  await abas.getByRole("link", { name: "Controle de Processos" }).click();
+
+  // Menu curto: fica só o botão; a escolha vale depois de recarregar.
+  await page.getByTestId("botao-menu").click();
+  await expect(menu).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole("navigation", { name: "Principal" })).toBeHidden();
+  await page.getByTestId("botao-menu").click();
+  await expect(page.getByRole("navigation", { name: "Principal" })).toBeVisible();
+
+  // Documento: Ampliar abre o painel grande; Fechar e Esc voltam.
+  await page.locator("[data-nup] a").first().click();
+  await expect(page.getByTestId("texto-documento")).toBeVisible();
+  await page.getByTestId("ampliar-documento").click();
+  await expect(page.getByTestId("documento-ampliado")).toBeVisible();
+  await expect(page.getByTestId("documento-ampliado").getByTestId("texto-documento")).toBeVisible();
+  await page.getByTestId("fechar-documento").click();
+  await expect(page.getByTestId("documento-ampliado")).toHaveCount(0);
+  await page.getByTestId("ampliar-documento").click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("documento-ampliado")).toHaveCount(0);
+
+  // Imprimir / PDF: a impressão leva só a folha do documento (sem menu, árvore ou andamento).
+  await page.evaluate(() => {
+    window.print = () => {
+      const area = document.getElementById("area-impressao");
+      (window as unknown as { impresso: string | null }).impresso = area ? area.innerText : null;
+      document.body.setAttribute("data-impresso-com", document.body.dataset.imprimir ?? "");
+      window.dispatchEvent(new Event("afterprint"));
+    };
+  });
+  await page.getByTestId("imprimir-documento").click();
+  const impresso = await page.evaluate(() => (window as unknown as { impresso: string | null }).impresso);
+  const texto = (await page.getByTestId("texto-documento").innerText()).trim();
+  expect(impresso).toContain(texto);
+  expect(impresso).not.toContain("Árvore do processo");
+  expect(impresso).not.toContain("Andamento do processo");
+  await expect(page.locator("body")).toHaveAttribute("data-impresso-com", "documento");
+  await expect(page.locator("#area-impressao")).toHaveCount(0); // limpa depois de imprimir
+});
+
 test("auditoria do PR #24: 41 documentos reais em pastas, navegação, pasta fechada à mão e registro de acesso", async ({ page }) => {
   test.setTimeout(120_000);
   await entrar(page, "juliana@hmtj.liame.test");
@@ -75,17 +133,27 @@ test("auditoria do PR #24: 41 documentos reais em pastas, navegação, pasta fec
   const id = new URL(page.url()).pathname.split("/").pop()!;
   const como = new URL(page.url()).searchParams.get("como");
 
-  // +40 despachos fictícios na MESMA transação (mesmo criado_em: a ordem desempata), um com título longo.
+  // +40 despachos fictícios, um com título longo. Pastas por mês (pacote UX): 1 a 20 neste mês,
+  // 21 a 40 no mês seguinte e o 41 dois meses à frente (datas fictícias, só para formar três meses).
   await banco(
-    `insert into documento (entidade_id, processo_id, tipo, titulo, autor_area_id, autor_caminho, autor_nome, texto)
+    `insert into documento (entidade_id, processo_id, tipo, titulo, autor_area_id, autor_caminho, autor_nome, texto, criado_em)
      select d.entidade_id, d.processo_id, 'despacho',
-            case when n = 7 then 'Despacho com um título bem longo para conferir que a árvore corta o texto sem quebrar o desenho da lista ' || n
+            case when n = 7 then 'Despacho com um título bem longo para conferir que a árvore mostra o texto inteiro sem quebrar o desenho da lista ' || n
                  else 'Despacho fictício ' || n end,
-            d.autor_area_id, d.autor_caminho, d.autor_nome, 'Texto fictício do despacho ' || n
+            d.autor_area_id, d.autor_caminho, d.autor_nome, 'Texto fictício do despacho ' || n,
+            case when n <= 20 then now()
+                 else ((date_trunc('month', now() at time zone 'America/Sao_Paulo')
+                        + make_interval(months => case when n <= 40 then 1 else 2 end) + interval '5 days 12 hours')
+                       at time zone 'America/Sao_Paulo') + make_interval(mins => n) end
        from documento d, generate_series(2, 41) n
       where d.processo_id = $1`,
     [id],
   );
+  const [meses] = await banco<{ i: string; ii: string; iii: string }>(
+    `select to_char(m, 'YYYY-MM') as i, to_char(m + interval '1 month', 'YYYY-MM') as ii, to_char(m + interval '2 months', 'YYYY-MM') as iii
+       from (select date_trunc('month', now() at time zone 'America/Sao_Paulo') as m) x`,
+  );
+  const MES: Record<"III" | "II" | "I", string> = { III: meses!.iii, II: meses!.ii, I: meses!.i };
   const [doc] = await banco<{ id: string; n: number }>(
     "select (array_agg(id order by criado_em, ordem))[5] as id, count(*)::int as n from documento where processo_id = $1",
     [id],
@@ -98,7 +166,7 @@ test("auditoria do PR #24: 41 documentos reais em pastas, navegação, pasta fec
     ))[0]!.n;
 
   const arvore = page.getByRole("navigation", { name: "Árvore do processo" });
-  const pasta = (r: string) => arvore.locator(`details[data-pasta="${r}"]`);
+  const pasta = (r: "III" | "II" | "I") => arvore.locator(`details[data-pasta="${MES[r]}"]`);
   const abertas = async () => ({ III: await pasta("III").evaluate((e) => (e as HTMLDetailsElement).open), II: await pasta("II").evaluate((e) => (e as HTMLDetailsElement).open), I: await pasta("I").evaluate((e) => (e as HTMLDetailsElement).open) });
 
   // Raiz: nenhum acesso registrado.
@@ -108,9 +176,9 @@ test("auditoria do PR #24: 41 documentos reais em pastas, navegação, pasta fec
   await expect(page.getByTestId("com-quem-esta")).toHaveCount(0); // S3: sem quadro repetido
   expect(await acessos()).toBe(antes);
 
-  // Pastas III, II, I de cima para baixo; a mais recente aberta.
+  // Três meses, do mais recente para o mais antigo (III, II, I aqui); o mais recente aberto.
   await expect(arvore.locator("details[data-pasta]")).toHaveCount(3);
-  expect(await arvore.locator("details[data-pasta]").evaluateAll((els) => els.map((e) => e.getAttribute("data-pasta")))).toEqual(["III", "II", "I"]);
+  expect(await arvore.locator("details[data-pasta]").evaluateAll((els) => els.map((e) => e.getAttribute("data-pasta")))).toEqual([MES.III, MES.II, MES.I]);
   expect(await abertas()).toEqual({ III: true, II: false, I: false });
   await expect(pasta("III").locator("li[data-doc-numero]")).toHaveCount(1);
   await expect(pasta("II").locator("li[data-doc-numero]").first()).toHaveAttribute("data-doc-numero", "40");

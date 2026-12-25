@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { BuscaTopo } from "@/components/busca-topo";
 import { Marca } from "@/components/marca";
+import { AbasProcessos } from "@/components/abas-processos";
+import { BotaoMenu } from "@/components/botao-menu";
 import { type EntradaDoMenu, ListaNavegacao, Navegacao } from "@/components/navegacao";
 import { type AreaDoMenu, MenuUsuario } from "@/components/menu-usuario";
 import { FaixaTeste } from "@/components/troca/faixa-teste";
@@ -81,14 +83,17 @@ async function AvisoImplantacao() {
 
 export default function LayoutApp({ children }: LayoutProps<"/">) {
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[248px_minmax(0,1fr)]">
+    <div className="grade-app min-h-dvh md:grid md:grid-cols-[248px_minmax(0,1fr)]">
       <aside className="nao-imprimir bg-lateral px-3.5 pb-6 text-white md:sticky md:top-0 md:h-dvh md:overflow-y-auto">
-        <div className="-mx-3.5 mb-6 border-b border-white/10 px-6 py-[21px]">
-          <Marca className="text-[25px] font-extrabold tracking-[-.055em]" />
+        <div className="cabeca-menu -mx-3.5 mb-6 flex items-center justify-between gap-2 border-b border-white/10 py-[18px] pr-3 pl-6">
+          <Marca className="so-menu-aberto text-[25px] font-extrabold tracking-[-.055em]" />
+          <BotaoMenu />
         </div>
-        <Suspense fallback={<ListaNavegacao atual="" />}>
-          <NavegacaoDaSessao />
-        </Suspense>
+        <div className="so-menu-aberto">
+          <Suspense fallback={<ListaNavegacao atual="" />}>
+            <NavegacaoDaSessao />
+          </Suspense>
+        </div>
       </aside>
       <div className="min-w-0">
         <Suspense fallback={null}>
@@ -104,6 +109,9 @@ export default function LayoutApp({ children }: LayoutProps<"/">) {
         <main className="mx-auto max-w-[1560px] px-4 pt-4 pb-8 sm:px-8">
           <Suspense fallback={null}>
             <AvisoImplantacao />
+          </Suspense>
+          <Suspense fallback={null}>
+            <AbasProcessos />
           </Suspense>
           {children}
         </main>

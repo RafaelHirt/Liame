@@ -41,6 +41,7 @@ import type { AreaDestino } from "./destinos";
 import { FerramentasDaArea } from "./ferramentas";
 import { ArvoreProcesso } from "./arvore";
 import { CopiarLink } from "./copiar-link";
+import { DocumentoAmpliavel } from "./documento-ampliavel";
 
 export const metadata: Metadata = { title: "Processo" };
 
@@ -71,7 +72,7 @@ async function Documento({ processoId, doc, perfilId, nup, numero, assunto }: {
   }
   const recebido = doc.tipo === "oficio_recebido";
   return (
-    <article className="px-6 py-6 sm:px-10 sm:py-8" aria-label={`${ROTULO_DOCUMENTO[doc.tipo]}: ${doc.titulo}`}>
+    <article id="folha-documento" className="px-6 py-6 sm:px-10 sm:py-8" aria-label={`${ROTULO_DOCUMENTO[doc.tipo]}: ${doc.titulo}`}>
       <div className="flex flex-wrap items-start justify-between gap-3 border-b-2 border-marca pb-4">
         <div>
           <p className="font-bold">{doc.autor_caminho}</p>
@@ -444,29 +445,34 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
       {/* A árvore ocupa a coluna inteira e acompanha a rolagem; à direita, documento, andamento e ferramentas. */}
       <div className="grid gap-4 md:grid-cols-[260px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]">
         <div className="md:self-stretch">
-          <ArvoreProcesso nup={p.nup} documentos={documentos} selecionado={raiz ? "raiz" : (docAtual?.id ?? "")} href={(doc) => qs({ doc })} />
+          <ArvoreProcesso nup={p.nup} documentos={documentos} selecionado={raiz ? "raiz" : (docAtual?.id ?? "")} href={(doc) => `${qs({ doc })}#documento`} />
         </div>
 
         <div className="min-w-0 space-y-4">
-        <section className={`${cartao} min-w-0 overflow-hidden`} aria-label="Documento">
-          {!raiz && docAtual && (
-            <header className="flex items-center gap-3 border-b border-linha px-5 py-3.5">
-              <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-marca-suave text-marca">
-                <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-                  <path d="M5 2.5h6.5l3.5 3.5v11a.5.5 0 0 1-.5.5h-9.5a.5.5 0 0 1-.5-.5v-14a.5.5 0 0 1 .5-.5Z" />
-                  <path d="M11.5 2.5V6H15M7.5 10h5M7.5 13h5" />
-                </svg>
-              </span>
-              <div className="min-w-0">
-                <p className="truncate font-bold">{docAtual.titulo || ROTULO_DOCUMENTO[docAtual.tipo]}</p>
-                <p className="text-sm text-apagado">
-                  {ROTULO_DOCUMENTO[docAtual.tipo]} · {formatarDia(docAtual.criado_em)}
-                </p>
-              </div>
-            </header>
-          )}
-          <div className="bg-linha-2 p-4 sm:p-6">
-            <div className="mx-auto max-w-[860px] rounded-lg border border-linha bg-cartao shadow-[0_1px_2px_#142c2810]">
+        {/* Documento na altura da tela, com rolagem por dentro (como no SEI): clicar na árvore traz
+            a tela até aqui; "Ampliar" abre um painel grande com "Fechar". */}
+        <DocumentoAmpliavel
+          cabecalho={
+            !raiz && docAtual ? (
+              <>
+                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-marca-suave text-marca">
+                  <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+                    <path d="M5 2.5h6.5l3.5 3.5v11a.5.5 0 0 1-.5.5h-9.5a.5.5 0 0 1-.5-.5v-14a.5.5 0 0 1 .5-.5Z" />
+                    <path d="M11.5 2.5V6H15M7.5 10h5M7.5 13h5" />
+                  </svg>
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate font-bold">{docAtual.titulo || ROTULO_DOCUMENTO[docAtual.tipo]}</p>
+                  <p className="text-sm text-apagado">
+                    {ROTULO_DOCUMENTO[docAtual.tipo]} · {formatarDia(docAtual.criado_em)}
+                  </p>
+                </div>
+              </>
+            ) : null
+          }
+        >
+          <div className="min-h-0 flex-1 overflow-y-auto bg-linha-2 p-3 sm:p-4">
+            <div className="rounded-lg border border-linha bg-cartao shadow-[0_1px_2px_#142c2810]">
                 {raiz ? (
                   <div className="px-6 py-6 text-sm sm:px-10" data-testid="raiz-processo">
                     <p className="mb-2 font-medium">
@@ -492,7 +498,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
                 )}
             </div>
           </div>
-        </section>
+        </DocumentoAmpliavel>
           <details id="andamento" className={`${cartao} group scroll-mt-6`}>
             <summary className="flex cursor-pointer list-none items-start gap-3 px-5 py-4 hover:bg-linha-2/60 group-open:border-b group-open:border-linha [&::-webkit-details-marker]:hidden">
               <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" className="mt-1.5 shrink-0 text-apagado transition-transform group-open:rotate-90">

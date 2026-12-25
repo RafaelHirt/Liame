@@ -183,7 +183,7 @@ test.describe.serial("ferramentas da área", () => {
     // Marta (administração e DIREX): o Controle abre na DIREX; o processo está em vermelho.
     await page.context().clearCookies(); // encerra a sessão da Juliana
     await entrar(page, "marta@hmtj.liame.test");
-    await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Controle de Processos" }).click();
+    await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Processos", exact: true }).click(); // pacote UX: Controle é a aba principal de Processos
     const linha = page.getByTestId("recebidos").filter({ visible: true }).locator(`[data-nup="${nup}"]`);
     await expect(linha).toHaveAttribute("data-recebido", "nao");
     // Abrir pelo clique leva o perfil da DIREX (não cai no perfil da administração) e o

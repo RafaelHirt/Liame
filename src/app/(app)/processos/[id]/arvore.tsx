@@ -6,7 +6,7 @@ import type { DocumentoItem } from "@/lib/processos";
 import { formatarData } from "@/lib/formato";
 
 // Árvore do processo no estilo do SEI, invertida (pacote D, decisão D-1 do Rafael): o último
-// documento em cima, a raiz (número do processo) embaixo, pastas de 20 em romanos.
+// documento em cima, a raiz (número do processo) embaixo, pastas por mês.
 
 // Ícones de contorno, na cor do texto do item (como no protótipo do Figma).
 function IconeDocumento({ tipo }: { tipo: DocumentoItem["tipo"] }) {
@@ -61,7 +61,6 @@ export function ArvoreProcesso({
           <Link
             href={href(doc.id)}
             prefetch={false}
-            scroll={false}
             aria-current={doc.id === selecionado ? "true" : undefined}
             title={`${doc.autor_caminho} · ${formatarData(doc.criado_em)}`}
             className={item}
@@ -97,18 +96,18 @@ export function ArvoreProcesso({
         ) : (
           <ul>
             {pastas.map((p) => (
-              <li key={p.numero}>
+              <li key={p.chave}>
                 <PastaArvore
                   aberta={p.aberta}
                   selecionado={selecionado}
-                  romano={p.romano}
+                  chave={p.chave}
                   resumo={
                     <summary className="mb-1 flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg px-1.5 text-sm font-bold hover:bg-linha-2 [&::-webkit-details-marker]:hidden">
                       <svg aria-hidden="true" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0 text-apagado transition-transform group-open:rotate-90">
                         <path d="m7 4 6 6-6 6" />
                       </svg>
                       <IconePasta />
-                      <span>Pasta {p.romano}</span>
+                      <span>{p.rotulo}</span>
                       <span className="ml-auto text-sm font-medium text-apagado">
                         <span className="sr-only">, documentos </span>
                         {p.itens.at(-1)?.numero} a {p.itens[0]?.numero}
