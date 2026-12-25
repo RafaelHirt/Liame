@@ -1,17 +1,10 @@
 import Link from "next/link";
-import { montarArvore } from "@/lib/arvore";
+import { montarArvore, nomeNaArvore, TIPO_COMPLETO } from "@/lib/arvore";
 import type { DocumentoItem } from "@/lib/processos";
 import { formatarData } from "@/lib/formato";
 
 // Árvore do processo no estilo do SEI, invertida (pacote D, decisão D-1 do Rafael): o último
 // documento em cima, a raiz (número do processo) embaixo, pastas de 20 em romanos.
-
-// Nome na árvore, como no SEI ("Despacho …", "Ofício …"): o título quando já começa pelo tipo.
-const TIPO_CURTO: Record<DocumentoItem["tipo"], string> = { oficio_recebido: "Ofício", despacho: "Despacho", oficio_resposta: "Ofício" };
-export function nomeNaArvore(doc: Pick<DocumentoItem, "tipo" | "titulo">): string {
-  const tipo = TIPO_CURTO[doc.tipo];
-  return doc.titulo.toLocaleLowerCase("pt-BR").startsWith(tipo.toLocaleLowerCase("pt-BR")) ? doc.titulo : `${tipo} · ${doc.titulo}`;
-}
 
 const COR: Record<DocumentoItem["tipo"], string> = {
   oficio_recebido: "text-info",
@@ -76,6 +69,7 @@ export function ArvoreProcesso({
             className={item}
           >
             <IconeDocumento tipo={doc.tipo} />
+            <span className="sr-only">{TIPO_COMPLETO[doc.tipo]}: </span>
             <span className="min-w-0 truncate">{nomeNaArvore(doc)}</span>
             <span className="ml-auto shrink-0 font-mono text-[11px] text-apagado">({numero})</span>
           </Link>
@@ -94,7 +88,9 @@ export function ArvoreProcesso({
       ) : (
         <ul>
           {pastas.map((p) => (
-            <li key={p.numero}>
+            // I1 da auditoria do PR #24: a chave inclui o selecionado, então a pasta volta ao estado
+            // certo a cada navegação (o React não mexe no "open" que a pessoa mudou à mão).
+            <li key={`${p.numero}:${selecionado}`}>
               <details open={p.aberta} className="group" data-pasta={p.romano}>
                 <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-md px-2 py-1 text-[13px] font-medium hover:bg-papel">
                   <span aria-hidden className="w-3 font-mono text-[11px] text-apagado group-open:hidden">

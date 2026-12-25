@@ -349,7 +349,8 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
       <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
         <div className="space-y-6">
           <ArvoreProcesso nup={p.nup} documentos={documentos} selecionado={raiz ? "raiz" : (docAtual?.id ?? "")} href={(doc) => qs({ doc })} />
-          {comQuem.length > 0 && (
+          {/* S3 da auditoria do PR #24: com a raiz selecionada, o mesmo quadro já está à direita. */}
+          {comQuem.length > 0 && !raiz && (
             <Cartao titulo="Com quem está">
               <ul className="space-y-2 text-sm" data-testid="com-quem-esta">
                 {comQuem.map((l) => (

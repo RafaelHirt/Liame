@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { montarArvore, romano } from "./arvore";
+import { montarArvore, nomeNaArvore, POR_PASTA, romano } from "./arvore";
 
 const docs = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `d${i + 1}` }));
 
@@ -46,5 +46,47 @@ describe("montarArvore", () => {
       ["II", false],
       ["I", true],
     ]);
+  });
+});
+
+describe("montarArvore nas bordas das pastas (auditoria do PR #24)", () => {
+  it(`exatamente ${POR_PASTA}: sem pastas, 20 em cima e 1 embaixo`, () => {
+    const a = montarArvore(docs(20));
+    expect(a.semPastas).toBe(true);
+    expect(a.pastas).toHaveLength(1);
+    expect(a.pastas[0]!.itens[0]!.numero).toBe(20);
+    expect(a.pastas[0]!.itens.at(-1)!.numero).toBe(1);
+  });
+  it("21: pastas II (só o 21) e I (20 a 1)", () => {
+    const a = montarArvore(docs(21));
+    expect(a.semPastas).toBe(false);
+    expect(a.pastas.map((p) => [p.romano, p.itens.length])).toEqual([
+      ["II", 1],
+      ["I", 20],
+    ]);
+    expect(a.pastas[0]!.itens[0]!.doc.id).toBe("d21");
+  });
+  it("40: duas pastas cheias, II com 40 a 21 e I com 20 a 1", () => {
+    const a = montarArvore(docs(40));
+    expect(a.pastas.map((p) => p.romano)).toEqual(["II", "I"]);
+    expect(a.pastas[0]!.itens.map((x) => x.numero)).toEqual(Array.from({ length: 20 }, (_, i) => 40 - i));
+    expect(a.pastas[1]!.itens.map((x) => x.numero)).toEqual(Array.from({ length: 20 }, (_, i) => 20 - i));
+  });
+  it("documento selecionado inexistente ou raiz: só a pasta mais recente aberta", () => {
+    for (const sel of ["nao-existe", "raiz", null]) {
+      expect(montarArvore(docs(41), sel).pastas.map((p) => p.aberta)).toEqual([true, false, false]);
+    }
+  });
+});
+
+describe("nomeNaArvore", () => {
+  it("usa o título quando já começa pelo tipo, sem ligar para maiúsculas, acento ou espaço", () => {
+    expect(nomeNaArvore({ tipo: "despacho", titulo: "Despacho DR12" })).toBe("Despacho DR12");
+    expect(nomeNaArvore({ tipo: "oficio_recebido", titulo: "  OFICIO nº 12/2026 " })).toBe("OFICIO nº 12/2026");
+    expect(nomeNaArvore({ tipo: "oficio_resposta", titulo: "ofício de resposta" })).toBe("ofício de resposta");
+  });
+  it("prefixa o tipo quando o título não começa por ele; título vazio vira só o tipo", () => {
+    expect(nomeNaArvore({ tipo: "oficio_recebido", titulo: "Solicitação de documentos" })).toBe("Ofício · Solicitação de documentos");
+    expect(nomeNaArvore({ tipo: "despacho", titulo: "   " })).toBe("Despacho");
   });
 });
