@@ -1,10 +1,25 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
+
+function observar(aviso: () => void) {
+  const o = new MutationObserver(aviso);
+  o.observe(document.documentElement, { attributes: true, attributeFilter: ["data-menu"] });
+  return () => o.disconnect();
+}
+
 /**
  * Encurta ou abre o menu lateral (pacote UX: mais espaço para o processo). A escolha fica no
  * navegador (localStorage) e o script do layout raiz aplica antes de desenhar a tela.
  */
 export function BotaoMenu() {
+  // S1 (auditoria do PR #25): aria-expanded diz se o menu está aberto; lê o que o script do
+  // layout já aplicou antes de desenhar.
+  const aberto = useSyncExternalStore(
+    observar,
+    () => document.documentElement.dataset.menu !== "curto",
+    () => true,
+  );
   return (
     <button
       type="button"
@@ -18,7 +33,8 @@ export function BotaoMenu() {
         } catch {}
       }}
       className="hidden size-10 shrink-0 place-items-center rounded-lg text-[#d7e7e3] hover:bg-[#1c4037] md:grid"
-      aria-label="Encurtar ou abrir o menu"
+      aria-label="Menu lateral"
+      aria-expanded={aberto}
       title="Encurtar ou abrir o menu"
       data-testid="botao-menu"
     >
