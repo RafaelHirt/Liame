@@ -136,6 +136,8 @@ test("auditoria do PR #24: 41 documentos reais em pastas, navegação, pasta fec
   await expect(pasta("I").locator('li[data-doc-numero="3"] a')).toHaveAttribute("aria-current", "true");
   await expect(page.getByTestId("texto-documento")).toContainText("Texto fictício do despacho 3");
   expect(await abertas()).toEqual({ III: true, II: false, I: true });
+  // S2 da 2ª auditoria: quem navega pelo teclado continua no item que abriu.
+  await expect(pasta("I").locator('li[data-doc-numero="3"] a')).toBeFocused();
   await expect.poll(acessos).toBe(antes + 2);
 
   // Pasta II: abre e navega para o 30.

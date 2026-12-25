@@ -180,9 +180,12 @@ export async function contarAlertas(entidadeId: string, perfilId: string, hoje: 
  * Todos os documentos do processo, na ordem de inclusão. A API do Supabase devolve no máximo 1000
  * linhas por pedido (I3 da auditoria do PR #24): busca em lotes até o fim, para a árvore e a
  * numeração (1, 2, 3…) nunca pararem no documento 1000. Ordem estável: criado_em, ordem, id.
+ * Depende do limite da API (`max_rows`, padrão 1000 no Supabase, igual no local e na homologação):
+ * o lote NUNCA pode ser maior que esse limite, senão um lote cortado pareceria o último (S1 da
+ * 2ª auditoria). Testado em processos-paginacao.test.ts.
  */
-const LOTE_DOCUMENTOS = 1000;
-async function todosOsDocumentos(supabase: Awaited<ReturnType<typeof criarClienteServidor>>, processoId: string) {
+export const LOTE_DOCUMENTOS = 1000;
+export async function todosOsDocumentos(supabase: Awaited<ReturnType<typeof criarClienteServidor>>, processoId: string) {
   const todos: unknown[] = [];
   for (let de = 0; ; de += LOTE_DOCUMENTOS) {
     const r = await supabase

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { montarArvore, nomeNaArvore, TIPO_COMPLETO } from "@/lib/arvore";
+import { PastaArvore } from "./pasta-arvore";
 import type { DocumentoItem } from "@/lib/processos";
 import { formatarData } from "@/lib/formato";
 
@@ -88,10 +89,12 @@ export function ArvoreProcesso({
       ) : (
         <ul>
           {pastas.map((p) => (
-            // I1 da auditoria do PR #24: a chave inclui o selecionado, então a pasta volta ao estado
-            // certo a cada navegação (o React não mexe no "open" que a pessoa mudou à mão).
-            <li key={`${p.numero}:${selecionado}`}>
-              <details open={p.aberta} className="group" data-pasta={p.romano}>
+            <li key={p.numero}>
+              <PastaArvore
+                aberta={p.aberta}
+                selecionado={selecionado}
+                romano={p.romano}
+                resumo={
                 <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-md px-2 py-1 text-[13px] font-medium hover:bg-papel">
                   <span aria-hidden className="w-3 font-mono text-[11px] text-apagado group-open:hidden">
                     +
@@ -105,8 +108,10 @@ export function ArvoreProcesso({
                     , documentos {p.itens.at(-1)?.numero} a {p.itens[0]?.numero}
                   </span>
                 </summary>
+                }
+              >
                 {lista(p.itens)}
-              </details>
+              </PastaArvore>
             </li>
           ))}
         </ul>
