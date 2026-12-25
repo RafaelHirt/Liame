@@ -115,7 +115,7 @@ export function EtapaLiberar({ dados, administradores }: { dados: DadosImplantac
         <section className={`${cartao} flex flex-[1_1_320px] flex-col gap-3 p-[22px]`} data-testid="painel-implantacao">
           <div>
             <p className="text-[17px] font-bold">Antes de liberar</p>
-            <p className="text-[13px] text-apagado">Conferência da implantação. Avisos não travam: você decide.</p>
+            <p className="text-[13px] text-apagado">Confira antes de liberar. Os avisos não impedem a liberação.</p>
           </div>
           {painel.map((c) => (
             <div key={c.etapa} className="flex items-start gap-2.5 text-sm" data-etapa={c.etapa} data-ok={c.ok ? "sim" : "nao"}>

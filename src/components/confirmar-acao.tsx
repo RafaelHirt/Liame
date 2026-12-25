@@ -1,8 +1,10 @@
 "use client";
 
-import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEnvio } from "@/components/use-envio";
 import type { EstadoForm } from "@/components/formulario";
 import { estiloBotao, estiloBotaoSecundario, estiloCampo } from "@/components/ui";
+import { Travado } from "@/components/travado";
 
 const TOM_BOTAO = {
   perigo: "inline-flex items-center justify-center gap-2 rounded-lg bg-perigo px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50",
@@ -38,7 +40,7 @@ export function ConfirmarAcao({
   testid?: string;
 }) {
   const dialogo = useRef<HTMLDialogElement>(null);
-  const [estado, enviar, pendente] = useActionState(acao, null);
+  const { estado, pendente, aoEnviar, ref } = useEnvio(acao);
   const [digitado, setDigitado] = useState("");
   const id = useId();
   const liberado = !confirmarDigitando || digitado.trim().toUpperCase() === confirmarDigitando.toUpperCase();
@@ -70,7 +72,7 @@ export function ConfirmarAcao({
         aria-labelledby={`${id}-titulo`}
         className="m-auto w-[min(92vw,32rem)] rounded-cartao border border-linha bg-cartao p-0 text-tinta shadow-xl backdrop:bg-tinta/40"
       >
-        <form action={enviar} className="space-y-4 p-6" data-sem-aviso>
+        <form ref={ref} onSubmit={aoEnviar} className="space-y-4 p-6" data-sem-aviso>
           {Object.entries(ocultos).map(([k, v]) => (
             <input key={k} type="hidden" name={k} value={v} />
           ))}
@@ -89,26 +91,28 @@ export function ConfirmarAcao({
               ))}
             </ul>
           </div>
-          {justificativa && (
-            <label className="block">
-              <span className="mb-1 block text-sm font-medium">Justificativa (vai para o registro administrativo)</span>
-              <textarea name="justificativa" required minLength={10} maxLength={500} rows={3} className={estiloCampo} />
-            </label>
-          )}
-          {confirmarDigitando && (
-            <label className="block">
-              <span className="mb-1 block text-sm font-medium">
-                Digite <span className="font-mono">{confirmarDigitando}</span> para confirmar
-              </span>
-              <input
-                value={digitado}
-                onChange={(e) => setDigitado(e.target.value)}
-                autoComplete="off"
-                className={`${estiloCampo} font-mono uppercase`}
-                aria-label={`Digite ${confirmarDigitando} para confirmar`}
-              />
-            </label>
-          )}
+          <Travado pendente={pendente}>
+            {justificativa && (
+              <label className="block">
+                <span className="mb-1 block text-sm font-medium">Justificativa (vai para o registro administrativo)</span>
+                <textarea name="justificativa" required minLength={10} maxLength={500} rows={3} className={estiloCampo} />
+              </label>
+            )}
+            {confirmarDigitando && (
+              <label className="block">
+                <span className="mb-1 block text-sm font-medium">
+                  Digite <span className="font-mono">{confirmarDigitando}</span> para confirmar
+                </span>
+                <input
+                  value={digitado}
+                  onChange={(e) => setDigitado(e.target.value)}
+                  autoComplete="off"
+                  className={`${estiloCampo} font-mono uppercase`}
+                  aria-label={`Digite ${confirmarDigitando} para confirmar`}
+                />
+              </label>
+            )}
+          </Travado>
           {estado && !estado.ok && estado.mensagem && (
             <p role="alert" className="text-sm text-perigo">
               {estado.mensagem}

@@ -155,7 +155,7 @@ function Andamento({ dados, tipo, falha }: { dados: DadosConferencia; tipo: Situ
             <Erro texto={MENSAGEM_INICIO[dados.motivo] ?? "O serviço de leitura não respondeu. Tente de novo em instantes."} />
           )}
           {imp.anterior && !falha && (
-            <p className="rounded-lg bg-marca-suave px-3 py-2 text-sm">Estes arquivos já foram lidos nesta entidade. Dá para usar a leitura anterior, sem nova cobrança.</p>
+            <p className="rounded-lg bg-marca-suave px-3 py-2 text-sm">Estes arquivos já foram lidos nesta entidade. Dá para usar a leitura anterior, sem esperar de novo.</p>
           )}
           <div className="flex flex-wrap gap-2">
             {imp.anterior && (

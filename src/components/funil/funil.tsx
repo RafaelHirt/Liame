@@ -82,7 +82,8 @@ export function Funil({ dados, etapa, quadro, administradores }: { dados: DadosI
       {(etapa === 4 || etapa === 5 || etapa === 6) && <Quadro key={`${etapa}-${quadro}`} etapa={etapa} dados={dados} quadro={quadro} />}
       {etapa === 7 && <EtapaLiberar dados={dados} administradores={administradores} />}
 
-      <div className="mt-6 flex items-center justify-between gap-3">
+      {/* C7: barra de ações presa ao rodapé, na largura do conteúdo, igual em todas as etapas. */}
+      <div className="sticky bottom-0 z-10 mt-6 flex items-center justify-between gap-3 border-t border-linha bg-papel/95 py-3 backdrop-blur" data-testid="barra-etapa">
         {anterior ? (
           <Link href={href(anterior.n)} scroll={false} className={botaoSecundario}>
             ‹ {anterior.rotulo}

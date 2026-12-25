@@ -1,5 +1,6 @@
 "use server";
 
+import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { COOKIE_ENTIDADE } from "@/lib/escolha-entidade";
@@ -23,6 +24,36 @@ export async function consultarConvite(t: string): Promise<InfoConvite> {
   const c = data as { valido: boolean; entidade?: string; email?: string; pode_criar_conta?: boolean } | null;
   if (error || !c?.valido) return { valido: false };
   return { valido: true, entidade: c.entidade ?? "", email: c.email ?? "", podeCriarConta: Boolean(c.pode_criar_conta) && clienteAdministrativo() !== null };
+}
+
+/** Resultado de desconectar a conta aberta antes de mostrar um convite (C16). */
+export type SaidaAnterior = "sem_sessao" | "encerrada" | "falhou" | "convite_invalido";
+
+/**
+ * C16 do plano de melhorias: abrir um segundo convite no mesmo navegador não pode continuar na conta
+ * de quem estava conectado. A ação confere ela mesma o convite (B1 da auditoria do PR #23: nunca
+ * desconecta sem um convite válido) e encerra só a sessão deste navegador (`scope: "local"`, nunca
+ * as outras da conta). Falha ao sair é "falhou", não "sem_sessao": a tela não libera o formulário.
+ */
+export async function encerrarSessaoAnterior(t: string): Promise<SaidaAnterior> {
+  const r = token.safeParse(t);
+  if (!r.success) return "convite_invalido";
+  try {
+    const supabase = await criarClienteServidor();
+    const { data: info, error: erroConvite } = await supabase.rpc("consultar_convite", { p_token: r.data });
+    if (erroConvite || !(info as { valido?: boolean } | null)?.valido) return "convite_invalido";
+    // B1 da 2ª auditoria: só a falta de sessão é "sem_sessao". Qualquer outro estado (usuário,
+    // erro do serviço, sessão inválida) passa pela saída local, que limpa os cookies; se ela
+    // falhar, "falhou" e o formulário não aparece.
+    const { data, error: erroUsuario } = await supabase.auth.getUser();
+    if (!data.user && isAuthSessionMissingError(erroUsuario)) return "sem_sessao";
+    const { error } = await supabase.auth.signOut({ scope: "local" });
+    if (error) return "falhou";
+    (await cookies()).delete(COOKIE_ENTIDADE);
+    return "encerrada";
+  } catch {
+    return "falhou";
+  }
 }
 
 export type ResultadoAceite = { ok: false; mensagem: string } | { ok: true; aguardaConfirmacao: boolean; perfis: number; entidadeAtiva: boolean };

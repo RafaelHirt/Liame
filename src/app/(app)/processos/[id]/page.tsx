@@ -39,6 +39,7 @@ import { criarClienteServidor } from "@/lib/supabase/server";
 import { AcoesProcesso } from "./acoes";
 import type { AreaDestino } from "./destinos";
 import { FerramentasDaArea } from "./ferramentas";
+import { CopiarLink } from "./copiar-link";
 
 export const metadata: Metadata = { title: "Processo" };
 
@@ -227,7 +228,10 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
             </p>
           )}
         </div>
-        <Selo tom={sit.tom}>{sit.rotulo}</Selo>
+        <div className="flex items-center gap-2">
+          <CopiarLink processoId={p.id} />
+          <Selo tom={sit.tom}>{sit.rotulo}</Selo>
+        </div>
       </div>
 
       <RegistrarPerfil id={leitura.id} />

@@ -32,7 +32,7 @@ export function EtapaEntidade({ entidade }: { entidade: EntidadeFunil }) {
       >
         <div>
           <p className="text-xl font-bold">Entidade</p>
-          <p className="text-[13px] text-apagado">Primeiro passo depois de fechar o contrato. Dá para mudar depois.</p>
+          <p className="text-[13px] text-apagado">Nome e CNPJ da entidade. Dá para mudar depois.</p>
         </div>
         <label className={rotuloCampo}>
           Nome da entidade
@@ -76,10 +76,6 @@ export function EtapaEntidade({ entidade }: { entidade: EntidadeFunil }) {
         <p id="sigla-fixa" className={dica}>
           A sigla identifica a entidade nos números dos processos e não muda. O CNPJ pode ficar para depois.
         </p>
-        <div className="rounded-xl border border-dashed border-linha bg-papel px-3.5 py-3">
-          <p className="text-sm font-semibold">Fica para depois</p>
-          <p className={dica}>Dados do contrato (data de início, valor). Não travam a implantação.</p>
-        </div>
         <div>
           <button type="submit" className={botaoPrimario} disabled={pendente || !mudou}>
             {pendente ? "Salvando…" : "Salvar"}

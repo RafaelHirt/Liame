@@ -44,6 +44,20 @@ async function login(page: Page, email: string) {
   await page.waitForURL((url) => url.pathname !== "/login");
 }
 
+/** E-mail da conta conectada neste navegador (cookie de sessão do Supabase), ou null. */
+async function emailDaSessao(page: Page): Promise<string | null> {
+  const partes = (await page.context().cookies())
+    .filter((c) => /^sb-.+-auth-token(\.\d+)?$/.test(c.name))
+    .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
+  if (!partes.length) return null;
+  const bruto = partes.map((c) => c.value).join("");
+  const json = bruto.startsWith("base64-") ? Buffer.from(bruto.slice(7), "base64url").toString("utf8") : decodeURIComponent(bruto);
+  // Cookie que existe mas não se lê falha o teste: não pode passar por "desconectado".
+  const email = (JSON.parse(json) as { user?: { email?: string } }).user?.email;
+  if (!email) throw new Error("Cookie de sessão sem e-mail: formato inesperado.");
+  return email;
+}
+
 async function banco<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
   const c = new Client({ connectionString: process.env.DATABASE_URL });
   await c.connect();
@@ -157,11 +171,32 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await page.getByLabel("Sigla da entidade").fill(SIGLA);
   await page.getByLabel("Nome da entidade").fill(`Entidade da jornada ${sufixo} (fictícia)`);
   // Sem justificativa; CNPJ opcional já na criação (ajustes da homologação).
-  await page.getByLabel("CNPJ da entidade").fill("11.222.333/0001-81");
+  // C4/U15: a máscara aparece enquanto se digita só números; CNPJ com dígito errado volta com erro e
+  // nada do que foi digitado some (estado controlado do CampoCnpj preservado).
+  const campoCnpj = page.getByLabel("CNPJ da entidade");
+  await campoCnpj.pressSequentially("11222333000180");
+  await expect(campoCnpj).toHaveValue("11.222.333/0001-80");
+  await page.getByRole("button", { name: "Criar entidade" }).click();
+  await expect(page.locator("form").getByRole("alert")).toContainText("CNPJ inválido");
+  await expect(campoCnpj).toHaveValue("11.222.333/0001-80");
+  await expect(page.getByLabel("Sigla da entidade")).toHaveValue(SIGLA);
+  await campoCnpj.fill("");
+  await campoCnpj.pressSequentially("11222333000181");
+  await expect(campoCnpj).toHaveValue("11.222.333/0001-81");
   await page.getByRole("button", { name: "Criar entidade" }).click();
   await expect(page).toHaveURL(/\/liame\/entidades\/[0-9a-f-]{36}$/);
   entidadeId = page.url().match(/entidades\/([0-9a-f-]{36})/)![1]!;
   await expect(page.getByTestId("situacao-entidade")).toContainText("Em implantação");
+  // C4: a máscara é só na tela; no banco ficam os dígitos.
+  const [cnpj] = await banco<{ cnpj: string }>("select cnpj from entidade where id = $1", [entidadeId]);
+  expect(cnpj?.cnpj).toBe("11222333000181");
+  // C6: a barra do Continuar fica à vista no celular, sem rolar até o fim.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const barra = page.getByTestId("barra-etapa");
+  await expect(barra).toBeInViewport();
+  const pos = await barra.boundingBox();
+  expect(pos!.y + pos!.height).toBeLessThanOrEqual(844 + 1);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   // 1 · Entidade: CNPJ (fictício, com dígitos válidos).
   await expect(page.locator('[aria-current="step"]')).toContainText("Entidade");
@@ -368,6 +403,18 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await expect(page.locator('[aria-current="step"]')).toContainText("Liberar acesso");
 
   await page.goto(`/liame?q=${SIGLA}`);
+  await expect(page.getByLabel("CNPJ da entidade")).toHaveValue(""); // a próxima criação começa vazia
+  // I1 da 3ª auditoria: limpeza do formulário SEM desmontar o campo (o que o sucesso de um
+  // Formulario faz). Depois do reset a tela mostra vazio de qualquer jeito; o que prova o estado
+  // limpo é a próxima tecla não trazer o CNPJ anterior de volta.
+  const cnpjNovo = page.getByLabel("CNPJ da entidade");
+  await page.waitForLoadState("networkidle"); // tela já interativa: digitação antes disso se perde
+  await cnpjNovo.pressSequentially("11222333000181");
+  await expect(cnpjNovo).toHaveValue("11.222.333/0001-81");
+  await cnpjNovo.evaluate((el) => (el as HTMLInputElement).form!.reset());
+  await expect(cnpjNovo).toHaveValue("");
+  await cnpjNovo.pressSequentially("4");
+  await expect(cnpjNovo).toHaveValue("4");
   await expect(page.locator(`[data-entidade="${SIGLA}"]`)).toContainText("Em implantação");
 });
 
@@ -386,22 +433,26 @@ test("pessoas convidadas aceitam o convite e criam a própria senha", async ({ p
   await page.getByRole("button", { name: "Aceitar convite" }).click();
   await expect(page.getByTestId("convite-aceito")).toContainText("assim que a implantação da entidade for concluída");
   await tela(page, "68-convite-aceito");
+  expect(await emailDaSessao(page)).toBe(ANA.email);
+
+  // C16: o segundo convite no MESMO navegador (Ana ainda conectada) desconecta a Ana antes do
+  // formulário e diz de quem é o convite; ao aceitar, a sessão é da Carla, não da Ana.
+  await page.goto(links[CARLA.email]!);
+  await expect(page.getByTestId("convite-saiu")).toBeVisible();
+  await expect(page.getByTestId("convite-de")).toContainText(`c***@${dominio}`); // e-mail mascarado (já era assim)
+  expect(await emailDaSessao(page)).toBeNull();
+  await page.getByLabel("Seu e-mail").fill(CARLA.email);
+  await page.getByLabel(/Crie sua senha/).fill(SENHA_NOVA);
+  await page.getByLabel("Repita a senha").fill(SENHA_NOVA);
+  await page.getByRole("button", { name: "Aceitar convite" }).click();
+  await expect(page.getByTestId("convite-aceito")).toContainText("depois da confirmação da equipe Liame");
+  expect(await emailDaSessao(page)).toBe(CARLA.email);
 
   // Uso único: o mesmo link não vale de novo.
   await page.context().clearCookies();
   await page.goto("/login");
   await page.goto(links[ANA.email]!);
   await expect(page.getByTestId("convite-invalido")).toBeVisible();
-
-  // Administradora: aceita, mas a administração espera a confirmação da equipe.
-  await page.context().clearCookies();
-  await page.goto("/login");
-  await page.goto(links[CARLA.email]!);
-  await page.getByLabel("Seu e-mail").fill(CARLA.email);
-  await page.getByLabel(/Crie sua senha/).fill(SENHA_NOVA);
-  await page.getByLabel("Repita a senha").fill(SENHA_NOVA);
-  await page.getByRole("button", { name: "Aceitar convite" }).click();
-  await expect(page.getByTestId("convite-aceito")).toContainText("depois da confirmação da equipe Liame");
   const [admin] = await banco<{ n: number }>(
     "select count(*)::int as n from perfil where entidade_id = $1 and papel = 'admin_entidade' and ativo",
     [entidadeId],

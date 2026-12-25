@@ -1,8 +1,10 @@
 "use client";
 
-import { useActionState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { CampoEntidade } from "@/components/entidade-do-formulario";
 import { estiloBotao } from "@/components/ui";
+import { useEnvio } from "@/components/use-envio";
+import { Travado } from "@/components/travado";
 
 export type EstadoForm = { ok?: boolean; mensagem?: string } | null;
 
@@ -14,11 +16,12 @@ export function Formulario({ acao, rotulo, children, className = "", aoEnviar = 
   className?: string;
   aoEnviar?: string;
 }) {
-  const [estado, enviar, pendente] = useActionState(acao, null);
+  // Erro não apaga o que foi digitado (U15); dando certo, o formulário é limpo como antes.
+  const { estado, pendente, aoEnviar: submeter, ref } = useEnvio(acao);
   return (
-    <form action={enviar} className={className}>
+    <form ref={ref} onSubmit={submeter} className={className}>
       <CampoEntidade />
-      {children}
+      <Travado pendente={pendente}>{children}</Travado>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button type="submit" className={estiloBotao} disabled={pendente}>
           {pendente ? aoEnviar : rotulo}

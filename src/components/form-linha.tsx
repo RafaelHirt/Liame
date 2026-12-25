@@ -1,9 +1,11 @@
 "use client";
 
-import { Fragment, useActionState, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { EstadoForm } from "@/components/formulario";
 import { CampoEntidade } from "@/components/entidade-do-formulario";
 import { estiloBotaoSecundario } from "@/components/ui";
+import { useEnvio } from "@/components/use-envio";
+import { Travado } from "@/components/travado";
 
 /**
  * Formulário compacto de uma linha (editar área, ativar/desativar): campos ocultos, campos
@@ -27,14 +29,16 @@ export function FormLinha({
   children?: ReactNode;
   className?: string;
 }) {
-  const [estado, enviar, pendente] = useActionState(acao, null);
+  const { estado, pendente, aoEnviar, ref } = useEnvio(acao);
   return (
-    <form action={enviar} className={`flex flex-wrap items-center gap-2 ${className}`}>
+    <form ref={ref} onSubmit={aoEnviar} className={`flex flex-wrap items-center gap-2 ${className}`}>
       <CampoEntidade />
       {Object.entries(ocultos).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}
-      <Fragment key={chave}>{children}</Fragment>
+      <Travado pendente={pendente}>
+        <Fragment key={chave}>{children}</Fragment>
+      </Travado>
       <button type="submit" disabled={pendente} className={estiloBotaoSecundario} aria-label={rotuloAcessivel}>
         {pendente ? "…" : rotulo}
       </button>

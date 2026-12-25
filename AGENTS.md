@@ -29,6 +29,11 @@ Saúde) e as **entidades gestoras** (OS, fundações) que administram **unidades
   no histórico do processo.
 - **Painel da diretoria:** abertos, vencidos, % respondido no prazo, tempo médio de resposta, onde
   está parado (por unidade e área), por órgão de origem, status de cada processo, exportação PDF.
+- **Rapidez e poucos cliques (ouvido de usuários, 25/12/2026):** sistema lento é abandonado ou
+  usado só por obrigação. Toda tela nova é pensada em cliques e tempo: a tarefa comum no menor
+  número de cliques, resposta visível ao clique na hora (botão muda, "Salvando…", carregamento
+  parcial), nada de etapa extra, consultas ao banco em paralelo e só do que a tela mostra. Medir
+  antes de dizer que está rápido (pacote F do plano de melhorias).
 
 ## Referências no repositório
 
@@ -313,6 +318,20 @@ Senha de todos: `LiameDemo2026`.
   confere o inventário). Sair é sempre `signOut({ scope: "local" })` (`sairDestaSessao`; convite
   idem): nunca o global, que derrubaria outra pessoa da equipe na mesma conta. Desligar o recurso, desativar a equipe, suspender a
   entidade ou desmarcar a conta encerram na hora. Conta marcada não entra pelo login com senha.
+- Formulários (pacote A do `docs/PLANO-melhorias-homologacao.md`): erro do servidor nunca apaga o que
+  foi digitado. Formulário com Server Action envia por `onSubmit` (`useEnvio` em
+  `src/components/use-envio.ts`, já usado por `Formulario`, `FormLinha`, `confirmar-acao` e
+  `ferramentas`), não por `<form action>`: o React limpa os campos depois de todo envio. Com
+  `onSubmit`, `formAction` de botão é ignorado: a escolha do botão vai por `name`/`value` ou
+  `data-*` (ex.: `data-minuta` nos painéis do processo). Um envio por vez (trava síncrona:
+  `useTrava`) e campos travados durante o envio (`<Travado pendente>`), para nada digitado no
+  meio do envio se perder na limpeza. Campo controlado pelo React (ex.: `CampoCnpj`) escuta o
+  `reset` do formulário. Campo de senha é `CampoSenha` (olho; o
+  botão fica fora do rótulo). A página do convite relê o link a cada mudança do "#" e desconecta a
+  sessão aberta no navegador (`encerrarSessaoAnterior(token)`, `scope: "local"`) antes do
+  formulário: o servidor confere o convite antes de desconectar, as leituras correm em fila e só a
+  vigente PEDE a saída; se a saída falhar, o formulário não aparece. Limite assumido: saída já
+  pedida se completa mesmo que outro link chegue no meio, e a tela seguinte avisa.
 - Autuação (iniciar processo): exige área; sem área marcada, o processo fica na própria área
   (gerado, recebido e atribuído a quem iniciou). A diretoria ativa da unidade sempre recebe para conhecimento (com ou sem
   `recebe_ciencia`), salvo se já recebe para providências; demais áreas, só com `recebe_ciencia`.
