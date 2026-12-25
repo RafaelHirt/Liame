@@ -15,13 +15,13 @@ export function ListaNavegacaoLiame({ atual }: { atual: string }) {
   const marcado = (href: string) => (href === "/liame" ? atual === "/liame" || atual.startsWith("/liame/entidades") : atual.startsWith(href));
   return (
     <nav aria-label="Ambiente Liame">
-      <ul className="-mx-1 flex gap-1 overflow-x-auto pb-1 md:mx-0 md:block md:space-y-0.5 md:overflow-visible">
+      <ul className="-mx-1 flex gap-1 overflow-x-auto pb-1 md:mx-0 md:grid md:overflow-visible">
         {ITENS.map((i) => (
           <li key={i.href} className="shrink-0">
             <Link
               href={i.href}
               aria-current={marcado(i.href) ? "page" : undefined}
-              className="block whitespace-nowrap rounded-lg px-3 py-2 text-sm text-white/80 hover:bg-white/5 hover:text-white aria-[current=page]:bg-white/10 aria-[current=page]:text-white"
+              className="flex min-h-11 items-center whitespace-nowrap rounded-lg px-2.5 text-sm font-semibold text-[#d7e7e3] hover:bg-[#1c4037] aria-[current=page]:bg-[#20574b] aria-[current=page]:text-white"
             >
               {i.rotulo}
             </Link>

@@ -12,6 +12,31 @@ export const ETAPAS = [
 
 export type NumeroEtapa = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
+/**
+ * Abas do funil (pacote UX, molde do UX Pilot): as 7 etapas viram 5 abas. As etapas seguem
+ * existindo por dentro (URL ?etapa=, etapa guardada para retomar); a aba só agrupa:
+ * Estrutura = Unidades + Cargos; Temas e destino = Temas + Testar.
+ */
+export const ABAS = [
+  { n: 1, rotulo: "Entidade", etapas: [1] },
+  { n: 2, rotulo: "Estrutura", etapas: [2, 3] },
+  { n: 3, rotulo: "Pessoas", etapas: [4] },
+  { n: 4, rotulo: "Temas e destino", etapas: [5, 6] },
+  { n: 5, rotulo: "Liberar acesso", etapas: [7] },
+] as const satisfies readonly { n: number; rotulo: string; etapas: readonly NumeroEtapa[] }[];
+
+export type Aba = (typeof ABAS)[number];
+
+/** Aba que contém a etapa. */
+export function abaDaEtapa(etapa: number): Aba {
+  return ABAS.find((a) => (a.etapas as readonly number[]).includes(etapa)) ?? ABAS[0];
+}
+
+/** Etapa em que a aba abre (a primeira dela). */
+export function etapaDaAba(aba: Aba): NumeroEtapa {
+  return aba.etapas[0];
+}
+
 /** Etapa pedida na URL; sem ela (ou inválida), a última usada (S1); sem nenhuma, a primeira. */
 export function etapaAtual(pedida: string | undefined | null, ultima: number | null | undefined): NumeroEtapa {
   const n = Number(pedida);

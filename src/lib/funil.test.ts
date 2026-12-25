@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  ABAS,
+  abaDaEtapa,
+  etapaDaAba,
   abaixoDe,
   andamentoAdministrador,
   CAIXA_L,
@@ -141,5 +144,27 @@ describe("abaixoDe e iniciais", () => {
     expect(iniciais("Ana Maria Souza")).toBe("AS");
     expect(iniciais("Ana")).toBe("A");
     expect(iniciais(" ")).toBe("?");
+  });
+});
+
+describe("abas do funil (pacote UX)", () => {
+  it("7 etapas em 5 abas, na ordem, sem sobrar etapa", () => {
+    expect(ABAS.map((a) => a.rotulo)).toEqual(["Entidade", "Estrutura", "Pessoas", "Temas e destino", "Liberar acesso"]);
+    expect(ABAS.flatMap((a) => [...a.etapas])).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+  it("cada etapa cai na aba certa; etapa inválida cai na primeira", () => {
+    expect([1, 2, 3, 4, 5, 6, 7].map((e) => abaDaEtapa(e).rotulo)).toEqual([
+      "Entidade",
+      "Estrutura",
+      "Estrutura",
+      "Pessoas",
+      "Temas e destino",
+      "Temas e destino",
+      "Liberar acesso",
+    ]);
+    expect(abaDaEtapa(99).rotulo).toBe("Entidade");
+  });
+  it("a aba abre na primeira etapa dela", () => {
+    expect(ABAS.map(etapaDaAba)).toEqual([1, 2, 4, 5, 7]);
   });
 });
