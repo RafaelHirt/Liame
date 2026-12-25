@@ -12,6 +12,31 @@ export const ETAPAS = [
 
 export type NumeroEtapa = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
+/**
+ * Abas do funil (pacote UX, molde do UX Pilot): as 7 etapas viram 5 abas. As etapas seguem
+ * existindo por dentro (URL ?etapa=, etapa guardada para retomar); a aba só agrupa:
+ * Estrutura = Unidades + Cargos; Temas e destino = Temas + Testar.
+ */
+export const ABAS = [
+  { n: 1, rotulo: "Entidade", etapas: [1] },
+  { n: 2, rotulo: "Estrutura", etapas: [2, 3] },
+  { n: 3, rotulo: "Pessoas", etapas: [4] },
+  { n: 4, rotulo: "Temas e destino", etapas: [5, 6] },
+  { n: 5, rotulo: "Liberar acesso", etapas: [7] },
+] as const satisfies readonly { n: number; rotulo: string; etapas: readonly NumeroEtapa[] }[];
+
+export type Aba = (typeof ABAS)[number];
+
+/** Aba que contém a etapa. */
+export function abaDaEtapa(etapa: number): Aba {
+  return ABAS.find((a) => (a.etapas as readonly number[]).includes(etapa)) ?? ABAS[0];
+}
+
+/** Etapa em que a aba abre (a primeira dela). */
+export function etapaDaAba(aba: Aba): NumeroEtapa {
+  return aba.etapas[0];
+}
+
 /** Etapa pedida na URL; sem ela (ou inválida), a última usada (S1); sem nenhuma, a primeira. */
 export function etapaAtual(pedida: string | undefined | null, ultima: number | null | undefined): NumeroEtapa {
   const n = Number(pedida);
@@ -266,4 +291,17 @@ export function iniciais(nome: string): string {
   const p = nome.trim().split(/\s+/).filter(Boolean);
   if (!p.length) return "?";
   return ((p[0]![0] ?? "") + (p.length > 1 ? (p[p.length - 1]![0] ?? "") : "")).toUpperCase();
+}
+
+/**
+ * Texto da linha da entidade no painel da equipe (pacote UX). "Parou em" só com a etapa gravada
+ * de fato (1 a 7): etapa desconhecida (consulta falhou, valor fora da faixa) não vira "Entidade"
+ * (I1 da auditoria do PR #26), diz que a etapa não carregou.
+ */
+export function resumoEntidadePainel(situacao: "implantacao" | "ativa" | "suspensa", pendentes: number, etapa: number | null): string {
+  if (situacao === "ativa") return "Implantação concluída";
+  if (situacao === "suspensa") return "Acesso suspenso";
+  const conhecida = etapa !== null && Number.isInteger(etapa) && etapa >= 1 && etapa <= 7;
+  const onde = conhecida ? `Parou em: ${abaDaEtapa(etapa).rotulo}` : "Etapa não carregada";
+  return `${onde} · ${pendentes ? `${pendentes} ${pendentes === 1 ? "pendência" : "pendências"}` : "pronta para ativar"}`;
 }

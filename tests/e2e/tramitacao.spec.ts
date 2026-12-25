@@ -49,7 +49,9 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
 
   test("área inicia o processo; sem área marcada ele fica na própria área, atribuído a quem iniciou", async ({ page }) => {
     await entrar(page, "juliana@hmtj.liame.test");
-    await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Iniciar processo" }).click();
+    // Pacote UX: Processos no menu; "Iniciar processo" no Controle.
+    await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Processos" }).click();
+    await page.getByRole("main").getByRole("link", { name: "Iniciar processo" }).first().click();
     await expect(page.getByRole("heading", { name: "Iniciar processo" })).toBeVisible();
 
     await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
@@ -70,7 +72,7 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     urlProcesso = page.url().split("?")[0]!;
     await expect(page.getByTestId("prazo-orgao")).toContainText("5 dias úteis");
     await expect(page.getByTestId("providencias")).toContainText("HMTJ/HEAL/GEMOD");
-    await expect(page.getByTestId("atribuido")).toHaveText("Juliana Costa");
+    await expect(page.getByTestId("atribuido").filter({ visible: true })).toHaveText("Juliana Costa");
     // Atribuído a quem iniciou: a próxima ação em destaque é elaborar despacho.
     await expect(page.getByTestId("barra-acoes")).toHaveAttribute("data-proxima-acao", "despacho");
     await expect(andamento(page)).toContainText("Processo autuado a partir do documento de SES/COFIN.");
@@ -126,7 +128,8 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
 
   test("quem deu o retorno programado prorroga um e cancela o outro", async ({ page }) => {
     await entrar(page, "juliana@hmtj.liame.test");
-    await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Retorno programado" }).click();
+    await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Processos" }).click();
+    await page.getByRole("navigation", { name: "Seções de processos" }).getByRole("link", { name: "Retorno programado" }).click();
     const aguardando = page.getByTestId("aguardando");
     const gepes = aguardando.locator(`[data-nup="${nup}"]`, { hasText: "com HMTJ/HEAL/GEPES" });
     const hcri = aguardando.locator(`[data-nup="${nup}"]`, { hasText: "com HMTJ/HCRI/GEMOD" });
@@ -252,7 +255,7 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
 
   test("pesquisa: o respondido aparece em 'Respondidos'", async ({ page }) => {
     await entrar(page, "juliana@hmtj.liame.test");
-    await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Pesquisa" }).click();
+    await page.goto("/pesquisa"); // pacote UX: a Pesquisa abre pela busca do topo, sem aba
     await expect(page.locator(`[data-nup="${nup}"]`)).toHaveCount(0);
     await page.getByRole("link", { name: "Respondidos" }).click();
     await expect(page.locator(`[data-nup="${nup}"]`)).toContainText("Respondido no prazo");
@@ -271,7 +274,7 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
 test("área vê o alerta de prazo e filtra os processos atribuídos a ela", async ({ page }) => {
   await entrar(page, "juliana@hmtj.liame.test");
   await page.goto("/processos");
-  await expect(page.getByTestId("alerta-prazo")).toContainText("com prazo vencido");
+  await expect(page.getByTestId("contagem-vencidos")).toHaveText(/^[1-9]\d*$/); // pacote UX: contador no filtro, sem faixa de texto
   const metas = page.getByTestId("recebidos").locator("li", { hasText: "Relatório de metas quantitativas do 3º trimestre" });
   await expect(metas.getByTestId("atribuido")).toContainText("Juliana Costa");
   await tela(page, "10-controle-de-processos");

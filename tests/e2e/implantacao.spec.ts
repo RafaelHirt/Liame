@@ -163,11 +163,13 @@ const TEMA_SEM_CAIXA = `Sem caixa ${sufixo}`;
 const links: Record<string, string> = {};
 let entidadeId = "";
 
-test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convite", async ({ page }) => {
+test("equipe implanta uma entidade do zero nas 5 abas e gera os links de convite", async ({ page }) => {
   test.setTimeout(240_000);
   await entrarEquipe(page);
 
   // Nova entidade: nasce em implantação, já com a Diretoria Executiva, e abre o passo a passo.
+  // Pacote UX: o formulário abre no botão "Nova entidade" do painel.
+  await page.getByTestId("nova-entidade").click();
   await page.getByLabel("Sigla da entidade").fill(SIGLA);
   await page.getByLabel("Nome da entidade").fill(`Entidade da jornada ${sufixo} (fictícia)`);
   // Sem justificativa; CNPJ opcional já na criação (ajustes da homologação).
@@ -209,8 +211,9 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await tela(page, "60-funil-1-entidade");
 
   // 2 · Unidades: nasce com a Diretoria.
+  // Pacote UX: 5 abas; Unidades e Cargos ficam juntos em "Estrutura".
   await page.getByTestId("continuar").click();
-  await expect(page.locator('[aria-current="step"]')).toContainText("Unidades");
+  await expect(page.locator('[aria-current="step"]')).toContainText("Estrutura");
   await page.getByLabel("Sigla", { exact: true }).fill("HJ");
   await page.getByLabel("Nome", { exact: true }).fill("Hospital da Jornada (fictício)");
   await page.getByRole("button", { name: "Criar unidade" }).click();
@@ -224,8 +227,7 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await tela(page, "61-funil-2-unidades");
 
   // 3 · Cargos: importa o catálogo padrão.
-  await page.getByTestId("continuar").click();
-  await expect(page.locator('[aria-current="step"]')).toContainText("Cargos");
+  await expect(page.locator('[aria-current="step"]')).toContainText("Estrutura"); // mesma aba, logo abaixo
   await page.getByRole("button", { name: /Importar todos que faltam/ }).click();
   await expect(page.locator('[data-cargo="Analista"]')).toBeVisible();
   await expect(page.getByRole("button", { name: /Importar todos que faltam/ })).toBeDisabled();
@@ -239,7 +241,20 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
 
   // 4 · Organograma e pessoas: caixa nova entra solta; arrastar para a Diretoria.
   await page.getByTestId("continuar").click();
-  await expect(page.locator('[aria-current="step"]')).toContainText("Organograma");
+  await expect(page.locator('[aria-current="step"]')).toContainText("Pessoas");
+  // "Para liberar" ao lado em todas as abas (menos Liberar acesso): o que falta, com a barra de progresso.
+  const paraLiberar = page.getByTestId("para-liberar");
+  await expect(paraLiberar).toBeVisible();
+  await expect(paraLiberar.locator('[data-pendencia="entidade"]')).toHaveAttribute("data-ok", "sim");
+  await expect(paraLiberar.locator('[data-pendencia="administrador"]')).toHaveAttribute("data-ok", "nao");
+  // S3 (auditoria do PR #26): a contagem e a barra batem com os obrigatórios do próprio quadro.
+  const [feitos, total] = ((await paraLiberar.getByTestId("para-liberar-contagem").innerText()).match(/(\d+) de (\d+) obrigatórios/) ?? [])
+    .slice(1)
+    .map(Number);
+  expect(total).toBeGreaterThan(0);
+  expect(feitos).toBeLessThan(total!); // falta o administrador
+  await expect(paraLiberar.getByTestId("para-liberar-barra")).toHaveAttribute("data-percentual", String(Math.round((feitos! / total!) * 100)));
+  await expect(paraLiberar.getByTestId("para-liberar-barra")).toHaveAttribute("style", new RegExp(`width: ${Math.round((feitos! / total!) * 100)}%`));
   await expect(page.getByRole("button", { name: "HJ", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "+ Nova caixa" }).click();
   const caixa = page.getByRole("dialog", { name: "Nova caixa" });
@@ -340,7 +355,7 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
 
   // 5 · Temas: tema novo no catálogo e a caixa que recebe na unidade.
   await page.getByTestId("continuar").click();
-  await expect(page.locator('[aria-current="step"]')).toContainText("Temas");
+  await expect(page.locator('[aria-current="step"]')).toContainText("Temas e destino");
   await page.getByRole("button", { name: "HJ", exact: true }).click();
   await expect(page.getByRole("button", { name: "HJ", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByTestId("painel-temas").getByLabel("Novo tema").fill(TEMA);
@@ -357,8 +372,10 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await tela(page, "64-funil-5-temas");
 
   // 6 · Testar: unidade + tema → caixa e motivo; quem está lotado nela.
-  await page.getByTestId("continuar").click();
-  await expect(page.locator('[aria-current="step"]')).toContainText("Testar");
+  // Mesma aba "Temas e destino": conferir para onde vai cada ofício.
+  await page.getByRole("navigation", { name: "Temas e destino" }).getByRole("link", { name: "Conferir destino" }).click();
+  await expect(page).toHaveURL(/etapa=6/);
+  await expect(page.locator('[aria-current="step"]')).toContainText("Temas e destino");
   await page.getByTestId("painel-testar").getByLabel("Tema", { exact: true }).selectOption({ label: TEMA });
   await expect(page.getByTestId("resultado-teste")).toContainText("HJ · Gerência Financeira");
   await expect(page.getByTestId("resultado-teste")).toContainText("É a caixa que recebe este tema na unidade.");
@@ -402,13 +419,67 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await page.goto(`/liame/entidades/${entidadeId}`);
   await expect(page.locator('[aria-current="step"]')).toContainText("Liberar acesso");
 
+  // S2 (auditoria do PR #26): a etapa gravada no banco é a 7, e o painel diz isso.
+  const [gravada] = await banco<{ implantacao_etapa: number }>("select implantacao_etapa from entidade where id = $1", [entidadeId]);
+  expect(gravada?.implantacao_etapa).toBe(7);
+
+  // S1: busca e filtro combinados, nas duas ordens; confere a URL e as linhas.
+  await page.goto("/liame");
+  const linhas = page.getByTestId("lista-entidades").locator("[data-entidade]");
+  const busca = page.getByLabel("Buscar entidade por sigla ou nome");
+  // Pesquisar e depois filtrar.
+  await busca.fill(SIGLA);
+  await busca.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`[?&]q=${SIGLA}`));
+  await expect(linhas).toHaveCount(1);
+  const filtros = page.getByRole("navigation", { name: "Situação" });
+  await filtros.getByRole("link", { name: /^Em implantação/ }).click();
+  await expect(page).toHaveURL(new RegExp(`(?=.*[?&]q=${SIGLA})(?=.*[?&]situacao=implantacao)`));
+  await expect(linhas).toHaveCount(1);
+  await filtros.getByRole("link", { name: /^Ativa/ }).click();
+  await expect(page).toHaveURL(new RegExp(`(?=.*[?&]q=${SIGLA})(?=.*[?&]situacao=ativa)`));
+  await expect(page.getByTestId("vazio-entidades")).toBeVisible(); // a busca segue valendo
+  // Filtrar e depois pesquisar.
+  await page.goto("/liame");
+  await filtros.getByRole("link", { name: /^Ativa/ }).click();
+  await expect(page).toHaveURL(/[?&]situacao=ativa/);
+  await expect(linhas.filter({ hasText: SIGLA })).toHaveCount(0);
+  await busca.fill("FAUR");
+  await busca.press("Enter");
+  await expect(page).toHaveURL(/(?=.*[?&]q=FAUR)(?=.*[?&]situacao=ativa)/);
+  await expect(linhas).toHaveCount(1);
+  await expect(linhas.first()).toHaveAttribute("data-entidade", "FAUR");
+  await busca.fill(SIGLA);
+  await busca.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`(?=.*[?&]q=${SIGLA})(?=.*[?&]situacao=ativa)`));
+  await expect(page.getByTestId("vazio-entidades")).toBeVisible(); // o filtro segue valendo
+
+  // I2 (auditoria do PR #26): entidade ativa não ganha o quadro "Para liberar" no funil.
+  await page.goto(`/liame/entidades/${FAUR}`);
+  await expect(page.getByTestId("situacao-entidade")).toContainText("Ativa");
+  await expect(page.locator('[aria-current="step"]')).toBeVisible();
+  await expect(page.getByTestId("para-liberar")).toHaveCount(0);
+  await page.goto(`/liame/entidades/${FAUR}?etapa=2`);
+  await expect(page.locator('[aria-current="step"]')).toContainText("Estrutura");
+  await expect(page.getByTestId("para-liberar")).toHaveCount(0);
+
   await page.goto(`/liame?q=${SIGLA}`);
+  // Painel (pacote UX): em implantação mostra onde parou e o botão Continuar.
+  await expect(page.locator(`[data-entidade="${SIGLA}"]`)).toContainText("Parou em: Liberar acesso");
+  await expect(page.locator(`[data-entidade="${SIGLA}"]`)).toContainText("Continuar");
+  // S2: clicar na própria linha abre a entidade na aba gravada.
+  await page.locator(`[data-entidade="${SIGLA}"]`).getByRole("link").click();
+  await expect(page).toHaveURL(new RegExp(`/liame/entidades/${entidadeId}$`));
+  await expect(page.locator('[aria-current="step"]')).toContainText("Liberar acesso");
+  await page.goto(`/liame?q=${SIGLA}`);
+  await page.getByTestId("nova-entidade").waitFor();
   await expect(page.getByLabel("CNPJ da entidade")).toHaveValue(""); // a próxima criação começa vazia
   // I1 da 3ª auditoria: limpeza do formulário SEM desmontar o campo (o que o sucesso de um
   // Formulario faz). Depois do reset a tela mostra vazio de qualquer jeito; o que prova o estado
   // limpo é a próxima tecla não trazer o CNPJ anterior de volta.
   const cnpjNovo = page.getByLabel("CNPJ da entidade");
   await page.waitForLoadState("networkidle"); // tela já interativa: digitação antes disso se perde
+  await page.getByTestId("nova-entidade").click();
   await cnpjNovo.pressSequentially("11222333000181");
   await expect(cnpjNovo).toHaveValue("11.222.333/0001-81");
   await cnpjNovo.evaluate((el) => (el as HTMLInputElement).form!.reset());

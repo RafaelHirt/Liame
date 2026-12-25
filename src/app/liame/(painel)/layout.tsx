@@ -43,11 +43,11 @@ async function Topo() {
 /** Layout próprio do Ambiente Liame (equipe, com segundo fator). Nada do app operacional aparece aqui. */
 export default function LayoutLiame({ children }: LayoutProps<"/liame">) {
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[232px_1fr]">
-      <aside className="nao-imprimir bg-[#0f2a3d] px-4 py-5 text-white md:sticky md:top-0 md:h-dvh">
-        <div className="mb-6 flex items-center justify-between gap-2 px-3 md:mb-8 md:block">
-          <Marca className="text-base" />
-          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-white/80 md:mt-2 md:inline-block">
+    <div className="min-h-dvh md:grid md:grid-cols-[248px_minmax(0,1fr)]">
+      <aside className="nao-imprimir bg-lateral px-3.5 pb-6 text-white md:sticky md:top-0 md:h-dvh">
+        <div className="-mx-3.5 mb-6 flex items-center justify-between gap-2 border-b border-white/10 px-6 py-[18px] md:block">
+          <Marca className="text-[25px] font-extrabold tracking-[-.055em]" />
+          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.14em] text-[#b5d0c8] md:mt-2 md:inline-block">
             Ambiente Liame
           </span>
         </div>
@@ -56,12 +56,14 @@ export default function LayoutLiame({ children }: LayoutProps<"/liame">) {
         </Suspense>
       </aside>
       <div className="min-w-0">
-        <header className="nao-imprimir border-b border-linha bg-cartao/70 px-4 py-3 backdrop-blur sm:px-6 md:px-10">
+        <header className="nao-imprimir flex min-h-[76px] items-center border-b border-linha bg-cartao px-4 sm:px-8">
+          <div className="w-full">
           <Suspense fallback={<div className="h-10" />}>
             <Topo />
           </Suspense>
+          </div>
         </header>
-        <main className="mx-auto max-w-[100rem] px-4 py-6 sm:px-6 md:px-10 md:py-8">{children}</main>
+        <main className="mx-auto max-w-[1560px] px-4 pt-5 pb-8 sm:px-8">{children}</main>
       </div>
     </div>
   );

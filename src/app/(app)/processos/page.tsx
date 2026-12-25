@@ -6,7 +6,7 @@ import { SeletorAtuacao } from "@/components/atuacao";
 import { SeloMarcador } from "@/components/marcador";
 import { Cabecalho, Carregando, estiloBotao, Selo, Vazio } from "@/components/ui";
 import { perfilEmUso, perfisAtuantes } from "@/lib/atuacao";
-import { alertaPrazo, POR_PAGINA } from "@/lib/caixa";
+import { POR_PAGINA } from "@/lib/caixa";
 import { carregarEstrutura } from "@/lib/estrutura";
 import { type Anotacao, contarAnotacoesPrioritarias, listarAnotacoes, listarMarcacoes, listarMarcadores, type Marcacao } from "@/lib/ferramentas";
 import { formatarData } from "@/lib/formato";
@@ -299,7 +299,7 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
   const anotacaoDe = new Map<string, Anotacao>(anotacoes.map((a) => [a.processo_id, a]));
   const caminhoDe = (p: Perfil) => areas.find((a) => a.id === p.area_id)?.caminho ?? s.entidade.sigla;
   const nomePorCaminho = new Map(areas.map((a) => [a.caminho, a.nome]));
-  const alerta = alertaPrazo(alertas);
+  const contagemPrazo: Record<FiltroPrazo, number> = { vencidos: alertas.vencidos, vence_hoje: alertas.venceHoje, proximos: alertas.proximos };
 
   type Mudar = {
     como?: string;
@@ -348,7 +348,6 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
         <Cabecalho
           contexto={caminhoDe(perfil)}
           titulo="Controle de Processos"
-          descricao="Processos abertos na sua área. Os marcados como “Novo na área” ninguém da área abriu ainda: abrir registra o recebimento."
         />
         <Link href={`/processos/novo?como=${perfil.id}`} className={estiloBotao}>
           Iniciar processo
@@ -373,38 +372,6 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
       )}
       <SeletorAtuacao perfis={atuantes} atual={perfil} caminhoDe={caminhoDe} href={(id) => link({ como: id, marcador: null })} />
 
-      {(alerta || alertas.retornosVencidos > 0 || prioritarias > 0) && (
-        <div className="mb-5 space-y-2">
-          {alerta && (
-            <p
-              role="status"
-              className={`rounded-lg px-4 py-3 text-sm ${alerta.tom === "perigo" ? "bg-perigo-suave text-perigo" : "bg-alerta-suave text-alerta"}`}
-              data-testid="alerta-prazo"
-            >
-              <strong>{alerta.destaque}</strong>
-              {alerta.complemento && ` ${alerta.complemento}`}
-            </p>
-          )}
-          {alertas.retornosVencidos > 0 && (
-            <p role="status" className="rounded-lg bg-perigo-suave px-4 py-3 text-sm text-perigo" data-testid="alerta-retorno">
-              <strong>
-                {alertas.retornosVencidos === 1
-                  ? "1 retorno programado vencido."
-                  : `${alertas.retornosVencidos} retornos programados vencidos.`}
-              </strong>{" "}
-              <Link href={`/retornos?como=${perfil.id}`} className="underline">Ver retornos</Link>
-            </p>
-          )}
-          {prioritarias > 0 && (
-            <p role="status" className="rounded-lg bg-alerta-suave px-4 py-3 text-sm text-alerta" data-testid="alerta-anotacao">
-              <strong>
-                {prioritarias === 1 ? "1 processo aberto na área com anotação prioritária." : `${prioritarias} processos abertos na área com anotação prioritária.`}
-              </strong>
-            </p>
-          )}
-        </div>
-      )}
-
       <nav aria-label="Filtros" className="mb-3 flex flex-wrap items-center gap-2">
         {[
           { rotulo: "Todos os processos", ativo: !meus, href: link({ meus: false }) },
@@ -424,9 +391,28 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
               className={estiloFiltro}
             >
               {ROTULO_PRAZO[f]}
+              {contagemPrazo[f] > 0 && (
+                <span
+                  className={`ml-1.5 rounded-full px-1.5 text-xs font-bold ${f === "proximos" ? "bg-alerta-suave text-alerta" : "bg-perigo text-white"}`}
+                  data-testid={`contagem-${f}`}
+                >
+                  {contagemPrazo[f]}
+                </span>
+              )}
             </Link>
           ))}
         </span>
+        {/* Avisos como contadores, sem faixas de texto (pacote UX: menos frases soltas). */}
+        {alertas.retornosVencidos > 0 && (
+          <Link href={`/retornos?como=${perfil.id}`} className={`${estiloFiltro} border-perigo/30 text-perigo`} data-testid="alerta-retorno">
+            Retornos vencidos <span className="ml-1 rounded-full bg-perigo px-1.5 text-xs font-bold text-white">{alertas.retornosVencidos}</span>
+          </Link>
+        )}
+        {prioritarias > 0 && (
+          <span className="rounded-full bg-alerta-suave px-3 py-1.5 text-sm text-alerta" data-testid="alerta-anotacao" title="Processos da área com anotação prioritária">
+            Anotação prioritária <span className="ml-1 font-bold">{prioritarias}</span>
+          </span>
+        )}
       </nav>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {marcadores.length > 0 && (

@@ -20,7 +20,7 @@ import {
   listarModelos,
   listarRelacionados,
 } from "@/lib/ferramentas";
-import { formatarData, formatarDataHora } from "@/lib/formato";
+import { formatarDataHora } from "@/lib/formato";
 import { tomRetorno, somarDias } from "@/lib/caixa";
 import { proximaAcao } from "@/lib/proxima-acao";
 import { rotuloVolta, voltaDoProcesso } from "@/lib/redirecionamento";
@@ -41,34 +41,61 @@ import type { AreaDestino } from "./destinos";
 import { FerramentasDaArea } from "./ferramentas";
 import { ArvoreProcesso } from "./arvore";
 import { CopiarLink } from "./copiar-link";
+import { DocumentoAmpliavel } from "./documento-ampliavel";
 
 export const metadata: Metadata = { title: "Processo" };
 
 type Busca = Record<string, string | string[] | undefined>;
 const primeiro = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+const formatarDataExtenso = (iso: string) =>
+  new Date(iso).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Sao_Paulo" });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Texto do documento aberto. O acesso é registrado (LGPD) antes de mostrar o conteúdo. */
-async function Documento({ processoId, doc, perfilId }: { processoId: string; doc: DocumentoItem; perfilId: string | null }) {
+/** Texto do documento aberto, em folha (pacote UX). O acesso é registrado (LGPD) antes de mostrar o conteúdo. */
+async function Documento({ processoId, doc, perfilId, nup, numero, assunto }: {
+  processoId: string;
+  doc: DocumentoItem;
+  perfilId: string | null;
+  nup: string;
+  numero: number;
+  assunto: string;
+}) {
   const aberto = await abrirDocumento(processoId, doc.id, perfilId);
-  if (aberto === null) return <p className="p-5 text-sm text-apagado">Documento não encontrado.</p>;
+  if (aberto === null) return <p className="p-6 text-sm text-apagado">Documento não encontrado.</p>;
   if ("restrito" in aberto) {
     return (
-      <p className="p-5 text-sm text-apagado" data-testid="conteudo-restrito">
+      <p className="p-6 text-sm text-apagado" data-testid="conteudo-restrito">
         Como no SEI, o conteúdo dos documentos é só das áreas por onde o processo passou, e vale a área em que você está.
         Daqui você vê os dados e o andamento.
       </p>
     );
   }
+  const recebido = doc.tipo === "oficio_recebido";
   return (
-    <article className="px-6 py-5" aria-label={`${ROTULO_DOCUMENTO[doc.tipo]}: ${doc.titulo}`}>
-      <p className="mb-4 font-mono text-xs text-apagado">
-        {ROTULO_DOCUMENTO[doc.tipo]} · {doc.titulo} · {doc.autor_caminho} · {formatarData(doc.criado_em)}
-      </p>
-      <div className="whitespace-pre-wrap text-[15px] leading-relaxed" data-testid="texto-documento">
+    <article id="folha-documento" className="px-6 py-6 sm:px-10 sm:py-8" aria-label={`${ROTULO_DOCUMENTO[doc.tipo]}: ${doc.titulo}`}>
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b-2 border-marca pb-4">
+        <div>
+          <p className="font-bold">{doc.autor_caminho}</p>
+          <p className="text-sm text-apagado">{recebido ? "Documento recebido" : (doc.autor_nome ?? ROTULO_DOCUMENTO[doc.tipo])}</p>
+        </div>
+        <p className="text-sm text-apagado">{formatarDataExtenso(doc.criado_em)}</p>
+      </div>
+      <h2 className="mt-6 text-xl font-extrabold tracking-[-.02em]">{doc.titulo || ROTULO_DOCUMENTO[doc.tipo]}</h2>
+      <dl className="mt-4 grid grid-cols-[80px_1fr] gap-x-4 gap-y-1.5 rounded-lg border border-linha bg-linha-2 px-4 py-3 text-sm">
+        <dt className="text-apagado">De</dt>
+        <dd className="font-semibold">{doc.autor_caminho}</dd>
+        <dt className="text-apagado">Assunto</dt>
+        <dd className="font-semibold">{assunto}</dd>
+      </dl>
+      <div className="mt-6 whitespace-pre-wrap text-[15px] leading-relaxed" data-testid="texto-documento">
         {aberto.texto}
       </div>
-      <p className="mt-6 text-[11px] text-apagado">Seu acesso a este documento foi registrado.</p>
+      <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-linha pt-3 text-sm text-apagado">
+        <span>
+          <strong className="font-mono text-tinta">{nup}</strong> · Documento {numero}
+        </span>
+        <span className="text-xs">Seu acesso a este documento foi registrado.</span>
+      </div>
     </article>
   );
 }
@@ -208,21 +235,36 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
   const parado = p.ultima_movimentacao ? diasEntre(hojeISO(new Date(p.ultima_movimentacao)), hoje) : null;
   const TOM = { perigo: "text-perigo", alerta: "text-alerta", marca: "text-marca", neutro: "text-tinta" } as const;
 
+  const DOT: Record<string, string> = { perigo: "bg-perigo", alerta: "bg-alerta", marca: "bg-marca", info: "bg-info", neutro: "bg-apagado" };
+  const CHIP = { perigo: "bg-perigo-suave text-perigo", alerta: "bg-alerta-suave text-alerta", marca: "bg-marca-suave text-marca-escura", neutro: "bg-linha-2 text-tinta-2" } as const;
+  const rotuloDado = "mb-1.5 flex items-center gap-2 text-sm text-apagado";
+  const cartao = "rounded-xl border border-linha bg-cartao shadow-[0_1px_2px_#142c2810]";
+
+  // Layout do protótipo do Figma (pacote UX): navegação, número e situação, título grande, cartão
+  // com os quatro dados, ações soltas, árvore à esquerda e documento em folha, andamento embaixo.
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <Link href={volta} className="text-sm text-marca hover:underline" data-testid="voltar">
-            ← {rotuloVolta(volta)}
-          </Link>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight">{p.assunto}</h1>
-          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-apagado">
-            <span className="font-mono text-info" data-testid="nup">{p.nup}</span>
-            <Selo tom="info">{p.orgao_sigla}</Selo>
-            {p.numero_documento && <span>{p.numero_documento}</span>}
-          </p>
+      <nav aria-label="Localização" className="mb-2 flex min-h-11 flex-wrap items-center gap-2 text-sm text-apagado">
+        <Link href={volta} className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-marca-escura hover:underline" data-testid="voltar">
+          ← {rotuloVolta(volta)}
+        </Link>
+        <span aria-hidden>›</span>
+        <span className="font-semibold text-tinta" aria-current="page">{p.nup}</span>
+      </nav>
+
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0">
+          <div className="mb-2.5 flex flex-wrap items-center gap-2.5">
+            <span className="font-mono text-sm font-bold text-marca" data-testid="nup">{p.nup}</span>
+            <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-bold ${sit.tom === "neutro" ? "bg-linha-2 text-tinta-2" : sit.tom === "marca" ? "bg-marca-suave text-marca-escura" : sit.tom === "alerta" ? "bg-alerta-suave text-alerta" : sit.tom === "perigo" ? "bg-perigo-suave text-perigo" : "bg-info-suave text-info"}`}>
+              <span className={`size-1.5 rounded-full ${DOT[sit.tom] ?? "bg-marca"}`} />
+              {sit.rotulo}
+            </span>
+            {p.numero_documento && <span className="text-sm text-apagado">{p.numero_documento}</span>}
+          </div>
+          <h1 className="text-[27px] leading-[1.15] font-extrabold tracking-[-.04em] sm:text-[34px]">{p.assunto}</h1>
           {origem && (
-            <p className="mt-1 text-xs text-apagado" data-testid="origem-processo">
+            <p className="mt-2 text-sm text-apagado" data-testid="origem-processo">
               Iniciado a partir da{" "}
               <Link href={`/entrada/${origem.id}?como=${leitura.id}`} prefetch={false} className="text-marca underline">
                 mensagem de {origem.remetente_nome}
@@ -231,10 +273,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          <CopiarLink processoId={p.id} />
-          <Selo tom={sit.tom}>{sit.rotulo}</Selo>
-        </div>
+        <CopiarLink processoId={p.id} />
       </div>
 
       <RegistrarPerfil id={leitura.id} />
@@ -254,52 +293,29 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
             : "Você não está lotado em nenhuma área: vê os dados e o andamento, mas não age no processo."}
         </p>
       )}
-      {perfil && !linha && !p.concluido_em && (
-        <p className="mb-4 text-sm text-apagado" data-testid="fora-da-area">
-          {minhaLinha
-            ? "O processo já foi concluído na sua área. Se precisar agir de novo, reabra-o."
-            : "O processo não está na sua área."}
-        </p>
-      )}
-      {linha && (
-        <p className="mb-4 text-sm text-apagado" data-testid="minha-area">
-          Aberto na sua área para {linha.papel === "providencias" ? "providências" : "conhecimento"}
-          {!linha.recebida_em && " · novo na área"}.
-        </p>
-      )}
 
-      <section className="mb-6 rounded-cartao border border-linha bg-cartao p-5" aria-label="Resumo do processo" data-testid="resumo-processo">
-        {p.objeto && (
-          <details className="group mb-4 text-sm">
-            <summary className="cursor-pointer list-none">
-              <span className="text-xs uppercase tracking-wider text-apagado">O que o órgão pede</span>
-              <span className="mt-1 line-clamp-2 block text-tinta group-open:line-clamp-none">{p.objeto}</span>
-              <span className="text-xs text-marca group-open:hidden">ver mais</span>
-            </summary>
-          </details>
-        )}
+      <section className={`${cartao} mb-4`} aria-label="Resumo do processo" data-testid="resumo-processo">
         {p.concluido_em ? (
-          <p className="text-sm text-marca-escura">Resposta registrada em {formatarDia(p.concluido_em)}. Processo concluído.</p>
+          <p className="px-4 py-3.5 text-sm font-semibold text-marca-escura">Resposta registrada em {formatarDia(p.concluido_em)}. Processo concluído.</p>
         ) : (
-          <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <dt className="text-xs text-apagado">Prazo do órgão</dt>
-              <dd className={`font-medium ${TOM[prazoOrgao.tom]}`} data-testid="prazo-orgao">
-                {formatarDia(p.prazo)} — {prazoOrgao.texto}
-                <span className="block text-xs font-normal text-apagado">{rotuloPrazo(p.prazo_tipo, p.prazo_dias)}</span>
+          <dl className="grid gap-y-3 px-4 py-3.5 sm:grid-cols-2 sm:px-0 xl:grid-cols-[1.05fr_1.5fr_1fr_1fr] xl:divide-x xl:divide-linha">
+            <div className="min-w-0 sm:px-4">
+              <dt className={rotuloDado}>Prazo do órgão</dt>
+              <dd className="text-sm font-bold" data-testid="prazo-orgao">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span>{formatarDia(p.prazo)}</span>
+                  <span className={`inline-flex w-fit items-center rounded-md px-2 py-1 text-xs font-bold ${CHIP[prazoOrgao.tom]}`}>{prazoOrgao.texto}</span>
+                </span>
+                <span className="mt-1 block text-xs font-medium text-apagado">{rotuloPrazo(p.prazo_tipo, p.prazo_dias)}</span>
               </dd>
             </div>
-            {devolverMaisUrgente && (
-              <div>
-                <dt className="text-xs text-apagado">Devolver para {devolver.map((r) => r.origem_caminho).join(", ")}</dt>
-                <dd className={`font-medium ${TOM[restante(devolverMaisUrgente.data, hoje).tom]}`} data-testid="prazo-devolver">
-                  {formatarDia(devolverMaisUrgente.data)} — {restante(devolverMaisUrgente.data, hoje).texto}
-                </dd>
-              </div>
-            )}
-            <div>
-              <dt className="text-xs text-apagado">Com quem está</dt>
-              <dd className="flex flex-wrap gap-1" data-testid="providencias">
+            <div className="min-w-0 sm:px-4">
+              <dt className={rotuloDado}>Órgão de origem</dt>
+              <dd className="text-sm font-bold wrap-anywhere">{p.orgao_sigla}</dd>
+            </div>
+            <div className="min-w-0 sm:px-4">
+              <dt className={rotuloDado}>Área atual</dt>
+              <dd className="flex flex-wrap gap-1 text-sm font-bold" data-testid="providencias">
                 {providenciasAbertas.length
                   ? providenciasAbertas.map((l) => (
                       <Caminho key={l.area_id} nome={nomeArea(l.caminho)}>
@@ -309,222 +325,302 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
                   : "nenhuma área"}
               </dd>
             </div>
-            {conhecimentoAberto.length > 0 && (
-              <div>
-                <dt className="text-xs text-apagado">Para conhecimento</dt>
-                <dd className="flex flex-wrap gap-1">
-                  {conhecimentoAberto.map((l) => (
-                    <Caminho key={l.area_id} nome={nomeArea(l.caminho)}>
-                      {l.caminho}
-                    </Caminho>
-                  ))}
-                </dd>
-              </div>
+            <div className="min-w-0 sm:px-4">
+              <dt className={rotuloDado}>Responsável</dt>
+              <dd className="text-sm font-bold">
+                {linha?.papel === "providencias" ? (
+                  linha.atribuida_nome ? <span data-testid="atribuido">{linha.atribuida_nome}</span> : <span className="text-alerta">Sem responsável</span>
+                ) : providenciasAbertas.length === 1 && providenciasAbertas[0].atribuida_nome ? (
+                  providenciasAbertas[0].atribuida_nome
+                ) : (
+                  <span className="text-apagado">—</span>
+                )}
+              </dd>
+            </div>
+          </dl>
+        )}
+        {/* Dados que só aparecem quando existem: ficam numa linha discreta, sem cartão a mais. */}
+        {!p.concluido_em && (devolverMaisUrgente || conhecimentoAberto.length > 0 || diasParadoArea !== null || parado !== null || p.objeto || linha) && (
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-linha px-4 py-2.5 text-sm text-apagado">
+            {linha && (
+              <span data-testid="minha-area">
+                Aberto na sua área para {linha.papel === "providencias" ? "providências" : "conhecimento"}
+                {!linha.recebida_em && " · novo na área"}.
+              </span>
             )}
-            {linha?.papel === "providencias" && (
-              <div>
-                <dt className="text-xs text-apagado">Responsável na sua área</dt>
-                <dd className="font-medium">
-                  {linha.atribuida_nome ? <span data-testid="atribuido">{linha.atribuida_nome}</span> : <span className="text-alerta">Sem responsável</span>}
-                </dd>
-              </div>
+            {devolverMaisUrgente && (
+              <span>
+                Devolver para {devolver.map((r) => r.origem_caminho).join(", ")}:{" "}
+                <strong className={TOM[restante(devolverMaisUrgente.data, hoje).tom]} data-testid="prazo-devolver">
+                  {formatarDia(devolverMaisUrgente.data)} — {restante(devolverMaisUrgente.data, hoje).texto}
+                </strong>
+              </span>
+            )}
+            {conhecimentoAberto.length > 0 && (
+              <span className="flex flex-wrap items-center gap-1">
+                Para conhecimento:
+                {conhecimentoAberto.map((l) => (
+                  <Caminho key={l.area_id} nome={nomeArea(l.caminho)}>
+                    {l.caminho}
+                  </Caminho>
+                ))}
+              </span>
             )}
             {diasParadoArea !== null && linha?.papel === "providencias" ? (
-              <div>
-                <dt className="text-xs text-apagado">Parado na sua área</dt>
-                <dd data-testid="parado-area">{diasParadoArea === 0 ? "movimentado hoje" : `há ${diasParadoArea} ${diasParadoArea === 1 ? "dia" : "dias"}`}</dd>
-              </div>
+              <span>
+                Parado na sua área:{" "}
+                <strong className="text-tinta" data-testid="parado-area">
+                  {diasParadoArea === 0 ? "movimentado hoje" : `há ${diasParadoArea} ${diasParadoArea === 1 ? "dia" : "dias"}`}
+                </strong>
+              </span>
             ) : (
-              parado !== null && (
-                <div>
-                  <dt className="text-xs text-apagado">Última movimentação</dt>
-                  <dd>{parado === 0 ? "hoje" : `há ${parado} ${parado === 1 ? "dia" : "dias"}`}</dd>
-                </div>
-              )
+              parado !== null && <span>Última movimentação: {parado === 0 ? "hoje" : `há ${parado} ${parado === 1 ? "dia" : "dias"}`}</span>
             )}
-          </dl>
+          </div>
+        )}
+        {p.objeto && (
+          <details className="group border-t border-linha px-4 py-2.5 text-sm">
+            <summary className="cursor-pointer list-none">
+              <span className="text-apagado">O que o órgão pede: </span>
+              <span className="line-clamp-1 inline text-tinta group-open:line-clamp-none">{p.objeto}</span>
+              <span className="ml-1 text-xs font-semibold text-marca group-open:hidden">ver mais</span>
+            </summary>
+          </details>
         )}
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
-        <div className="space-y-6">
-          <ArvoreProcesso nup={p.nup} documentos={documentos} selecionado={raiz ? "raiz" : (docAtual?.id ?? "")} href={(doc) => qs({ doc })} />
-          {/* S3 da auditoria do PR #24: com a raiz selecionada, o mesmo quadro já está à direita. */}
-          {comQuem.length > 0 && !raiz && (
-            <Cartao titulo="Com quem está">
-              <ul className="space-y-2 text-sm" data-testid="com-quem-esta">
-                {comQuem.map((l) => (
-                  <li key={l.area_id} className="flex flex-wrap items-center gap-2" data-area={l.caminho}>
-                    <Caminho nome={nomeArea(l.caminho)}>{l.caminho}</Caminho>
-                    {l.papel === "conhecimento" && <Selo>Conhecimento</Selo>}
-                    {l.recebida_em ? null : <Selo tom="info">Novo na área</Selo>}
-                    {l.papel === "providencias" && (
-                      <span className="text-xs text-apagado">{l.atribuida_nome ? `responsável: ${l.atribuida_nome}` : "sem responsável"}</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </Cartao>
-          )}
-          {retornos.length > 0 && (
-            <Cartao titulo="Retorno programado">
-              <ul className="space-y-2 text-sm" data-testid="retornos">
-                {retornos.map((r) => (
-                  <li key={r.id} className="flex flex-wrap items-center gap-2">
-                    <Caminho>{r.destino_caminho}</Caminho> devolve a <Caminho>{r.origem_caminho}</Caminho>
-                    <Selo tom={tomRetorno(r.data, hoje)}>até {formatarDia(r.data)}</Selo>
-                  </li>
-                ))}
-              </ul>
-            </Cartao>
-          )}
-          {ferramentas && perfil ? (
-            <FerramentasDaArea
-              key={`${p.id}:${perfil.id}`}
-              processoId={p.id}
-              perfilId={perfil.id}
-              como={leitura.id}
-              aberto={!!linha && !p.concluido_em}
-              marcadores={ferramentas[0]}
-              marcacoes={ferramentas[1]}
-              historico={ferramentas[2]}
-              anotacao={ferramentas[3][0] ?? null}
-              acompanhamento={ferramentas[4][0] ?? null}
-              grupos={ferramentas[5]}
-              relacionados={relacionados}
-            />
-          ) : (
-            relacionados.length > 0 && (
-              <Cartao titulo="Processos relacionados">
-                <ul className="space-y-2 text-sm" data-testid="relacionados">
-                  {relacionados.map((r) => (
-                    <li key={r.id ?? r.nup} data-relacionado={r.nup}>
-                      {r.com_acesso && r.outro_id ? (
-                        <Link href={`/processos/${r.outro_id}?como=${leitura.id}`} prefetch={false} className="font-mono text-info hover:underline">
-                          {r.nup}
-                        </Link>
-                      ) : (
-                        <span className="font-mono text-apagado">{r.nup} (sem acesso)</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </Cartao>
-            )
-          )}
-          <Cartao titulo="Dados">
-            <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-2 text-sm">
-              <dt className="text-apagado">Tipo</dt>
-              <dd>{p.tipo}</dd>
-              <dt className="text-apagado">Unidade</dt>
-              <dd>{p.unidade_sigla}</dd>
-              <dt className="text-apagado">Recebido</dt>
-              <dd>{formatarDia(p.recebido_em)}</dd>
-              <dt className="text-apagado">Prazo</dt>
-              <dd>
-                {formatarDia(p.prazo)} <span className="text-apagado">({rotuloPrazo(p.prazo_tipo, p.prazo_dias)})</span>
-              </dd>
-              {p.objeto && (
-                <>
-                  <dt className="text-apagado">Objeto</dt>
-                  <dd>{p.objeto}</dd>
-                </>
-              )}
-              {p.risco && (
-                <>
-                  <dt className="text-apagado">Risco</dt>
-                  <dd>{p.risco}</dd>
-                </>
-              )}
-            </dl>
-          </Cartao>
+      {perfil && !linha && !p.concluido_em && (
+        <p className="mb-4 text-sm text-apagado" data-testid="fora-da-area">
+          {minhaLinha
+            ? "O processo já foi concluído na sua área. Se precisar agir de novo, reabra-o."
+            : "O processo não está na sua área."}
+        </p>
+      )}
+
+      {!p.concluido_em && perfil && (
+        <AcoesProcesso
+          // Outra área (ou outro processo) = outro estado de edição: o formulário recomeça.
+          key={`${p.id}:${perfil.id}`}
+          processoId={p.id}
+          perfilId={perfil.id}
+          caminhoAtual={caminhoAtual}
+          podeComandar={podeComandar}
+          aberto={!!linha}
+          podeResponder={podeResponder}
+          podeReabrir={!!minhaLinha && !minhaLinha.aberta}
+          rotuloConcluir={rotuloConcluir}
+          avisoConcluir={
+            diretoriaSozinha
+              ? emSubstituicao
+                ? "Só a sua caixa está com o processo: conclua respondendo ao órgão."
+                : "Só a diretoria está com o processo: conclua respondendo ao órgão."
+              : null
+          }
+          substituicao={
+            emSubstituicao
+              ? `Respondendo pelo ${competencia?.unidade_sigla ?? "?"} · ${competencia?.diretoria_id ? "diretoria da unidade sem usuários habilitados" : "unidade sem diretoria definida"}`
+              : null
+          }
+          encaminharDeVolta={encaminharDeVolta ? { id: encaminharDeVolta.id, caminho: encaminharDeVolta.caminho } : null}
+          destinos={[...grupos].map(([grupo, lista]) => ({ grupo, areas: lista }))}
+          devolverPara={devolver.map((r) => ({ caminho: r.origem_caminho, data: formatarDia(r.data) }))}
+          minimoRetorno={somarDias(hoje, 1)}
+          orgao={p.orgao_sigla}
+          respostaPadrao={respostaPadrao}
+          modelosDespacho={(ferramentas?.[6] ?? []).map(({ id, nome, institucional }) => ({ id, nome, institucional }))}
+          modelosResposta={(ferramentas?.[7] ?? []).map(({ id, nome, institucional }) => ({ id, nome, institucional }))}
+          minutaDespacho={podeComandar || linha ? minuta("despacho") : null}
+          minutaResposta={podeResponder ? minuta("oficio_resposta") : null}
+          minutaSemCompetencia={
+            !podeResponder && linha && minuta("oficio_resposta")
+              ? { minuta: minuta("oficio_resposta")!, quemResponde: competencia?.area_id ? caminhoArea(competencia.area_id) : null }
+              : null
+          }
+          pendencias={pendencias}
+          atribuicao={pessoas ? { pessoas, atual: linha?.atribuida_a ?? null } : null}
+          acao={acao}
+        />
+      )}
+
+      {/* A árvore ocupa a coluna inteira e acompanha a rolagem; à direita, documento, andamento e ferramentas. */}
+      <div className="grid gap-4 md:grid-cols-[260px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]">
+        <div className="md:self-stretch">
+          <ArvoreProcesso nup={p.nup} documentos={documentos} selecionado={raiz ? "raiz" : (docAtual?.id ?? "")} href={(doc) => `${qs({ doc })}#documento`} />
         </div>
 
-        <div className="min-w-0 space-y-6">
-          <section className="rounded-cartao border border-linha bg-cartao">
-            {!p.concluido_em && perfil && (
-              <AcoesProcesso
-                // Outra área (ou outro processo) = outro estado de edição: o formulário recomeça.
-                key={`${p.id}:${perfil.id}`}
-                processoId={p.id}
-                perfilId={perfil.id}
-                caminhoAtual={caminhoAtual}
-                podeComandar={podeComandar}
-                aberto={!!linha}
-                podeResponder={podeResponder}
-                podeReabrir={!!minhaLinha && !minhaLinha.aberta}
-                rotuloConcluir={rotuloConcluir}
-                avisoConcluir={
-                  diretoriaSozinha
-                    ? emSubstituicao
-                      ? "Só a sua caixa está com o processo: conclua respondendo ao órgão."
-                      : "Só a diretoria está com o processo: conclua respondendo ao órgão."
-                    : null
-                }
-                substituicao={
-                  emSubstituicao
-                    ? `Respondendo pelo ${competencia?.unidade_sigla ?? "?"} · ${competencia?.diretoria_id ? "diretoria da unidade sem usuários habilitados" : "unidade sem diretoria definida"}`
-                    : null
-                }
-                encaminharDeVolta={encaminharDeVolta ? { id: encaminharDeVolta.id, caminho: encaminharDeVolta.caminho } : null}
-                destinos={[...grupos].map(([grupo, lista]) => ({ grupo, areas: lista }))}
-                devolverPara={devolver.map((r) => ({ caminho: r.origem_caminho, data: formatarDia(r.data) }))}
-                minimoRetorno={somarDias(hoje, 1)}
-                orgao={p.orgao_sigla}
-                respostaPadrao={respostaPadrao}
-                modelosDespacho={(ferramentas?.[6] ?? []).map(({ id, nome, institucional }) => ({ id, nome, institucional }))}
-                modelosResposta={(ferramentas?.[7] ?? []).map(({ id, nome, institucional }) => ({ id, nome, institucional }))}
-                minutaDespacho={podeComandar || linha ? minuta("despacho") : null}
-                minutaResposta={podeResponder ? minuta("oficio_resposta") : null}
-                minutaSemCompetencia={
-                  !podeResponder && linha && minuta("oficio_resposta")
-                    ? { minuta: minuta("oficio_resposta")!, quemResponde: competencia?.area_id ? caminhoArea(competencia.area_id) : null }
-                    : null
-                }
-                pendencias={pendencias}
-                atribuicao={pessoas ? { pessoas, atual: linha?.atribuida_a ?? null } : null}
-                acao={acao}
-              />
-            )}
-            {raiz ? (
-              <div className="px-6 py-5 text-sm" data-testid="raiz-processo">
-                <p className="mb-2 font-medium">
-                  {comQuem.length ? "Processo aberto nas áreas:" : p.concluido_em ? "Processo concluído." : "Processo sem área aberta."}
-                </p>
-                <ul className="space-y-1">
-                  {comQuem.map((l) => (
-                    <li key={l.area_id} data-area={l.caminho}>
-                      <span className="font-mono">{l.caminho}</span>{" "}
-                      <span className="text-apagado">
-                        ({l.papel === "conhecimento" ? "para conhecimento" : l.atribuida_nome ? `atribuído para ${l.atribuida_nome}` : "sem responsável"})
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : docAtual ? (
-              <Suspense key={docAtual.id} fallback={<div className="p-6"><Carregando texto="Abrindo documento…" /></div>}>
-                <Documento processoId={p.id} doc={docAtual} perfilId={perfil?.id ?? null} />
-              </Suspense>
-            ) : (
-              <p className="p-5 text-sm text-apagado">Sem documentos.</p>
-            )}
-          </section>
-
-          <div id="andamento" className="scroll-mt-6">
-            <Cartao titulo="Andamento">
-              <ol className="space-y-4" data-testid="andamento">
-                {andamento.map((a) => (
-                  <li key={a.id} className="relative border-l-2 border-linha pl-4">
-                    <p className="text-xs text-apagado">
-                      {formatarDataHora(a.criado_em)} · <Caminho>{a.ator === "ia" ? "Liame (IA)" : a.ator_rotulo}</Caminho>
-                      {a.usuario_nome && <> · {a.usuario_nome}</>}
+        <div className="min-w-0 space-y-4">
+        {/* Documento na altura da tela, com rolagem por dentro (como no SEI): clicar na árvore traz
+            a tela até aqui; "Ampliar" abre um painel grande com "Fechar". */}
+        <DocumentoAmpliavel
+          cabecalho={
+            !raiz && docAtual ? (
+              <>
+                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-marca-suave text-marca">
+                  <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+                    <path d="M5 2.5h6.5l3.5 3.5v11a.5.5 0 0 1-.5.5h-9.5a.5.5 0 0 1-.5-.5v-14a.5.5 0 0 1 .5-.5Z" />
+                    <path d="M11.5 2.5V6H15M7.5 10h5M7.5 13h5" />
+                  </svg>
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate font-bold">{docAtual.titulo || ROTULO_DOCUMENTO[docAtual.tipo]}</p>
+                  <p className="text-sm text-apagado">
+                    {ROTULO_DOCUMENTO[docAtual.tipo]} · {formatarDia(docAtual.criado_em)}
+                  </p>
+                </div>
+              </>
+            ) : null
+          }
+        >
+          <div className="min-h-0 flex-1 overflow-y-auto bg-linha-2 p-3 sm:p-4">
+            <div className="rounded-lg border border-linha bg-cartao shadow-[0_1px_2px_#142c2810]">
+                {raiz ? (
+                  <div className="px-6 py-6 text-sm sm:px-10" data-testid="raiz-processo">
+                    <p className="mb-2 font-medium">
+                      {comQuem.length ? "Processo aberto nas áreas:" : p.concluido_em ? "Processo concluído." : "Processo sem área aberta."}
                     </p>
-                    <p className="mt-1 text-sm">{textoAndamento(a.acao, a.detalhe)}</p>
-                  </li>
-                ))}
-              </ol>
-            </Cartao>
+                    <ul className="space-y-1">
+                      {comQuem.map((l) => (
+                        <li key={l.area_id} data-area={l.caminho}>
+                          <span className="font-mono">{l.caminho}</span>{" "}
+                          <span className="text-apagado">
+                            ({l.papel === "conhecimento" ? "para conhecimento" : l.atribuida_nome ? `atribuído para ${l.atribuida_nome}` : "sem responsável"})
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : docAtual ? (
+                  <Suspense key={docAtual.id} fallback={<div className="p-6"><Carregando texto="Abrindo documento…" /></div>}>
+                    <Documento processoId={p.id} doc={docAtual} perfilId={perfil?.id ?? null} nup={p.nup} numero={documentos.indexOf(docAtual) + 1} assunto={p.assunto} />
+                  </Suspense>
+                ) : (
+                  <p className="p-5 text-sm text-apagado">Sem documentos.</p>
+                )}
+            </div>
+          </div>
+        </DocumentoAmpliavel>
+          <details id="andamento" className={`${cartao} group scroll-mt-6`}>
+            <summary className="flex cursor-pointer list-none items-start gap-3 px-5 py-4 hover:bg-linha-2/60 group-open:border-b group-open:border-linha [&::-webkit-details-marker]:hidden">
+              <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" className="mt-1.5 shrink-0 text-apagado transition-transform group-open:rotate-90">
+                <path d="m7 4 6 6-6 6" />
+              </svg>
+              <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-lg font-bold">Andamento do processo</h2>
+                <span className="rounded-md bg-linha-2 px-2 py-0.5 text-xs font-bold text-apagado">
+                  {andamento.length} {andamento.length === 1 ? "registro" : "registros"}
+                </span>
+              </div>
+              <p className="mt-1 text-sm text-apagado">Histórico de recebimentos, envios, atribuições e inclusões de documentos. Clique para abrir.</p>
+              </div>
+            </summary>
+            <ol className="px-5 py-4" data-testid="andamento">
+              {andamento.map((a, i) => (
+                <li key={a.id} className="relative grid grid-cols-[1fr_auto] gap-x-4 border-l border-linha pb-5 pl-6 last:pb-0">
+                  <span aria-hidden className={`absolute top-1.5 -left-[5px] size-2.5 rounded-full ${i === 0 ? "bg-marca" : "bg-[#9cb8af]"}`} />
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold">{textoAndamento(a.acao, a.detalhe)}</p>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-1 text-sm text-apagado">
+                      {a.usuario_nome && <>{a.usuario_nome} ·</>} <Caminho>{a.ator === "ia" ? "Liame (IA)" : a.ator_rotulo}</Caminho>
+                    </p>
+                  </div>
+                  <time className="text-sm text-apagado" dateTime={a.criado_em}>{formatarDataHora(a.criado_em)}</time>
+                </li>
+              ))}
+            </ol>
+          </details>
+
+          {/* Ferramentas da área e dados complementares: fora do molde do Figma, ficam depois do andamento. */}
+          <div className="grid items-start gap-4 xl:grid-cols-2">
+              {/* S3 da auditoria do PR #24: com a raiz selecionada, o mesmo quadro já está à direita. */}
+              {comQuem.length > 0 && !raiz && (
+                <Cartao titulo="Com quem está">
+                  <ul className="space-y-2 text-sm" data-testid="com-quem-esta">
+                    {comQuem.map((l) => (
+                      <li key={l.area_id} className="flex flex-wrap items-center gap-2" data-area={l.caminho}>
+                        <Caminho nome={nomeArea(l.caminho)}>{l.caminho}</Caminho>
+                        {l.papel === "conhecimento" && <Selo>Conhecimento</Selo>}
+                        {l.recebida_em ? null : <Selo tom="info">Novo na área</Selo>}
+                        {l.papel === "providencias" && (
+                          <span className="text-xs text-apagado">{l.atribuida_nome ? `responsável: ${l.atribuida_nome}` : "sem responsável"}</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </Cartao>
+              )}
+              {retornos.length > 0 && (
+                <Cartao titulo="Retorno programado">
+                  <ul className="space-y-2 text-sm" data-testid="retornos">
+                    {retornos.map((r) => (
+                      <li key={r.id} className="flex flex-wrap items-center gap-2">
+                        <Caminho>{r.destino_caminho}</Caminho> devolve a <Caminho>{r.origem_caminho}</Caminho>
+                        <Selo tom={tomRetorno(r.data, hoje)}>até {formatarDia(r.data)}</Selo>
+                      </li>
+                    ))}
+                  </ul>
+                </Cartao>
+              )}
+              {ferramentas && perfil ? (
+                <FerramentasDaArea
+                  key={`${p.id}:${perfil.id}`}
+                  processoId={p.id}
+                  perfilId={perfil.id}
+                  como={leitura.id}
+                  aberto={!!linha && !p.concluido_em}
+                  marcadores={ferramentas[0]}
+                  marcacoes={ferramentas[1]}
+                  historico={ferramentas[2]}
+                  anotacao={ferramentas[3][0] ?? null}
+                  acompanhamento={ferramentas[4][0] ?? null}
+                  grupos={ferramentas[5]}
+                  relacionados={relacionados}
+                />
+              ) : (
+                relacionados.length > 0 && (
+                  <Cartao titulo="Processos relacionados">
+                    <ul className="space-y-2 text-sm" data-testid="relacionados">
+                      {relacionados.map((r) => (
+                        <li key={r.id ?? r.nup} data-relacionado={r.nup}>
+                          {r.com_acesso && r.outro_id ? (
+                            <Link href={`/processos/${r.outro_id}?como=${leitura.id}`} prefetch={false} className="font-mono text-info hover:underline">
+                              {r.nup}
+                            </Link>
+                          ) : (
+                            <span className="font-mono text-apagado">{r.nup} (sem acesso)</span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </Cartao>
+                )
+              )}
+              <Cartao titulo="Dados">
+                <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-2 text-sm">
+                  <dt className="text-apagado">Tipo</dt>
+                  <dd>{p.tipo}</dd>
+                  <dt className="text-apagado">Unidade</dt>
+                  <dd>{p.unidade_sigla}</dd>
+                  <dt className="text-apagado">Recebido</dt>
+                  <dd>{formatarDia(p.recebido_em)}</dd>
+                  <dt className="text-apagado">Prazo</dt>
+                  <dd>
+                    {formatarDia(p.prazo)} <span className="text-apagado">({rotuloPrazo(p.prazo_tipo, p.prazo_dias)})</span>
+                  </dd>
+                  {p.objeto && (
+                    <>
+                      <dt className="text-apagado">Objeto</dt>
+                      <dd>{p.objeto}</dd>
+                    </>
+                  )}
+                  {p.risco && (
+                    <>
+                      <dt className="text-apagado">Risco</dt>
+                      <dd>{p.risco}</dd>
+                    </>
+                  )}
+                </dl>
+              </Cartao>
           </div>
         </div>
       </div>
