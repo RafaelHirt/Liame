@@ -404,6 +404,17 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
 
   await page.goto(`/liame?q=${SIGLA}`);
   await expect(page.getByLabel("CNPJ da entidade")).toHaveValue(""); // a próxima criação começa vazia
+  // I1 da 3ª auditoria: limpeza do formulário SEM desmontar o campo (o que o sucesso de um
+  // Formulario faz). Depois do reset a tela mostra vazio de qualquer jeito; o que prova o estado
+  // limpo é a próxima tecla não trazer o CNPJ anterior de volta.
+  const cnpjNovo = page.getByLabel("CNPJ da entidade");
+  await page.waitForLoadState("networkidle"); // tela já interativa: digitação antes disso se perde
+  await cnpjNovo.pressSequentially("11222333000181");
+  await expect(cnpjNovo).toHaveValue("11.222.333/0001-81");
+  await cnpjNovo.evaluate((el) => (el as HTMLInputElement).form!.reset());
+  await expect(cnpjNovo).toHaveValue("");
+  await cnpjNovo.pressSequentially("4");
+  await expect(cnpjNovo).toHaveValue("4");
   await expect(page.locator(`[data-entidade="${SIGLA}"]`)).toContainText("Em implantação");
 });
 

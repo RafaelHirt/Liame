@@ -111,28 +111,30 @@ test("I3 e I4 (auditoria do PR #23): duplo clique com servidor lento cria um pro
 });
 
 test("I6 da 2ª auditoria: dois envios no mesmo instante (antes de a tela reagir) mandam uma Server Action só", async ({ page }) => {
-  await entrar(page, "juliana@hmtj.liame.test");
-  const assunto = `Envio duplo síncrono ${Date.now() % 100000} (fictício)`;
-  await page.goto("/processos/novo");
-  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
-  await page.getByLabel("Assunto").fill(assunto);
-  await page.getByLabel("Texto do documento").fill("Texto fictício do documento recebido para o teste de envio duplo.");
-  await page.getByLabel("Prazo em dias").fill("5");
+  // Formulário que NÃO sai da página ao dar certo (cadastro de órgão): numa tela que navega, a
+  // navegação descartaria o segundo envio da fila e o teste passaria mesmo sem a trava (conferido
+  // com a trava removida, 3ª auditoria).
+  await entrar(page, "helena@faur.liame.test");
+  await page.goto("/estrutura");
+  const sigla = `D${String(Date.now() % 10000).padStart(4, "0")}`;
+  await page.getByText("Novo órgão", { exact: true }).click();
+  await page.getByLabel("Sigla do órgão").fill(sigla);
+  await page.getByLabel("Nome do órgão").fill(`Órgão fictício do envio duplo ${sigla}`);
   let acoes = 0;
-  await page.route("**/processos/novo**", async (route) => {
+  await page.route("**/estrutura**", async (route) => {
     if (route.request().method() === "POST" && route.request().headers()["next-action"]) acoes++;
     await route.continue();
   });
   // requestSubmit duas vezes no mesmo trecho de código: o botão ainda está habilitado no segundo.
-  await page.getByRole("button", { name: "Iniciar processo" }).evaluate((b) => {
+  await page.getByRole("button", { name: "Cadastrar órgão" }).evaluate((b) => {
     const f = (b as HTMLButtonElement).form!;
     f.requestSubmit(b as HTMLButtonElement);
     f.requestSubmit(b as HTMLButtonElement);
   });
-  await expect(page.getByRole("heading", { name: assunto })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(`Órgão fictício do envio duplo ${sigla}`)).toBeVisible();
+  await page.waitForLoadState("networkidle"); // sem a trava, o 2º envio sairia depois do 1º
   expect(acoes).toBe(1);
-  const [n] = await banco<{ n: number }>("select count(*)::int as n from processo where assunto = $1", [assunto]);
-  expect(n?.n).toBe(1);
+  await expect(page.locator("form").getByRole("alert")).toHaveCount(0); // nada de "sigla já existe"
 });
 
 test("U15: Formulario limpa depois do sucesso e mantém o digitado no erro (cadastro de órgão)", async ({ page }) => {
