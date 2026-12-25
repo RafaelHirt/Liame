@@ -164,7 +164,8 @@ test("despacho: salvar e excluir minuta não criam documento nem concluem; final
   await expect(page.getByRole("status")).toContainText("Minuta excluída.");
   expect(await contar()).toEqual(antes);
 
-  await page.getByRole("button", { name: /^Elaborar despacho/ }).click();
+  // Espera a tela refletir a exclusão (o botão perde o "(minuta salva)") antes de reabrir.
+  await page.getByRole("button", { name: "Elaborar despacho", exact: true }).click();
   form = page.getByRole("form", { name: "Elaborar despacho" });
   await form.getByLabel("Texto do despacho").fill("Despacho fictício finalizado no teste.");
   await form.getByRole("button", { name: "Finalizar despacho" }).click();
