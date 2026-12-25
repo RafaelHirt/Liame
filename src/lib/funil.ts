@@ -292,3 +292,16 @@ export function iniciais(nome: string): string {
   if (!p.length) return "?";
   return ((p[0]![0] ?? "") + (p.length > 1 ? (p[p.length - 1]![0] ?? "") : "")).toUpperCase();
 }
+
+/**
+ * Texto da linha da entidade no painel da equipe (pacote UX). "Parou em" só com a etapa gravada
+ * de fato (1 a 7): etapa desconhecida (consulta falhou, valor fora da faixa) não vira "Entidade"
+ * (I1 da auditoria do PR #26), diz que a etapa não carregou.
+ */
+export function resumoEntidadePainel(situacao: "implantacao" | "ativa" | "suspensa", pendentes: number, etapa: number | null): string {
+  if (situacao === "ativa") return "Implantação concluída";
+  if (situacao === "suspensa") return "Acesso suspenso";
+  const conhecida = etapa !== null && Number.isInteger(etapa) && etapa >= 1 && etapa <= 7;
+  const onde = conhecida ? `Parou em: ${abaDaEtapa(etapa).rotulo}` : "Etapa não carregada";
+  return `${onde} · ${pendentes ? `${pendentes} ${pendentes === 1 ? "pendência" : "pendências"}` : "pronta para ativar"}`;
+}

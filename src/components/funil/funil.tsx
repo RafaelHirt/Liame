@@ -41,6 +41,9 @@ export function Funil({ dados, etapa, quadro, administradores }: { dados: DadosI
   const anterior = ABAS.find((x) => x.n === aba.n - 1);
   const proxima = ABAS.find((x) => x.n === aba.n + 1);
   const progresso = progressoPainel(dados.painel);
+  // I2 (auditoria do PR #26): "Para liberar" é da implantação; entidade ativa ou suspensa não
+  // ganha quadro de pendências de liberação (os controles de cada aba seguem iguais).
+  const mostrarParaLiberar = aba.n !== 5 && entidade.situacao === "implantacao";
 
   return (
     <ProvedorAviso>
@@ -68,7 +71,7 @@ export function Funil({ dados, etapa, quadro, administradores }: { dados: DadosI
         </ol>
       </nav>
 
-      <div className={aba.n === 5 ? "" : "grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]"}>
+      <div className={mostrarParaLiberar ? "grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]" : ""}>
         <div className="min-w-0">
           <h2 className="sr-only">
             {aba.n}. {aba.rotulo}
@@ -108,14 +111,14 @@ export function Funil({ dados, etapa, quadro, administradores }: { dados: DadosI
           {aba.n === 5 && <EtapaLiberar dados={dados} administradores={administradores} />}
         </div>
 
-        {aba.n !== 5 && (
+        {mostrarParaLiberar && (
           <aside className="rounded-xl border border-linha bg-cartao p-4 shadow-[0_1px_2px_#142c2810] xl:sticky xl:top-4" aria-label="Para liberar" data-testid="para-liberar">
             <p className="font-bold">Para liberar</p>
-            <p className="text-xs text-apagado">
+            <p className="text-xs text-apagado" data-testid="para-liberar-contagem">
               {progresso.feitos} de {progresso.total} obrigatórios
             </p>
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-linha-2" aria-hidden>
-              <div className="h-full rounded-full bg-marca" style={{ width: `${progresso.percentual}%` }} />
+              <div className="h-full rounded-full bg-marca" style={{ width: `${progresso.percentual}%` }} data-testid="para-liberar-barra" data-percentual={progresso.percentual} />
             </div>
             <ul className="mt-3 space-y-2.5">
               {dados.painel.map((c) => (

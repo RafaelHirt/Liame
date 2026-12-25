@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { CampoCnpj } from "@/components/campo-cnpj";
 import { Formulario } from "@/components/formulario";
 import { Cabecalho, Carregando, estiloBotao, estiloBotaoSecundario, estiloCampo, Selo, Vazio } from "@/components/ui";
-import { abaDaEtapa } from "@/lib/funil";
+import { resumoEntidadePainel } from "@/lib/funil";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import { type EntidadeResumo, carregarIndicadores, listarEntidades } from "@/lib/liame";
 import { ROTULO_SITUACAO, TOM_SITUACAO } from "@/lib/painel-implantacao";
@@ -20,12 +20,7 @@ const SITUACOES: SituacaoEntidade[] = ["implantacao", "ativa", "suspensa"];
 
 function LinhaEntidade({ e, etapa }: { e: EntidadeResumo; etapa: number | null }) {
   const continuar = e.situacao === "implantacao";
-  const situacao =
-    e.situacao === "implantacao"
-      ? `Parou em: ${abaDaEtapa(etapa ?? 1).rotulo}${e.pendentes ? ` · ${e.pendentes} ${e.pendentes === 1 ? "pendência" : "pendências"}` : " · pronta para ativar"}`
-      : e.situacao === "ativa"
-        ? "Implantação concluída"
-        : "Acesso suspenso";
+  const situacao = resumoEntidadePainel(e.situacao, e.pendentes, etapa);
   return (
     <li className="relative grid items-center gap-x-4 gap-y-1 px-5 py-3.5 hover:bg-linha-2/60 sm:grid-cols-[120px_minmax(0,1fr)_auto_150px]" data-entidade={e.sigla}>
       <Link
@@ -58,10 +53,12 @@ async function Painel({ busca }: { busca: Promise<BuscaBruta> }) {
   const [ind, lista] = await Promise.all([carregarIndicadores(), listarEntidades({ busca: termo, situacao, pagina })]);
   // "Parou em": a etapa guardada de cada entidade da página (só as da página, numa consulta).
   const ids = lista.itens.map((e) => e.id);
-  const { data: etapas } = ids.length
+  // I1 (auditoria do PR #26): se a consulta falhar, a etapa fica desconhecida ("Etapa não
+  // carregada"), nunca a primeira; os dados gravados não mudam.
+  const { data: etapas, error: erroEtapas } = ids.length
     ? await (await criarClienteServidor()).from("entidade").select("id, implantacao_etapa").in("id", ids)
-    : { data: [] as { id: string; implantacao_etapa: number }[] };
-  const etapaDe = new Map((etapas ?? []).map((x) => [x.id, x.implantacao_etapa as number]));
+    : { data: [] as { id: string; implantacao_etapa: number }[], error: null };
+  const etapaDe = new Map(erroEtapas ? [] : (etapas ?? []).map((x) => [x.id, x.implantacao_etapa as number]));
   const paginas = Math.max(1, Math.ceil(lista.total / lista.porPagina));
   const link = (mudar: Record<string, string | number | null>) => {
     const p = new URLSearchParams();

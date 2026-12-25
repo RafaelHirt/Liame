@@ -247,6 +247,14 @@ test("equipe implanta uma entidade do zero nas 5 abas e gera os links de convite
   await expect(paraLiberar).toBeVisible();
   await expect(paraLiberar.locator('[data-pendencia="entidade"]')).toHaveAttribute("data-ok", "sim");
   await expect(paraLiberar.locator('[data-pendencia="administrador"]')).toHaveAttribute("data-ok", "nao");
+  // S3 (auditoria do PR #26): a contagem e a barra batem com os obrigatórios do próprio quadro.
+  const [feitos, total] = ((await paraLiberar.getByTestId("para-liberar-contagem").innerText()).match(/(\d+) de (\d+) obrigatórios/) ?? [])
+    .slice(1)
+    .map(Number);
+  expect(total).toBeGreaterThan(0);
+  expect(feitos).toBeLessThan(total!); // falta o administrador
+  await expect(paraLiberar.getByTestId("para-liberar-barra")).toHaveAttribute("data-percentual", String(Math.round((feitos! / total!) * 100)));
+  await expect(paraLiberar.getByTestId("para-liberar-barra")).toHaveAttribute("style", new RegExp(`width: ${Math.round((feitos! / total!) * 100)}%`));
   await expect(page.getByRole("button", { name: "HJ", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "+ Nova caixa" }).click();
   const caixa = page.getByRole("dialog", { name: "Nova caixa" });
@@ -411,10 +419,60 @@ test("equipe implanta uma entidade do zero nas 5 abas e gera os links de convite
   await page.goto(`/liame/entidades/${entidadeId}`);
   await expect(page.locator('[aria-current="step"]')).toContainText("Liberar acesso");
 
+  // S2 (auditoria do PR #26): a etapa gravada no banco é a 7, e o painel diz isso.
+  const [gravada] = await banco<{ implantacao_etapa: number }>("select implantacao_etapa from entidade where id = $1", [entidadeId]);
+  expect(gravada?.implantacao_etapa).toBe(7);
+
+  // S1: busca e filtro combinados, nas duas ordens; confere a URL e as linhas.
+  await page.goto("/liame");
+  const linhas = page.getByTestId("lista-entidades").locator("[data-entidade]");
+  const busca = page.getByLabel("Buscar entidade por sigla ou nome");
+  // Pesquisar e depois filtrar.
+  await busca.fill(SIGLA);
+  await busca.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`[?&]q=${SIGLA}`));
+  await expect(linhas).toHaveCount(1);
+  const filtros = page.getByRole("navigation", { name: "Situação" });
+  await filtros.getByRole("link", { name: /^Em implantação/ }).click();
+  await expect(page).toHaveURL(new RegExp(`(?=.*[?&]q=${SIGLA})(?=.*[?&]situacao=implantacao)`));
+  await expect(linhas).toHaveCount(1);
+  await filtros.getByRole("link", { name: /^Ativa/ }).click();
+  await expect(page).toHaveURL(new RegExp(`(?=.*[?&]q=${SIGLA})(?=.*[?&]situacao=ativa)`));
+  await expect(page.getByTestId("vazio-entidades")).toBeVisible(); // a busca segue valendo
+  // Filtrar e depois pesquisar.
+  await page.goto("/liame");
+  await filtros.getByRole("link", { name: /^Ativa/ }).click();
+  await expect(page).toHaveURL(/[?&]situacao=ativa/);
+  await expect(linhas.filter({ hasText: SIGLA })).toHaveCount(0);
+  await busca.fill("FAUR");
+  await busca.press("Enter");
+  await expect(page).toHaveURL(/(?=.*[?&]q=FAUR)(?=.*[?&]situacao=ativa)/);
+  await expect(linhas).toHaveCount(1);
+  await expect(linhas.first()).toHaveAttribute("data-entidade", "FAUR");
+  await busca.fill(SIGLA);
+  await busca.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`(?=.*[?&]q=${SIGLA})(?=.*[?&]situacao=ativa)`));
+  await expect(page.getByTestId("vazio-entidades")).toBeVisible(); // o filtro segue valendo
+
+  // I2 (auditoria do PR #26): entidade ativa não ganha o quadro "Para liberar" no funil.
+  await page.goto(`/liame/entidades/${FAUR}`);
+  await expect(page.getByTestId("situacao-entidade")).toContainText("Ativa");
+  await expect(page.locator('[aria-current="step"]')).toBeVisible();
+  await expect(page.getByTestId("para-liberar")).toHaveCount(0);
+  await page.goto(`/liame/entidades/${FAUR}?etapa=2`);
+  await expect(page.locator('[aria-current="step"]')).toContainText("Estrutura");
+  await expect(page.getByTestId("para-liberar")).toHaveCount(0);
+
   await page.goto(`/liame?q=${SIGLA}`);
   // Painel (pacote UX): em implantação mostra onde parou e o botão Continuar.
   await expect(page.locator(`[data-entidade="${SIGLA}"]`)).toContainText("Parou em: Liberar acesso");
   await expect(page.locator(`[data-entidade="${SIGLA}"]`)).toContainText("Continuar");
+  // S2: clicar na própria linha abre a entidade na aba gravada.
+  await page.locator(`[data-entidade="${SIGLA}"]`).getByRole("link").click();
+  await expect(page).toHaveURL(new RegExp(`/liame/entidades/${entidadeId}$`));
+  await expect(page.locator('[aria-current="step"]')).toContainText("Liberar acesso");
+  await page.goto(`/liame?q=${SIGLA}`);
+  await page.getByTestId("nova-entidade").waitFor();
   await expect(page.getByLabel("CNPJ da entidade")).toHaveValue(""); // a próxima criação começa vazia
   // I1 da 3ª auditoria: limpeza do formulário SEM desmontar o campo (o que o sucesso de um
   // Formulario faz). Depois do reset a tela mostra vazio de qualquer jeito; o que prova o estado
