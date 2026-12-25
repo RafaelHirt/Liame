@@ -23,12 +23,15 @@ export function FormConvite() {
   // C16: colar outro link na mesma aba muda só o "#" e não recarrega a página; por isso o convite
   // é relido a cada mudança do "#", e um convite válido desconecta a conta aberta neste navegador.
   // B2 da auditoria do PR #23: as leituras correm em fila (uma saída nunca corre junto com outra
-  // leitura), e só a leitura ainda vigente chega a pedir a saída; uma leitura substituída ou a
-  // página fechada não desconectam ninguém.
+  // leitura), e só a leitura ainda vigente chega a PEDIR a saída: uma leitura substituída antes
+  // disso não desconecta ninguém. Limite assumido (I1 da 2ª auditoria): saída já pedida por um
+  // convite válido se completa, mesmo que outro link chegue no meio; a tela seguinte, qualquer que
+  // seja, avisa que a conta foi desconectada (nada de etapa ou confirmação a mais).
   useEffect(() => {
     let geracao = 0;
     let ativo = true;
     let fila: Promise<void> = Promise.resolve();
+    let desconectou = false; // alguma saída desta página se completou
     const vigente = (g: number) => ativo && g === geracao;
     const ler = () => {
       const t = window.location.hash.slice(1);
@@ -42,13 +45,14 @@ export function FormConvite() {
         if (!t) return setEstado({ fase: "sem_link" });
         const info: InfoConvite = await consultarConvite(t).catch(() => ({ valido: false }) as const);
         if (!vigente(g)) return; // conferido ANTES de desconectar
-        if (!info.valido) return setEstado({ fase: "info", info });
+        if (!info.valido) return setEstado({ fase: "info", info, saiu: desconectou });
         const saida = await encerrarSessaoAnterior(t).catch(() => "falhou" as const);
+        if (saida === "encerrada") desconectou = true;
         if (!vigente(g)) return; // a leitura seguinte, já na fila, mostra o resultado dela
-        if (saida === "convite_invalido") return setEstado({ fase: "info", info: { valido: false } });
+        if (saida === "convite_invalido") return setEstado({ fase: "info", info: { valido: false }, saiu: desconectou });
         if (saida === "falhou") return setEstado({ fase: "falha_saida" });
         setToken(t);
-        setEstado({ fase: "info", info, saiu: saida === "encerrada" });
+        setEstado({ fase: "info", info, saiu: desconectou });
       });
     };
     ler();
@@ -81,6 +85,11 @@ export function FormConvite() {
             ? "Abra esta página pelo link completo do convite."
             : "Este link de convite não vale mais (vencido, já usado ou cancelado). Peça um novo a quem fez o convite."}
         </p>
+        {estado.fase === "info" && estado.saiu && (
+          <p className="text-xs text-apagado" data-testid="convite-saiu">
+            A conta que estava aberta neste navegador foi desconectada por um convite aberto antes deste.
+          </p>
+        )}
         <Link href="/login" className="text-sm text-marca hover:underline">
           Já tenho conta: entrar
         </Link>

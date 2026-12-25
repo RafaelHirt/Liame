@@ -1,5 +1,6 @@
 "use server";
 
+import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { COOKIE_ENTIDADE } from "@/lib/escolha-entidade";
@@ -41,8 +42,11 @@ export async function encerrarSessaoAnterior(t: string): Promise<SaidaAnterior> 
     const supabase = await criarClienteServidor();
     const { data: info, error: erroConvite } = await supabase.rpc("consultar_convite", { p_token: r.data });
     if (erroConvite || !(info as { valido?: boolean } | null)?.valido) return "convite_invalido";
-    const { data } = await supabase.auth.getUser();
-    if (!data.user) return "sem_sessao";
+    // B1 da 2ª auditoria: só a falta de sessão é "sem_sessao". Qualquer outro estado (usuário,
+    // erro do serviço, sessão inválida) passa pela saída local, que limpa os cookies; se ela
+    // falhar, "falhou" e o formulário não aparece.
+    const { data, error: erroUsuario } = await supabase.auth.getUser();
+    if (!data.user && isAuthSessionMissingError(erroUsuario)) return "sem_sessao";
     const { error } = await supabase.auth.signOut({ scope: "local" });
     if (error) return "falhou";
     (await cookies()).delete(COOKIE_ENTIDADE);

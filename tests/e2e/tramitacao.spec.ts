@@ -1,4 +1,21 @@
 import { expect, type Page, test } from "@playwright/test";
+import { Client } from "pg";
+
+/** Ofícios de resposta registrados e se o processo foi concluído (conferência direta no banco local). */
+async function situacaoDaResposta(processoId: string) {
+  const c = new Client({ connectionString: process.env.DATABASE_URL });
+  await c.connect();
+  try {
+    const r = await c.query(
+      `select (select count(*)::int from documento where processo_id = $1 and tipo = 'oficio_resposta') as respostas,
+              (select concluido_em is not null from processo where id = $1) as concluido`,
+      [processoId],
+    );
+    return r.rows[0] as { respostas: number; concluido: boolean };
+  } finally {
+    await c.end();
+  }
+}
 
 // Fluxos da Fase 2 (precisam do Supabase local). Rodam depois de estrutura.spec.ts, que troca a
 // diretoria da HEAL e move o Roberto para a GEMOD: por isso nada aqui depende do caminho da diretoria.
@@ -189,6 +206,21 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     await expect(form).toContainText("nada sai do Liame automaticamente");
     await form.getByRole("button", { name: "Salvar minuta" }).click();
     await expect(page.getByRole("status")).toHaveText("Minuta salva. Só a sua área vê.");
+    // I7 da 2ª auditoria do PR #23: salvar e excluir a minuta de resposta (escolha por data-minuta)
+    // não registram o ofício nem concluem o processo.
+    const processoId = urlProcesso.split("/").pop()!;
+    expect(await situacaoDaResposta(processoId)).toEqual({ respostas: 0, concluido: false });
+    await page.getByRole("button", { name: "Responder ao órgão (minuta salva)" }).click();
+    form = page.getByRole("form", { name: "Responder ao órgão" });
+    await form.getByRole("button", { name: "Excluir minuta" }).click();
+    await expect(page.getByRole("status")).toContainText("Minuta excluída.");
+    expect(await situacaoDaResposta(processoId)).toEqual({ respostas: 0, concluido: false });
+    await page.getByRole("button", { name: "Responder ao órgão", exact: true }).click();
+    form = page.getByRole("form", { name: "Responder ao órgão" });
+    await form.getByLabel("Texto do ofício de resposta").fill("Em atenção ao Ofício nº 3.402/2026, seguem os dados solicitados (texto fictício).");
+    await form.getByRole("button", { name: "Salvar minuta" }).click();
+    await expect(page.getByRole("status")).toHaveText("Minuta salva. Só a sua área vê.");
+    expect(await situacaoDaResposta(processoId)).toEqual({ respostas: 0, concluido: false });
 
     await page.getByRole("button", { name: "Responder ao órgão (minuta salva)" }).click();
     form = page.getByRole("form", { name: "Responder ao órgão" });
