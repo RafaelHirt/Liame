@@ -112,9 +112,16 @@ export function AcoesProcesso(props: {
   const semLimpar = (acao: (d: FormData) => void) => (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!trava.pegar()) return; // I3 da auditoria do PR #23: um envio por vez
-    const botao = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-    const dados = new FormData(e.currentTarget, botao);
-    const operacao = botao?.dataset.minuta;
+    let dados: FormData;
+    let operacao: string | undefined;
+    try {
+      const botao = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+      dados = new FormData(e.currentTarget, botao);
+      operacao = botao?.dataset.minuta;
+    } catch (erro) {
+      trava.soltar(); // erro antes do envio não deixa o painel preso
+      throw erro;
+    }
     if (operacao === "salvar" || operacao === "excluir") {
       dados.set("operacao", operacao);
       iniciarEnvio(() => minuta(dados));

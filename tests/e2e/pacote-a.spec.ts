@@ -110,6 +110,31 @@ test("I3 e I4 (auditoria do PR #23): duplo clique com servidor lento cria um pro
   expect(n?.n).toBe(1);
 });
 
+test("I6 da 2ª auditoria: dois envios no mesmo instante (antes de a tela reagir) mandam uma Server Action só", async ({ page }) => {
+  await entrar(page, "juliana@hmtj.liame.test");
+  const assunto = `Envio duplo síncrono ${Date.now() % 100000} (fictício)`;
+  await page.goto("/processos/novo");
+  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
+  await page.getByLabel("Assunto").fill(assunto);
+  await page.getByLabel("Texto do documento").fill("Texto fictício do documento recebido para o teste de envio duplo.");
+  await page.getByLabel("Prazo em dias").fill("5");
+  let acoes = 0;
+  await page.route("**/processos/novo**", async (route) => {
+    if (route.request().method() === "POST" && route.request().headers()["next-action"]) acoes++;
+    await route.continue();
+  });
+  // requestSubmit duas vezes no mesmo trecho de código: o botão ainda está habilitado no segundo.
+  await page.getByRole("button", { name: "Iniciar processo" }).evaluate((b) => {
+    const f = (b as HTMLButtonElement).form!;
+    f.requestSubmit(b as HTMLButtonElement);
+    f.requestSubmit(b as HTMLButtonElement);
+  });
+  await expect(page.getByRole("heading", { name: assunto })).toBeVisible({ timeout: 15_000 });
+  expect(acoes).toBe(1);
+  const [n] = await banco<{ n: number }>("select count(*)::int as n from processo where assunto = $1", [assunto]);
+  expect(n?.n).toBe(1);
+});
+
 test("U15: Formulario limpa depois do sucesso e mantém o digitado no erro (cadastro de órgão)", async ({ page }) => {
   await entrar(page, "helena@faur.liame.test");
   await page.goto("/estrutura");

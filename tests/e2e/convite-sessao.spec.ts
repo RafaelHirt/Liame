@@ -25,19 +25,41 @@ async function banco<T = Record<string, unknown>>(sql: string, params: unknown[]
   }
 }
 
-/** E-mail da conta conectada (cookie de sessão do Supabase), ou null. */
-async function emailDaSessao(page: Page): Promise<string | null> {
+/**
+ * Sessão do Supabase guardada no cookie, ou null se não há cookie de sessão. Cookie que existe mas
+ * não se lê FALHA o teste (S2 da 2ª auditoria): não pode passar por "desconectado".
+ */
+async function sessaoDoCookie(page: Page): Promise<{ user?: { email?: string }; refresh_token?: string } | null> {
   const partes = (await page.context().cookies())
     .filter((c) => /^sb-.+-auth-token(\.\d+)?$/.test(c.name))
     .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
   if (!partes.length) return null;
   const bruto = partes.map((c) => c.value).join("");
   const json = bruto.startsWith("base64-") ? Buffer.from(bruto.slice(7), "base64url").toString("utf8") : decodeURIComponent(bruto);
-  try {
-    return (JSON.parse(json) as { user?: { email?: string } }).user?.email ?? null;
-  } catch {
-    return null;
-  }
+  return JSON.parse(json) as { user?: { email?: string }; refresh_token?: string };
+}
+
+async function emailDaSessao(page: Page): Promise<string | null> {
+  const sessao = await sessaoDoCookie(page);
+  if (sessao && !sessao.user?.email) throw new Error("Cookie de sessão sem e-mail: formato inesperado.");
+  return sessao?.user?.email ?? null;
+}
+
+/** Ações do servidor (Server Actions) desta página cujo corpo leva o texto dado. */
+function acoesCom(page: Page, texto: string) {
+  const vistas: string[] = [];
+  return {
+    vistas,
+    rota: (segurar?: (n: number) => Promise<void> | void) =>
+      page.route("**/convite**", async (route) => {
+        const r = route.request();
+        if (r.method() === "POST" && r.headers()["next-action"] && (r.postData() ?? "").includes(texto)) {
+          vistas.push(r.headers()["next-action"]!);
+          await segurar?.(vistas.length);
+        }
+        await route.continue();
+      }),
+  };
 }
 
 async function entrar(page: Page, email: string) {
@@ -71,22 +93,57 @@ test("convite inválido com alguém conectado: avisa e não desconecta ninguém"
   await expect(page).toHaveURL(/\/$/);
 });
 
-test("B2: convite válido logo trocado por um inválido na mesma aba não desconecta ninguém", async ({ page }) => {
+test("B2: leitura de convite válido substituída antes da saída não desconecta ninguém (ordem controlada)", async ({ page }) => {
   await entrar(page, "juliana@hmtj.liame.test");
   await page.goto("/convite");
   await expect(page.getByTestId("convite-invalido")).toContainText("link completo");
-  // Os dois "#" em sequência, antes de a primeira leitura voltar do servidor.
-  await page.evaluate(
-    ([a, b]) => {
-      window.location.hash = a!;
-      setTimeout(() => (window.location.hash = b!), 0);
-    },
-    [TOKEN, INVALIDO],
-  );
+  // A consulta do convite válido fica presa no caminho até o inválido chegar.
+  let soltar!: () => void;
+  const presa = new Promise<void>((r) => (soltar = r));
+  let chegou!: () => void;
+  const emAndamento = new Promise<void>((r) => (chegou = r));
+  const comToken = acoesCom(page, TOKEN);
+  await comToken.rota(async (n) => {
+    if (n === 1) {
+      chegou();
+      await presa;
+    }
+  });
+  await page.evaluate((a) => (window.location.hash = a), TOKEN);
+  await emAndamento; // a consulta do válido está no servidor
+  await page.evaluate((b) => (window.location.hash = b), INVALIDO);
+  soltar();
   await expect(page.getByTestId("convite-invalido")).toContainText("não vale mais");
-  await page.waitForTimeout(1500); // nenhuma saída atrasada da leitura substituída
+  // A fila só lê o inválido depois de terminar a leitura do válido: se ela tivesse pedido a saída,
+  // o pedido (com o token do válido) já teria passado por aqui.
+  expect(comToken.vistas).toHaveLength(1);
   expect(await emailDaSessao(page)).toBe("juliana@hmtj.liame.test");
   await expect(page.getByTestId("convite-saiu")).toHaveCount(0);
+});
+
+test("I1 da 2ª auditoria: saída já pedida se completa; a tela do convite seguinte avisa", async ({ page }) => {
+  await entrar(page, "juliana@hmtj.liame.test");
+  await page.goto("/convite");
+  await expect(page.getByTestId("convite-invalido")).toContainText("link completo");
+  // 1ª ação com o token = consulta; 2ª = saída: esta fica presa até o inválido chegar.
+  let soltar!: () => void;
+  const presa = new Promise<void>((r) => (soltar = r));
+  let chegou!: () => void;
+  const saidaPedida = new Promise<void>((r) => (chegou = r));
+  const comToken = acoesCom(page, TOKEN);
+  await comToken.rota(async (n) => {
+    if (n === 2) {
+      chegou();
+      await presa;
+    }
+  });
+  await page.evaluate((a) => (window.location.hash = a), TOKEN);
+  await saidaPedida;
+  await page.evaluate((b) => (window.location.hash = b), INVALIDO);
+  soltar();
+  await expect(page.getByTestId("convite-invalido")).toContainText("não vale mais");
+  await expect(page.getByTestId("convite-saiu")).toContainText("desconectada");
+  expect(await emailDaSessao(page)).toBeNull();
 });
 
 test("I1: se a saída da conta aberta falhar, o formulário não aparece e a conta continua", async ({ page }) => {
@@ -119,5 +176,15 @@ test("C16: convite válido desconecta só este navegador; outra sessão da mesma
   await outraPagina.goto("/processos");
   await expect(outraPagina).toHaveURL(/\/processos$/);
   expect(await emailDaSessao(outraPagina)).toBe("juliana@hmtj.liame.test");
+  // I5 da 2ª auditoria: o token de acesso ainda valeria por um tempo mesmo com saída global; o que
+  // prova a saída local é a RENOVAÇÃO da outra sessão funcionar (com "global", ela é revogada).
+  const refresh = (await sessaoDoCookie(outraPagina))!.refresh_token!;
+  const r = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+    method: "POST",
+    headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, "content-type": "application/json" },
+    body: JSON.stringify({ refresh_token: refresh }),
+  });
+  expect(r.status).toBe(200);
+  expect(((await r.json()) as { user?: { email?: string } }).user?.email).toBe("juliana@hmtj.liame.test");
   await outro.close();
 });

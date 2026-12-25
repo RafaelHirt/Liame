@@ -21,6 +21,10 @@ export function useTrava(pendente: boolean) {
       trava.current = true;
       return true;
     },
+    /** Solta a trava quando o envio nem chegou a começar (erro na preparação). */
+    soltar: () => {
+      trava.current = false;
+    },
   };
 }
 
@@ -50,10 +54,16 @@ export function useEnvio(acao: Acao, { limparNoSucesso = true }: { limparNoSuces
   const aoEnviar = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!trava.pegar()) return;
-    const botao = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-    const dados = new FormData(e.currentTarget, botao);
-    const operacao = botao?.dataset.operacao;
-    if (operacao) dados.set("operacao", operacao);
+    let dados: FormData;
+    try {
+      const botao = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+      dados = new FormData(e.currentTarget, botao);
+      const operacao = botao?.dataset.operacao;
+      if (operacao) dados.set("operacao", operacao);
+    } catch (erro) {
+      trava.soltar(); // I2 da 2ª auditoria: erro antes do envio não deixa o formulário preso
+      throw erro;
+    }
     iniciar(() => enviar(dados));
   };
 

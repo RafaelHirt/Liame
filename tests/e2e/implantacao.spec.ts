@@ -52,11 +52,10 @@ async function emailDaSessao(page: Page): Promise<string | null> {
   if (!partes.length) return null;
   const bruto = partes.map((c) => c.value).join("");
   const json = bruto.startsWith("base64-") ? Buffer.from(bruto.slice(7), "base64url").toString("utf8") : decodeURIComponent(bruto);
-  try {
-    return (JSON.parse(json) as { user?: { email?: string } }).user?.email ?? null;
-  } catch {
-    return null;
-  }
+  // Cookie que existe mas não se lê falha o teste: não pode passar por "desconectado".
+  const email = (JSON.parse(json) as { user?: { email?: string } }).user?.email;
+  if (!email) throw new Error("Cookie de sessão sem e-mail: formato inesperado.");
+  return email;
 }
 
 async function banco<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
@@ -172,7 +171,18 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await page.getByLabel("Sigla da entidade").fill(SIGLA);
   await page.getByLabel("Nome da entidade").fill(`Entidade da jornada ${sufixo} (fictícia)`);
   // Sem justificativa; CNPJ opcional já na criação (ajustes da homologação).
-  await page.getByLabel("CNPJ da entidade").fill("11.222.333/0001-81");
+  // C4/U15: a máscara aparece enquanto se digita só números; CNPJ com dígito errado volta com erro e
+  // nada do que foi digitado some (estado controlado do CampoCnpj preservado).
+  const campoCnpj = page.getByLabel("CNPJ da entidade");
+  await campoCnpj.pressSequentially("11222333000180");
+  await expect(campoCnpj).toHaveValue("11.222.333/0001-80");
+  await page.getByRole("button", { name: "Criar entidade" }).click();
+  await expect(page.locator("form").getByRole("alert")).toContainText("CNPJ inválido");
+  await expect(campoCnpj).toHaveValue("11.222.333/0001-80");
+  await expect(page.getByLabel("Sigla da entidade")).toHaveValue(SIGLA);
+  await campoCnpj.fill("");
+  await campoCnpj.pressSequentially("11222333000181");
+  await expect(campoCnpj).toHaveValue("11.222.333/0001-81");
   await page.getByRole("button", { name: "Criar entidade" }).click();
   await expect(page).toHaveURL(/\/liame\/entidades\/[0-9a-f-]{36}$/);
   entidadeId = page.url().match(/entidades\/([0-9a-f-]{36})/)![1]!;
