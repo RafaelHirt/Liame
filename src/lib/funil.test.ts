@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  ABAS,
+  resumoEntidadePainel,
+  abaDaEtapa,
+  etapaDaAba,
   abaixoDe,
   andamentoAdministrador,
   CAIXA_L,
@@ -141,5 +145,44 @@ describe("abaixoDe e iniciais", () => {
     expect(iniciais("Ana Maria Souza")).toBe("AS");
     expect(iniciais("Ana")).toBe("A");
     expect(iniciais(" ")).toBe("?");
+  });
+});
+
+describe("abas do funil (pacote UX)", () => {
+  it("7 etapas em 5 abas, na ordem, sem sobrar etapa", () => {
+    expect(ABAS.map((a) => a.rotulo)).toEqual(["Entidade", "Estrutura", "Pessoas", "Temas e destino", "Liberar acesso"]);
+    expect(ABAS.flatMap((a) => [...a.etapas])).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+  it("cada etapa cai na aba certa; etapa inválida cai na primeira", () => {
+    expect([1, 2, 3, 4, 5, 6, 7].map((e) => abaDaEtapa(e).rotulo)).toEqual([
+      "Entidade",
+      "Estrutura",
+      "Estrutura",
+      "Pessoas",
+      "Temas e destino",
+      "Temas e destino",
+      "Liberar acesso",
+    ]);
+    expect(abaDaEtapa(99).rotulo).toBe("Entidade");
+  });
+  it("a aba abre na primeira etapa dela", () => {
+    expect(ABAS.map(etapaDaAba)).toEqual([1, 2, 4, 5, 7]);
+  });
+});
+
+describe("resumo da entidade no painel (I1 da auditoria do PR #26)", () => {
+  it("em implantação: aba onde parou e pendências", () => {
+    expect(resumoEntidadePainel("implantacao", 2, 7)).toBe("Parou em: Liberar acesso · 2 pendências");
+    expect(resumoEntidadePainel("implantacao", 1, 3)).toBe("Parou em: Estrutura · 1 pendência");
+    expect(resumoEntidadePainel("implantacao", 0, 6)).toBe("Parou em: Temas e destino · pronta para ativar");
+  });
+  it("etapa desconhecida não vira 'Entidade'", () => {
+    for (const e of [null, 0, 8, 2.5, Number.NaN]) {
+      expect(resumoEntidadePainel("implantacao", 1, e)).toBe("Etapa não carregada · 1 pendência");
+    }
+  });
+  it("ativa e suspensa não mostram pendências nem etapa", () => {
+    expect(resumoEntidadePainel("ativa", 3, 2)).toBe("Implantação concluída");
+    expect(resumoEntidadePainel("suspensa", 3, 2)).toBe("Acesso suspenso");
   });
 });

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
 import { marcarEtapa } from "@/app/liame/(painel)/entidades/[id]/acoes";
-import { ETAPAS, type NumeroEtapa } from "@/lib/funil";
+import { ABAS, abaDaEtapa, etapaDaAba, type Aba, type NumeroEtapa } from "@/lib/funil";
+import { progressoPainel } from "@/lib/painel-implantacao";
 import type { DadosImplantacao } from "@/lib/implantacao";
 import { botaoPrimario, botaoSecundario, ProvedorAviso } from "./comum";
 import { EtapaCargos } from "./etapa-cargos";
@@ -15,9 +16,11 @@ import { Quadro } from "./quadro";
 const n = (v: number, um: string, varios: string) => `${v} ${v === 1 ? um : varios}`;
 
 /**
- * Passo a passo da implantação (Fase 2.5b1), fiel ao protótipo validado: 7 etapas em abas, cada
- * ação grava na hora, e a etapa em uso fica guardada para retomar dali (S1). Nada trava a
- * navegação entre as etapas: só a ativação confere os obrigatórios (no banco).
+ * Passo a passo da implantação no molde do UX Pilot (pacote UX): 5 abas (Entidade, Estrutura,
+ * Pessoas, Temas e destino, Liberar acesso) sobre as 7 etapas de antes, que seguem valendo por
+ * dentro (URL e etapa guardada para retomar, S1). Cada ação grava na hora; nada trava a navegação
+ * entre as abas: só a ativação confere os obrigatórios (no banco). Ao lado, "Para liberar" mostra
+ * o que falta em qualquer aba.
  */
 export function Funil({ dados, etapa, quadro, administradores }: { dados: DadosImplantacao; etapa: NumeroEtapa; quadro: string; administradores: ReactNode }) {
   const { entidade, unidades, areas, cargos, pessoas, temas } = dados;
@@ -26,73 +29,130 @@ export function Funil({ dados, etapa, quadro, administradores }: { dados: DadosI
     if (entidade.implantacao_etapa !== etapa) void marcarEtapa(entidade.id, etapa);
   }, [entidade.id, entidade.implantacao_etapa, etapa]);
 
-  const ativas = unidades.filter((u) => u.ativa).length;
-  const aConvidar = pessoas.filter((p) => p.situacao === "a_convidar").length;
-  const resumos: Record<NumeroEtapa, string> = {
+  const aba = abaDaEtapa(etapa);
+  const resumos: Record<Aba["n"], string> = {
     1: entidade.sigla,
-    2: n(ativas, "unidade", "unidades"),
-    3: n(cargos.filter((c) => c.ativo).length, "cargo", "cargos"),
-    4: `${n(areas.filter((a) => a.ativa).length, "caixa", "caixas")} · ${n(pessoas.filter((p) => p.situacao !== "desligada").length, "pessoa", "pessoas")}`,
-    5: n(temas.length, "tema", "temas"),
-    6: "para onde vai cada ofício",
-    7: `${aConvidar} a convidar`,
+    2: `${n(unidades.filter((u) => u.ativa).length, "unidade", "unidades")} · ${n(cargos.filter((c) => c.ativo).length, "cargo", "cargos")}`,
+    3: `${n(areas.filter((a) => a.ativa).length, "caixa", "caixas")} · ${n(pessoas.filter((p) => p.situacao !== "desligada").length, "pessoa", "pessoas")}`,
+    4: n(temas.length, "tema", "temas"),
+    5: `${pessoas.filter((p) => p.situacao === "a_convidar").length} a convidar`,
   };
   const href = (e: number) => (e >= 4 && e <= 6 ? `?etapa=${e}&quadro=${quadro}` : `?etapa=${e}`);
-  const anterior = ETAPAS.find((x) => x.n === etapa - 1);
-  const proxima = ETAPAS.find((x) => x.n === etapa + 1);
+  const anterior = ABAS.find((x) => x.n === aba.n - 1);
+  const proxima = ABAS.find((x) => x.n === aba.n + 1);
+  const progresso = progressoPainel(dados.painel);
+  // I2 (auditoria do PR #26): "Para liberar" é da implantação; entidade ativa ou suspensa não
+  // ganha quadro de pendências de liberação (os controles de cada aba seguem iguais).
+  const mostrarParaLiberar = aba.n !== 5 && entidade.situacao === "implantacao";
 
   return (
     <ProvedorAviso>
-      <nav aria-label="Etapas da implantação" className="-mx-1 mb-5 overflow-x-auto rounded-[14px] border border-linha bg-cartao px-3 py-2.5">
-        <ol className="flex min-w-max items-center gap-1.5">
-          {ETAPAS.map((e, i) => {
-            const atual = e.n === etapa;
+      <nav aria-label="Etapas da implantação" className="-mx-1 mb-5 overflow-x-auto rounded-xl border border-linha bg-cartao p-1.5 shadow-[0_1px_2px_#142c2810]">
+        <ol className="grid min-w-max grid-cols-5 gap-1.5">
+          {ABAS.map((x) => {
+            const atual = x.n === aba.n;
             return (
-              <li key={e.n} className="flex items-center gap-1.5">
+              <li key={x.n}>
                 <Link
-                  href={href(e.n)}
+                  href={href(etapaDaAba(x))}
                   scroll={false}
                   aria-current={atual ? "step" : undefined}
-                  className={`flex min-h-12 items-center gap-2.5 rounded-[10px] py-2 pl-2 pr-3 text-left ${atual ? "bg-marca-suave" : "hover:bg-papel"}`}
-                  data-etapa-link={e.n}
+                  className={`flex min-h-12 flex-col items-center justify-center rounded-lg px-3 py-1.5 text-center ${atual ? "bg-marca text-white" : "text-tinta hover:bg-linha-2"}`}
+                  data-etapa-link={x.n}
                 >
-                  <span className={`inline-flex size-[30px] items-center justify-center rounded-full text-sm font-bold ${atual ? "bg-marca text-white" : "bg-linha-2 text-tinta-2"}`}>{e.n}</span>
-                  <span className="flex flex-col leading-tight">
-                    <span className="text-sm font-bold text-tinta">{e.rotulo}</span>
-                    <span className="text-xs text-apagado">{resumos[e.n]}</span>
+                  <span className="text-sm font-bold">
+                    {x.n}. {x.rotulo}
                   </span>
+                  <span className={`text-xs ${atual ? "text-white/80" : "text-apagado"}`}>{resumos[x.n]}</span>
                 </Link>
-                {i < ETAPAS.length - 1 && (
-                  <span aria-hidden className="px-0.5 text-lg text-[#b9b2a2]">
-                    ›
-                  </span>
-                )}
               </li>
             );
           })}
         </ol>
       </nav>
 
-      <h2 className="sr-only">
-        Etapa {etapa}: {ETAPAS[etapa - 1]!.rotulo}
-      </h2>
-      {etapa === 1 && <EtapaEntidade key={`${entidade.nome}-${entidade.cnpj}`} entidade={entidade} />}
-      {etapa === 2 && <EtapaUnidades entidade={entidade} unidades={unidades} areas={areas} pessoas={pessoas} importacoes={dados.importacoes} />}
-      {etapa === 3 && <EtapaCargos entidade={entidade} unidades={unidades} padroes={dados.padroes} cargos={cargos} pessoas={pessoas} />}
-      {(etapa === 4 || etapa === 5 || etapa === 6) && <Quadro key={`${etapa}-${quadro}`} etapa={etapa} dados={dados} quadro={quadro} />}
-      {etapa === 7 && <EtapaLiberar dados={dados} administradores={administradores} />}
+      <div className={mostrarParaLiberar ? "grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]" : ""}>
+        <div className="min-w-0">
+          <h2 className="sr-only">
+            {aba.n}. {aba.rotulo}
+          </h2>
+          {aba.n === 1 && <EtapaEntidade key={`${entidade.nome}-${entidade.cnpj}`} entidade={entidade} />}
+          {aba.n === 2 && (
+            <div className="flex flex-col gap-6">
+              <EtapaUnidades entidade={entidade} unidades={unidades} areas={areas} pessoas={pessoas} importacoes={dados.importacoes} />
+              <section aria-label="Cargos" id="cargos" className="scroll-mt-4">
+                <EtapaCargos entidade={entidade} unidades={unidades} padroes={dados.padroes} cargos={cargos} pessoas={pessoas} />
+              </section>
+            </div>
+          )}
+          {aba.n === 3 && <Quadro key={`4-${quadro}`} etapa={4} dados={dados} quadro={quadro} />}
+          {aba.n === 4 && (
+            <>
+              {/* Temas e o destino de cada ofício na mesma aba: escolher a caixa ou conferir para onde vai. */}
+              <nav aria-label="Temas e destino" className="mb-3 inline-flex rounded-lg border border-linha bg-cartao p-1">
+                {[
+                  { e: 5, rotulo: "Caixa de cada tema" },
+                  { e: 6, rotulo: "Conferir destino" },
+                ].map((v) => (
+                  <Link
+                    key={v.e}
+                    href={href(v.e)}
+                    scroll={false}
+                    aria-current={etapa === v.e ? "page" : undefined}
+                    className="rounded-md px-3.5 py-2 text-sm font-semibold text-apagado hover:text-tinta aria-[current=page]:bg-marca-suave aria-[current=page]:text-marca-escura"
+                  >
+                    {v.rotulo}
+                  </Link>
+                ))}
+              </nav>
+              <Quadro key={`${etapa}-${quadro}`} etapa={etapa === 6 ? 6 : 5} dados={dados} quadro={quadro} />
+            </>
+          )}
+          {aba.n === 5 && <EtapaLiberar dados={dados} administradores={administradores} />}
+        </div>
 
-      {/* C7: barra de ações presa ao rodapé, na largura do conteúdo, igual em todas as etapas. */}
+        {mostrarParaLiberar && (
+          <aside className="rounded-xl border border-linha bg-cartao p-4 shadow-[0_1px_2px_#142c2810] xl:sticky xl:top-4" aria-label="Para liberar" data-testid="para-liberar">
+            <p className="font-bold">Para liberar</p>
+            <p className="text-xs text-apagado" data-testid="para-liberar-contagem">
+              {progresso.feitos} de {progresso.total} obrigatórios
+            </p>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-linha-2" aria-hidden>
+              <div className="h-full rounded-full bg-marca" style={{ width: `${progresso.percentual}%` }} data-testid="para-liberar-barra" data-percentual={progresso.percentual} />
+            </div>
+            <ul className="mt-3 space-y-2.5">
+              {dados.painel.map((c) => (
+                <li key={c.etapa} className="flex items-start gap-2 text-sm" data-pendencia={c.etapa} data-ok={c.ok ? "sim" : "nao"}>
+                  <span
+                    aria-hidden
+                    className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-bold text-white ${c.ok ? "bg-marca" : c.obrigatoria ? "bg-perigo" : "bg-alerta"}`}
+                  >
+                    {c.ok ? "✓" : "!"}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="font-semibold">{c.rotulo}</span>
+                    {!c.obrigatoria && <span className="text-apagado"> (aviso)</span>}
+                    {!c.ok && c.detalhe && <span className="block text-xs text-apagado">{c.detalhe}</span>}
+                    <span className="sr-only">{c.ok ? " concluído" : " pendente"}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
+      </div>
+
+      {/* C7: barra de ações presa ao rodapé, igual em todas as abas. */}
       <div className="sticky bottom-0 z-10 mt-6 flex items-center justify-between gap-3 border-t border-linha bg-papel/95 py-3 backdrop-blur" data-testid="barra-etapa">
         {anterior ? (
-          <Link href={href(anterior.n)} scroll={false} className={botaoSecundario}>
+          <Link href={href(etapaDaAba(anterior))} scroll={false} className={botaoSecundario}>
             ‹ {anterior.rotulo}
           </Link>
         ) : (
           <span />
         )}
         {proxima && (
-          <Link href={href(proxima.n)} scroll={false} className={botaoPrimario} data-testid="continuar">
+          <Link href={href(etapaDaAba(proxima))} scroll={false} className={botaoPrimario} data-testid="continuar">
             Continuar: {proxima.rotulo} ›
           </Link>
         )}
@@ -100,4 +160,3 @@ export function Funil({ dados, etapa, quadro, administradores }: { dados: DadosI
     </ProvedorAviso>
   );
 }
-

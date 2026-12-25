@@ -3,7 +3,9 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { CampoCnpj } from "@/components/campo-cnpj";
 import { Formulario } from "@/components/formulario";
-import { Cabecalho, Carregando, Cartao, estiloBotaoSecundario, estiloCampo, Selo, Vazio } from "@/components/ui";
+import { Cabecalho, Carregando, estiloBotao, estiloBotaoSecundario, estiloCampo, Selo, Vazio } from "@/components/ui";
+import { resumoEntidadePainel } from "@/lib/funil";
+import { criarClienteServidor } from "@/lib/supabase/server";
 import { type EntidadeResumo, carregarIndicadores, listarEntidades } from "@/lib/liame";
 import { ROTULO_SITUACAO, TOM_SITUACAO } from "@/lib/painel-implantacao";
 import type { SituacaoEntidade } from "@/lib/sessao";
@@ -16,48 +18,28 @@ type BuscaBruta = Record<string, string | string[] | undefined>;
 const primeiro = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const SITUACOES: SituacaoEntidade[] = ["implantacao", "ativa", "suspensa"];
 
-function Indicador({ rotulo, valor, tom, href, testid }: { rotulo: string; valor: number; tom: string; href?: string; testid: string }) {
-  const corpo = (
-    <>
-      <p className="text-xs font-medium uppercase tracking-wide text-apagado">{rotulo}</p>
-      <p className={`mt-1 text-3xl font-semibold tabular-nums ${tom}`} data-testid={testid}>
-        {valor}
-      </p>
-    </>
-  );
-  const classe = "block rounded-cartao border border-linha bg-cartao px-4 py-3";
-  return href ? (
-    <Link href={href} className={`${classe} hover:border-marca`}>
-      {corpo}
-    </Link>
-  ) : (
-    <div className={classe}>{corpo}</div>
-  );
-}
-
-function LinhaEntidade({ e }: { e: EntidadeResumo }) {
+function LinhaEntidade({ e, etapa }: { e: EntidadeResumo; etapa: number | null }) {
+  const continuar = e.situacao === "implantacao";
+  const situacao = resumoEntidadePainel(e.situacao, e.pendentes, etapa);
   return (
-    <li className="relative grid gap-2 px-5 py-3 hover:bg-papel sm:grid-cols-[110px_1fr_auto] sm:items-center" data-entidade={e.sigla}>
+    <li className="relative grid items-center gap-x-4 gap-y-1 px-5 py-3.5 hover:bg-linha-2/60 sm:grid-cols-[120px_minmax(0,1fr)_auto_150px]" data-entidade={e.sigla}>
       <Link
         href={`/liame/entidades/${e.id}`}
-        className="font-mono font-semibold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
+        className="font-mono font-bold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
         aria-label={`Abrir ${e.sigla}: ${e.nome}`}
       >
         {e.sigla}
       </Link>
       <div className="min-w-0">
-        <p className="truncate">{e.nome}</p>
-        <p className="text-xs text-apagado">
-          {e.unidades} {e.unidades === 1 ? "unidade" : "unidades"} · {e.areas} {e.areas === 1 ? "área" : "áreas"} ·{" "}
-          {e.administradores === 0 ? "sem administrador" : `${e.administradores} ${e.administradores === 1 ? "administrador" : "administradores"}`}
-        </p>
+        <p className="truncate font-semibold">{e.nome}</p>
+        <p className="text-xs text-apagado">{situacao}</p>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2 whitespace-nowrap">
+      <span className="justify-self-start whitespace-nowrap sm:justify-self-end">
         <Selo tom={TOM_SITUACAO[e.situacao]}>{ROTULO_SITUACAO[e.situacao]}</Selo>
-        {e.situacao === "implantacao" && (
-          <Selo tom={e.pendentes ? "neutro" : "marca"}>{e.pendentes ? `${e.pendentes} ${e.pendentes === 1 ? "pendência" : "pendências"}` : "pronta para ativar"}</Selo>
-        )}
-      </div>
+      </span>
+      <span aria-hidden className={`${estiloBotaoSecundario} justify-center`}>
+        {continuar ? "▶ Continuar" : "Abrir"}
+      </span>
     </li>
   );
 }
@@ -68,11 +50,15 @@ async function Painel({ busca }: { busca: Promise<BuscaBruta> }) {
   const termo = (primeiro(b.q) ?? "").slice(0, 80);
   const situacao = SITUACOES.find((s) => s === primeiro(b.situacao)) ?? null;
   const pagina = Math.max(1, Math.min(10_000, Number.parseInt(primeiro(b.pagina) ?? "1", 10) || 1));
-  const [ind, lista, pendentes] = await Promise.all([
-    carregarIndicadores(),
-    listarEntidades({ busca: termo, situacao, pagina }),
-    listarEntidades({ situacao: "implantacao", pagina: 1, porPagina: 5 }),
-  ]);
+  const [ind, lista] = await Promise.all([carregarIndicadores(), listarEntidades({ busca: termo, situacao, pagina })]);
+  // "Parou em": a etapa guardada de cada entidade da página (só as da página, numa consulta).
+  const ids = lista.itens.map((e) => e.id);
+  // I1 (auditoria do PR #26): se a consulta falhar, a etapa fica desconhecida ("Etapa não
+  // carregada"), nunca a primeira; os dados gravados não mudam.
+  const { data: etapas, error: erroEtapas } = ids.length
+    ? await (await criarClienteServidor()).from("entidade").select("id, implantacao_etapa").in("id", ids)
+    : { data: [] as { id: string; implantacao_etapa: number }[], error: null };
+  const etapaDe = new Map(erroEtapas ? [] : (etapas ?? []).map((x) => [x.id, x.implantacao_etapa as number]));
   const paginas = Math.max(1, Math.ceil(lista.total / lista.porPagina));
   const link = (mudar: Record<string, string | number | null>) => {
     const p = new URLSearchParams();
@@ -81,125 +67,97 @@ async function Painel({ busca }: { busca: Promise<BuscaBruta> }) {
     const s = p.toString();
     return (s ? `/liame?${s}` : "/liame") as `/liame${string}`;
   };
+  const filtros: { rotulo: string; valor: SituacaoEntidade | null; total: number; testid: string }[] = [
+    { rotulo: "Todas", valor: null, total: ind.total, testid: "ind-total" },
+    { rotulo: "Em implantação", valor: "implantacao", total: ind.implantacao, testid: "ind-implantacao" },
+    { rotulo: "Ativa", valor: "ativa", total: ind.ativas, testid: "ind-ativas" },
+    { rotulo: "Suspensa", valor: "suspensa", total: ind.suspensas, testid: "ind-suspensas" },
+  ];
 
   return (
     <>
-      <Cabecalho
-        contexto="Ambiente Liame"
-        titulo="Painel das entidades"
-        descricao="Clientes do Liame, implantações em andamento e o que falta em cada uma."
-      />
-
-      <section aria-label="Indicadores" className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Indicador rotulo="Clientes" valor={ind.total} tom="text-tinta" href="/liame" testid="ind-total" />
-        <Indicador rotulo="Em implantação" valor={ind.implantacao} tom="text-alerta" href="/liame?situacao=implantacao" testid="ind-implantacao" />
-        <Indicador rotulo="Ativas" valor={ind.ativas} tom="text-marca" href="/liame?situacao=ativa" testid="ind-ativas" />
-        <Indicador rotulo="Suspensas" valor={ind.suspensas} tom="text-perigo" href="/liame?situacao=suspensa" testid="ind-suspensas" />
-        <Indicador rotulo="Pedidos de tema" valor={ind.pedidos_pendentes} tom="text-info" href="/liame/temas" testid="ind-pedidos" />
-      </section>
-
-      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-        <div className="space-y-6">
-          <Cartao titulo="Entidades">
-            <form className="-mt-1 mb-4 flex flex-wrap gap-2" role="search" data-sem-aviso>
-              <input
-                type="search"
-                name="q"
-                defaultValue={termo}
-                placeholder="Buscar por sigla ou nome"
-                aria-label="Buscar entidade por sigla ou nome"
-                className={`${estiloCampo} min-w-48 flex-1`}
-              />
-              <select name="situacao" defaultValue={situacao ?? ""} aria-label="Situação" className={`${estiloCampo} w-auto`}>
-                <option value="">Todas as situações</option>
-                {SITUACOES.map((s) => (
-                  <option key={s} value={s}>
-                    {ROTULO_SITUACAO[s]}
-                  </option>
-                ))}
-              </select>
-              <button type="submit" className={estiloBotaoSecundario}>
-                Filtrar
-              </button>
-            </form>
-            <div className="-mx-5 -mb-5 border-t border-linha-2">
-              {lista.itens.length ? (
-                <ul className="divide-y divide-linha-2" data-testid="lista-entidades">
-                  {lista.itens.map((e) => (
-                    <LinhaEntidade key={e.id} e={e} />
-                  ))}
-                </ul>
-              ) : (
-                <Vazio testid="vazio-entidades">
-                  {termo || situacao ? "Nenhuma entidade neste filtro." : "Nenhuma entidade ainda. Cadastre a primeira ao lado."}
-                </Vazio>
-              )}
-              {lista.total > 0 && (
-                <nav aria-label="Páginas" className="flex items-center justify-between gap-3 border-t border-linha-2 px-5 py-3 text-sm">
-                  <span className="text-apagado">
-                    {lista.total} {lista.total === 1 ? "entidade" : "entidades"} · página {Math.min(pagina, paginas)} de {paginas}
-                  </span>
-                  <span className="flex gap-2">
-                    {pagina > 1 && (
-                      <Link href={link({ pagina: pagina - 1 })} className={estiloBotaoSecundario}>
-                        Anterior
-                      </Link>
-                    )}
-                    {pagina < paginas && (
-                      <Link href={link({ pagina: pagina + 1 })} className={estiloBotaoSecundario}>
-                        Próxima
-                      </Link>
-                    )}
-                  </span>
-                </nav>
-              )}
-            </div>
-          </Cartao>
-        </div>
-
-        <div className="space-y-6">
-          <Cartao titulo="Nova entidade">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <Cabecalho contexto="Ambiente Liame" titulo="Painel das entidades" />
+        {/* Nova entidade abre no próprio botão, sem tirar a lista da tela. */}
+        <details className="group relative">
+          <summary className={`${estiloBotao} cursor-pointer list-none [&::-webkit-details-marker]:hidden`} data-testid="nova-entidade">
+            + Nova entidade
+          </summary>
+          <div className="absolute right-0 z-20 mt-2 w-[min(92vw,420px)] rounded-xl border border-linha bg-cartao p-4 shadow-xl">
             <Formulario acao={criarEntidade} rotulo="Criar entidade" aoEnviar="Criando…" className="space-y-3">
               <div className="grid grid-cols-[110px_1fr] gap-2">
                 <input name="sigla" required maxLength={12} placeholder="Sigla" aria-label="Sigla da entidade" className={`${estiloCampo} font-mono uppercase`} />
                 <input name="nome" required maxLength={200} placeholder="Nome da entidade" aria-label="Nome da entidade" className={estiloCampo} />
               </div>
               <CampoCnpj name="cnpj" placeholder="CNPJ (opcional)" aria-label="CNPJ da entidade" />
-              <p className="text-xs text-apagado">Nasce em implantação: só a equipe e a administração da entidade configuram até a ativação.</p>
             </Formulario>
-          </Cartao>
+          </div>
+        </details>
+      </div>
 
-          <Cartao titulo="Implantações pendentes">
-            {pendentes.itens.length ? (
-              <ul className="-my-1 space-y-2" data-testid="implantacoes-pendentes">
-                {pendentes.itens.map((e) => (
-                  <li key={e.id}>
-                    <Link href={`/liame/entidades/${e.id}`} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-papel">
-                      <span className="min-w-0">
-                        <span className="block font-mono text-sm font-semibold">{e.sigla}</span>
-                        <span className="block truncate text-sm text-apagado" title={e.nome}>{e.nome}</span>
-                      </span>
-                      <span className="shrink-0 whitespace-nowrap">
-                        <Selo tom={e.pendentes ? "alerta" : "marca"}>
-                          {e.pendentes ? `${e.pendentes} ${e.pendentes === 1 ? "pendência" : "pendências"}` : "pronta"}
-                        </Selo>
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-                {pendentes.total > pendentes.itens.length && (
-                  <li>
-                    <Link href="/liame?situacao=implantacao" className="px-2 text-sm text-marca hover:underline">
-                      Ver todas ({pendentes.total})
-                    </Link>
-                  </li>
-                )}
-              </ul>
-            ) : (
-              <p className="text-sm text-apagado">Nenhuma implantação em andamento.</p>
-            )}
-          </Cartao>
-        </div>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <nav aria-label="Situação" className="flex flex-wrap items-center gap-2">
+          {filtros.map((f) => (
+            <Link
+              key={f.rotulo}
+              href={link({ situacao: f.valor, pagina: null })}
+              aria-current={situacao === f.valor ? "true" : undefined}
+              className="rounded-full border border-linha bg-cartao px-3.5 py-1.5 text-sm font-semibold aria-[current=true]:border-tinta aria-[current=true]:bg-tinta aria-[current=true]:text-white"
+            >
+              {f.rotulo}{" "}
+              <span className="ml-1 font-mono text-xs" data-testid={f.testid}>
+                {f.total}
+              </span>
+            </Link>
+          ))}
+          {ind.pedidos_pendentes > 0 && (
+            <Link href="/liame/temas" className="rounded-full bg-info-suave px-3.5 py-1.5 text-sm font-semibold text-info">
+              Pedidos de tema <span className="ml-1 font-mono text-xs" data-testid="ind-pedidos">{ind.pedidos_pendentes}</span>
+            </Link>
+          )}
+        </nav>
+        <form className="ml-auto flex w-full sm:w-80" role="search" data-sem-aviso>
+          {situacao && <input type="hidden" name="situacao" value={situacao} />}
+          <input
+            type="search"
+            name="q"
+            defaultValue={termo}
+            placeholder="Buscar por sigla ou nome"
+            aria-label="Buscar entidade por sigla ou nome"
+            className={`${estiloCampo} w-full`}
+          />
+        </form>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-linha bg-cartao shadow-[0_1px_2px_#142c2810]">
+        {lista.itens.length ? (
+          <ul className="divide-y divide-linha-2" data-testid="lista-entidades">
+            {lista.itens.map((e) => (
+              <LinhaEntidade key={e.id} e={e} etapa={etapaDe.get(e.id) ?? null} />
+            ))}
+          </ul>
+        ) : (
+          <Vazio testid="vazio-entidades">{termo || situacao ? "Nenhuma entidade neste filtro." : "Nenhuma entidade ainda. Use “Nova entidade”."}</Vazio>
+        )}
+        {lista.total > lista.porPagina && (
+          <nav aria-label="Páginas" className="flex items-center justify-between gap-3 border-t border-linha-2 px-5 py-3 text-sm">
+            <span className="text-apagado">
+              Página {Math.min(pagina, paginas)} de {paginas}
+            </span>
+            <span className="flex gap-2">
+              {pagina > 1 && (
+                <Link href={link({ pagina: pagina - 1 })} className={estiloBotaoSecundario}>
+                  Anterior
+                </Link>
+              )}
+              {pagina < paginas && (
+                <Link href={link({ pagina: pagina + 1 })} className={estiloBotaoSecundario}>
+                  Próxima
+                </Link>
+              )}
+            </span>
+          </nav>
+        )}
       </div>
     </>
   );

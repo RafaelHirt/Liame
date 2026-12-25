@@ -57,14 +57,14 @@ async function Conteudo({ params, busca }: { params: Promise<{ id: string }>; bu
   return (
     <>
       <p className="mb-3 text-sm">
-        <Link href="/liame" className="text-marca hover:underline">
+        <Link href="/liame" className="font-semibold text-marca hover:underline">
           ← Painel das entidades
         </Link>
       </p>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="font-mono text-xs uppercase tracking-wider text-apagado">Implantação · {e.sigla}</p>
-          <h1 className="text-2xl font-semibold tracking-tight">{e.nome}</h1>
+          <h1 className="text-[27px] leading-[1.15] font-extrabold tracking-[-.04em]">{e.nome}</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2" data-testid="situacao-entidade">
           <Selo tom={TOM_SITUACAO[e.situacao]}>{ROTULO_SITUACAO[e.situacao]}</Selo>
