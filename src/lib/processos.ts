@@ -177,6 +177,32 @@ export async function contarAlertas(entidadeId: string, perfilId: string, hoje: 
 }
 
 /**
+ * Todos os documentos do processo, na ordem de inclusão. A API do Supabase devolve no máximo 1000
+ * linhas por pedido (I3 da auditoria do PR #24): busca em lotes até o fim, para a árvore e a
+ * numeração (1, 2, 3…) nunca pararem no documento 1000. Ordem estável: criado_em, ordem, id.
+ * Depende do limite da API (`max_rows`, padrão 1000 no Supabase, igual no local e na homologação):
+ * o lote NUNCA pode ser maior que esse limite, senão um lote cortado pareceria o último (S1 da
+ * 2ª auditoria). Testado em processos-paginacao.test.ts.
+ */
+export const LOTE_DOCUMENTOS = 1000;
+export async function todosOsDocumentos(supabase: Awaited<ReturnType<typeof criarClienteServidor>>, processoId: string) {
+  const todos: unknown[] = [];
+  for (let de = 0; ; de += LOTE_DOCUMENTOS) {
+    const r = await supabase
+      .from("documento")
+      .select("id, tipo, titulo, autor_caminho, autor_nome, criado_em")
+      .eq("processo_id", processoId)
+      .order("criado_em")
+      .order("ordem")
+      .order("id")
+      .range(de, de + LOTE_DOCUMENTOS - 1);
+    if (r.error) return { data: null, error: r.error };
+    todos.push(...(r.data ?? []));
+    if ((r.data?.length ?? 0) < LOTE_DOCUMENTOS) return { data: todos, error: null };
+  }
+}
+
+/**
  * Processo com documentos, andamento e áreas. Null se não existe, se o usuário não pode ver ou
  * se é de outra entidade que não a da sessão (endereço aberto direto com outra entidade em uso).
  */
@@ -185,12 +211,7 @@ export async function carregarProcesso(id: string, entidadeId: string, perfil: {
   const perfilId = perfil.atuante ? perfil.id : null;
   const [proc, docs, andamento, linhas, retornos, rascunhos] = await Promise.all([
     supabase.from("vw_processo").select(CAMPOS).eq("id", id).eq("entidade_id", entidadeId).maybeSingle(),
-    supabase
-      .from("documento")
-      .select("id, tipo, titulo, autor_caminho, autor_nome, criado_em")
-      .eq("processo_id", id)
-      .order("criado_em")
-      .order("ordem"),
+    todosOsDocumentos(supabase, id),
     supabase
       .from("andamento")
       .select("id, ator, ator_rotulo, usuario_nome, acao, detalhe, criado_em")

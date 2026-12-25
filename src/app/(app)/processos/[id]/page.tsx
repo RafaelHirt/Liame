@@ -39,6 +39,7 @@ import { criarClienteServidor } from "@/lib/supabase/server";
 import { AcoesProcesso } from "./acoes";
 import type { AreaDestino } from "./destinos";
 import { FerramentasDaArea } from "./ferramentas";
+import { ArvoreProcesso } from "./arvore";
 import { CopiarLink } from "./copiar-link";
 
 export const metadata: Metadata = { title: "Processo" };
@@ -119,7 +120,9 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
   const caminhoDe = (pf: Perfil) =>
     areas.find((a) => a.id === pf.area_id)?.caminho ??
     (pf.unidade_id ? `${s.entidade.sigla}/${unidades.find((u) => u.id === pf.unidade_id)?.sigla ?? "?"}` : s.entidade.sigla);
-  const docAtual = documentos.find((d) => d.id === primeiro(b.doc)) ?? documentos.at(-1);
+  // Na árvore (pacote D), "raiz" é o número do processo: mostra em que áreas ele está aberto.
+  const raiz = primeiro(b.doc) === "raiz";
+  const docAtual = raiz ? undefined : (documentos.find((d) => d.id === primeiro(b.doc)) ?? documentos.at(-1));
   // Voltar preservando o contexto de origem (só caminhos internos conhecidos; senão, o Controle).
   const volta = voltaDoProcesso(primeiro(b.volta), leitura.id);
   const qs = (extra: Record<string, string>) => {
@@ -345,7 +348,9 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
 
       <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
         <div className="space-y-6">
-          {comQuem.length > 0 && (
+          <ArvoreProcesso nup={p.nup} documentos={documentos} selecionado={raiz ? "raiz" : (docAtual?.id ?? "")} href={(doc) => qs({ doc })} />
+          {/* S3 da auditoria do PR #24: com a raiz selecionada, o mesmo quadro já está à direita. */}
+          {comQuem.length > 0 && !raiz && (
             <Cartao titulo="Com quem está">
               <ul className="space-y-2 text-sm" data-testid="com-quem-esta">
                 {comQuem.map((l) => (
@@ -373,25 +378,6 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
               </ul>
             </Cartao>
           )}
-          <Cartao titulo="Documentos do processo">
-            <ul className="-mx-5 -my-5 divide-y divide-linha-2">
-              {documentos.map((d) => (
-                <li key={d.id}>
-                  <Link
-                    href={qs({ doc: d.id })}
-                    prefetch={false}
-                    aria-current={d.id === docAtual?.id ? "true" : undefined}
-                    className="block px-5 py-3 hover:bg-papel aria-[current=true]:border-l-2 aria-[current=true]:border-marca aria-[current=true]:bg-marca-suave/60"
-                  >
-                    <p className="text-sm font-medium">{ROTULO_DOCUMENTO[d.tipo]}</p>
-                    <p className="text-xs text-apagado">
-                      {d.autor_caminho} · {formatarData(d.criado_em)}
-                    </p>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Cartao>
           {ferramentas && perfil ? (
             <FerramentasDaArea
               key={`${p.id}:${perfil.id}`}
@@ -500,7 +486,23 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
                 acao={acao}
               />
             )}
-            {docAtual ? (
+            {raiz ? (
+              <div className="px-6 py-5 text-sm" data-testid="raiz-processo">
+                <p className="mb-2 font-medium">
+                  {comQuem.length ? "Processo aberto nas áreas:" : p.concluido_em ? "Processo concluído." : "Processo sem área aberta."}
+                </p>
+                <ul className="space-y-1">
+                  {comQuem.map((l) => (
+                    <li key={l.area_id} data-area={l.caminho}>
+                      <span className="font-mono">{l.caminho}</span>{" "}
+                      <span className="text-apagado">
+                        ({l.papel === "conhecimento" ? "para conhecimento" : l.atribuida_nome ? `atribuído para ${l.atribuida_nome}` : "sem responsável"})
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : docAtual ? (
               <Suspense key={docAtual.id} fallback={<div className="p-6"><Carregando texto="Abrindo documento…" /></div>}>
                 <Documento processoId={p.id} doc={docAtual} perfilId={perfil?.id ?? null} />
               </Suspense>
@@ -509,19 +511,21 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
             )}
           </section>
 
-          <Cartao titulo="Andamento">
-            <ol className="space-y-4" data-testid="andamento">
-              {andamento.map((a) => (
-                <li key={a.id} className="relative border-l-2 border-linha pl-4">
-                  <p className="text-xs text-apagado">
-                    {formatarDataHora(a.criado_em)} · <Caminho>{a.ator === "ia" ? "Liame (IA)" : a.ator_rotulo}</Caminho>
-                    {a.usuario_nome && <> · {a.usuario_nome}</>}
-                  </p>
-                  <p className="mt-1 text-sm">{textoAndamento(a.acao, a.detalhe)}</p>
-                </li>
-              ))}
-            </ol>
-          </Cartao>
+          <div id="andamento" className="scroll-mt-6">
+            <Cartao titulo="Andamento">
+              <ol className="space-y-4" data-testid="andamento">
+                {andamento.map((a) => (
+                  <li key={a.id} className="relative border-l-2 border-linha pl-4">
+                    <p className="text-xs text-apagado">
+                      {formatarDataHora(a.criado_em)} · <Caminho>{a.ator === "ia" ? "Liame (IA)" : a.ator_rotulo}</Caminho>
+                      {a.usuario_nome && <> · {a.usuario_nome}</>}
+                    </p>
+                    <p className="mt-1 text-sm">{textoAndamento(a.acao, a.detalhe)}</p>
+                  </li>
+                ))}
+              </ol>
+            </Cartao>
+          </div>
         </div>
       </div>
     </>
