@@ -15,6 +15,8 @@ import {
 } from "./actions";
 import { rotuloEncaminhar, SeletorDestinos, type GrupoDestino } from "./destinos";
 import { type OpcaoModelo, UsarModelo } from "./modelo";
+import { Travado } from "@/components/travado";
+import { useTrava } from "@/components/use-envio";
 
 type Grupo = GrupoDestino;
 type Minuta = { id: string; texto: string; autor_nome: string; atualizado_em: string; versao: number } | null;
@@ -109,6 +111,7 @@ export function AcoesProcesso(props: {
   // onSubmit ignora o formAction dos botões, então a escolha vai pelo próprio botão.
   const semLimpar = (acao: (d: FormData) => void) => (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!trava.pegar()) return; // I3 da auditoria do PR #23: um envio por vez
     const botao = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
     const dados = new FormData(e.currentTarget, botao);
     const operacao = botao?.dataset.minuta;
@@ -142,6 +145,7 @@ export function AcoesProcesso(props: {
     minuta(d);
   };
   const pendente = enviando || pendenteE || pendenteM || pendenteC || pendenteR || pendenteA || pendenteT || pendenteS;
+  const trava = useTrava(pendente);
   // Próxima ação em destaque (botão principal); as demais continuam como secundárias.
   const principal = props.acao.tipo;
   const estilo = (tipo: ProximaAcao["tipo"]) => (principal === tipo ? `${estiloBotao} py-1.5` : estiloBotaoSecundario);
@@ -266,73 +270,77 @@ export function AcoesProcesso(props: {
 
       {painel === "enviar" && (
         <form onSubmit={semLimpar(enviar)} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Encaminhar para outra área">
-          <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
-          {props.devolverPara.length > 0 && (
-            <p className="rounded-lg bg-alerta-suave px-3 py-2 text-sm text-alerta" data-testid="aviso-devolver">
-              Sua área deve devolver o processo a {props.devolverPara.map((d) => `${d.caminho} (até ${d.data})`).join(", ")}. Envie para
-              ela, ou mantenha o processo aberto na sua área para enviar a outras.
-            </p>
-          )}
-          <p className="text-sm font-medium">Encaminhar para (uma ou mais áreas, inclusive de outra unidade)</p>
-          <p className="text-xs text-apagado">Todas as áreas marcadas recebem para providências.</p>
-          <SeletorDestinos grupos={props.destinos} selecionados={selecionados} onChange={setSelecionados} />
-          <label className="block">
-            <span className="mb-1 block text-xs text-apagado">Orientação para a área (vira despacho no processo)</span>
-            <textarea name="orientacao" rows={3} maxLength={5000} className={estiloCampo} />
-          </label>
-          <div className="flex flex-wrap items-end gap-6">
+          <Travado pendente={pendente}>
+            <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
+            {props.devolverPara.length > 0 && (
+              <p className="rounded-lg bg-alerta-suave px-3 py-2 text-sm text-alerta" data-testid="aviso-devolver">
+                Sua área deve devolver o processo a {props.devolverPara.map((d) => `${d.caminho} (até ${d.data})`).join(", ")}. Envie para
+                ela, ou mantenha o processo aberto na sua área para enviar a outras.
+              </p>
+            )}
+            <p className="text-sm font-medium">Encaminhar para (uma ou mais áreas, inclusive de outra unidade)</p>
+            <p className="text-xs text-apagado">Todas as áreas marcadas recebem para providências.</p>
+            <SeletorDestinos grupos={props.destinos} selecionados={selecionados} onChange={setSelecionados} />
             <label className="block">
-              <span className="mb-1 block text-xs text-apagado">Retorno programado (opcional): devolver até</span>
-              <input type="date" name="retorno" min={props.minimoRetorno} aria-label="Retorno programado" className={estiloCampo} />
+              <span className="mb-1 block text-xs text-apagado">Orientação para a área (vira despacho no processo)</span>
+              <textarea name="orientacao" rows={3} maxLength={5000} className={estiloCampo} />
             </label>
-            <label className="flex items-center gap-2 pb-2 text-sm">
-              <input type="checkbox" name="manter_aberto" /> Manter aberto na minha área ({props.caminhoAtual})
-            </label>
-          </div>
-          <button type="submit" className={estiloBotao} disabled={pendente}>
-            {pendenteE ? "Encaminhando…" : rotuloEncaminhar(selecionados.length)}
-          </button>
+            <div className="flex flex-wrap items-end gap-6">
+              <label className="block">
+                <span className="mb-1 block text-xs text-apagado">Retorno programado (opcional): devolver até</span>
+                <input type="date" name="retorno" min={props.minimoRetorno} aria-label="Retorno programado" className={estiloCampo} />
+              </label>
+              <label className="flex items-center gap-2 pb-2 text-sm">
+                <input type="checkbox" name="manter_aberto" /> Manter aberto na minha área ({props.caminhoAtual})
+              </label>
+            </div>
+            <button type="submit" className={estiloBotao} disabled={pendente}>
+              {pendenteE ? "Encaminhando…" : rotuloEncaminhar(selecionados.length)}
+            </button>
+          </Travado>
         </form>
       )}
 
       {painel === "despacho" && (
         <form onSubmit={semLimpar(minuta)} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Elaborar despacho">
-          <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
-          <input type="hidden" name="tipo" value="despacho" />
-          <input type="hidden" name="rascunho_id" value={base.despacho?.id ?? ""} />
-          <input type="hidden" name="versao" value={base.despacho?.versao ?? ""} />
-          <UsarModelo
-            modelos={props.modelosDespacho}
-            processoId={props.processoId}
-            perfilId={props.perfilId}
-            rotulo="Modelo de despacho"
-          />
-          <label className="block">
-            <span className="mb-1 block text-xs text-apagado">Registre o que foi feito ou o que falta</span>
-            <textarea
-              name="texto"
-              rows={5}
-              maxLength={20000}
-              defaultValue={base.despacho?.texto ?? ""}
-              aria-label="Texto do despacho"
-              className={estiloCampo}
+          <Travado pendente={pendente}>
+            <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
+            <input type="hidden" name="tipo" value="despacho" />
+            <input type="hidden" name="rascunho_id" value={base.despacho?.id ?? ""} />
+            <input type="hidden" name="versao" value={base.despacho?.versao ?? ""} />
+            <UsarModelo
+              modelos={props.modelosDespacho}
+              processoId={props.processoId}
+              perfilId={props.perfilId}
+              rotulo="Modelo de despacho"
             />
-          </label>
-          <AvisoMinuta minuta={base.despacho} />
-          <p className="text-xs text-apagado">Depois de finalizado, o despacho entra no processo e não pode mais ser alterado.</p>
-          <div className="flex flex-wrap gap-2">
-            <button type="submit" name="operacao" value="finalizar" className={estiloBotao} disabled={pendente}>
-              {pendenteM ? "Salvando…" : "Finalizar despacho"}
-            </button>
-            <button type="submit" name="operacao" value="salvar" className={estiloBotaoSecundario} disabled={pendente}>
-              Salvar minuta
-            </button>
-            {base.despacho && (
-              <button type="submit" name="operacao" value="excluir" className={estiloBotaoSecundario} disabled={pendente}>
-                Excluir minuta
+            <label className="block">
+              <span className="mb-1 block text-xs text-apagado">Registre o que foi feito ou o que falta</span>
+              <textarea
+                name="texto"
+                rows={5}
+                maxLength={20000}
+                defaultValue={base.despacho?.texto ?? ""}
+                aria-label="Texto do despacho"
+                className={estiloCampo}
+              />
+            </label>
+            <AvisoMinuta minuta={base.despacho} />
+            <p className="text-xs text-apagado">Depois de finalizado, o despacho entra no processo e não pode mais ser alterado.</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" name="operacao" value="finalizar" className={estiloBotao} disabled={pendente}>
+                {pendenteM ? "Salvando…" : "Finalizar despacho"}
               </button>
-            )}
-          </div>
+              <button type="submit" name="operacao" value="salvar" className={estiloBotaoSecundario} disabled={pendente}>
+                Salvar minuta
+              </button>
+              {base.despacho && (
+                <button type="submit" name="operacao" value="excluir" className={estiloBotaoSecundario} disabled={pendente}>
+                  Excluir minuta
+                </button>
+              )}
+            </div>
+          </Travado>
         </form>
       )}
 
@@ -364,64 +372,66 @@ export function AcoesProcesso(props: {
 
       {painel === "responder" && (
         <form onSubmit={semLimpar(responder)} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Responder ao órgão">
-          <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
-          <input type="hidden" name="tipo" value="oficio_resposta" />
-          <input type="hidden" name="rascunho_id" value={base.resposta?.id ?? ""} />
-          <input type="hidden" name="versao" value={base.resposta?.versao ?? ""} />
-          <p className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-mono text-xs">{props.caminhoAtual}</span>→<span className="font-mono text-xs">{props.orgao}</span>
-          </p>
-          <UsarModelo
-            modelos={props.modelosResposta}
-            processoId={props.processoId}
-            perfilId={props.perfilId}
-            rotulo="Modelo de ofício de resposta"
-          />
-          <label className="block">
-            <span className="mb-1 block text-xs text-apagado">Ofício de resposta</span>
-            <textarea
-              name="texto"
-              rows={10}
-              maxLength={100000}
-              defaultValue={base.resposta?.texto ?? props.respostaPadrao}
-              aria-label="Texto do ofício de resposta"
-              className={estiloCampo}
+          <Travado pendente={pendente}>
+            <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
+            <input type="hidden" name="tipo" value="oficio_resposta" />
+            <input type="hidden" name="rascunho_id" value={base.resposta?.id ?? ""} />
+            <input type="hidden" name="versao" value={base.resposta?.versao ?? ""} />
+            <p className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-mono text-xs">{props.caminhoAtual}</span>→<span className="font-mono text-xs">{props.orgao}</span>
+            </p>
+            <UsarModelo
+              modelos={props.modelosResposta}
+              processoId={props.processoId}
+              perfilId={props.perfilId}
+              rotulo="Modelo de ofício de resposta"
             />
-          </label>
-          <AvisoMinuta minuta={base.resposta} />
-          {props.pendencias.length > 0 && (
-            <div className="space-y-2 rounded-lg bg-alerta-suave px-3 py-3 text-sm text-alerta" data-testid="pendencias">
-              <p className="font-medium">Ainda há pendências. Responder agora as encerra:</p>
-              <ul className="list-disc pl-5">
-                {props.pendencias.map((p) => (
-                  <li key={p}>{p}</li>
-                ))}
-              </ul>
-              <label className="block text-tinta">
-                <span className="mb-1 block text-xs text-apagado">
-                  Justificativa da conclusão excepcional (vai para os autos como despacho; as pendências ficam no andamento)
-                </span>
-                <textarea name="justificativa" rows={3} maxLength={5000} aria-label="Justificativa da conclusão excepcional" className={estiloCampo} />
-              </label>
-            </div>
-          )}
-          <p className="text-xs text-apagado">
-            O Liame registra a resposta, numera o ofício e conclui o processo. O envio ao órgão continua pelo canal oficial da
-            entidade: nada sai do Liame automaticamente.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button type="submit" className={estiloBotao} disabled={pendente}>
-              {pendenteR ? "Registrando…" : "Registrar resposta e concluir"}
-            </button>
-            <button type="submit" data-minuta="salvar" className={estiloBotaoSecundario} disabled={pendente}>
-              Salvar minuta
-            </button>
-            {base.resposta && (
-              <button type="submit" data-minuta="excluir" className={estiloBotaoSecundario} disabled={pendente}>
-                Excluir minuta
-              </button>
+            <label className="block">
+              <span className="mb-1 block text-xs text-apagado">Ofício de resposta</span>
+              <textarea
+                name="texto"
+                rows={10}
+                maxLength={100000}
+                defaultValue={base.resposta?.texto ?? props.respostaPadrao}
+                aria-label="Texto do ofício de resposta"
+                className={estiloCampo}
+              />
+            </label>
+            <AvisoMinuta minuta={base.resposta} />
+            {props.pendencias.length > 0 && (
+              <div className="space-y-2 rounded-lg bg-alerta-suave px-3 py-3 text-sm text-alerta" data-testid="pendencias">
+                <p className="font-medium">Ainda há pendências. Responder agora as encerra:</p>
+                <ul className="list-disc pl-5">
+                  {props.pendencias.map((p) => (
+                    <li key={p}>{p}</li>
+                  ))}
+                </ul>
+                <label className="block text-tinta">
+                  <span className="mb-1 block text-xs text-apagado">
+                    Justificativa da conclusão excepcional (vai para os autos como despacho; as pendências ficam no andamento)
+                  </span>
+                  <textarea name="justificativa" rows={3} maxLength={5000} aria-label="Justificativa da conclusão excepcional" className={estiloCampo} />
+                </label>
+              </div>
             )}
-          </div>
+            <p className="text-xs text-apagado">
+              O Liame registra a resposta, numera o ofício e conclui o processo. O envio ao órgão continua pelo canal oficial da
+              entidade: nada sai do Liame automaticamente.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" className={estiloBotao} disabled={pendente}>
+                {pendenteR ? "Registrando…" : "Registrar resposta e concluir"}
+              </button>
+              <button type="submit" data-minuta="salvar" className={estiloBotaoSecundario} disabled={pendente}>
+                Salvar minuta
+              </button>
+              {base.resposta && (
+                <button type="submit" data-minuta="excluir" className={estiloBotaoSecundario} disabled={pendente}>
+                  Excluir minuta
+                </button>
+              )}
+            </div>
+          </Travado>
         </form>
       )}
     </div>

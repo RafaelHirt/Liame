@@ -5,6 +5,7 @@ import type { EstadoForm } from "@/components/formulario";
 import { CampoEntidade } from "@/components/entidade-do-formulario";
 import { estiloBotaoSecundario } from "@/components/ui";
 import { useEnvio } from "@/components/use-envio";
+import { Travado } from "@/components/travado";
 
 /**
  * Formulário compacto de uma linha (editar área, ativar/desativar): campos ocultos, campos
@@ -35,7 +36,9 @@ export function FormLinha({
       {Object.entries(ocultos).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}
-      <Fragment key={chave}>{children}</Fragment>
+      <Travado pendente={pendente}>
+        <Fragment key={chave}>{children}</Fragment>
+      </Travado>
       <button type="submit" disabled={pendente} className={estiloBotaoSecundario} aria-label={rotuloAcessivel}>
         {pendente ? "…" : rotulo}
       </button>

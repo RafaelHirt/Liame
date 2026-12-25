@@ -8,6 +8,7 @@ import type { EstadoForm } from "@/components/formulario";
 import { estiloBotao, estiloCampo } from "@/components/ui";
 import { TIPOS_DEMANDA } from "@/lib/demanda";
 import { destinosDaUnidade } from "./rotas";
+import { Travado } from "@/components/travado";
 
 type Opcao = { id: string; rotulo: string };
 type AreaOpcao = {
@@ -96,6 +97,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
 
   return (
     <form ref={ref} onSubmit={aoEnviar} className="grid gap-6 lg:grid-cols-[1fr_380px]">
+      <Travado pendente={pendente}>
       <input type="hidden" name="perfil_id" value={perfilId} />
       {mensagem && <input type="hidden" name="mensagem_id" value={mensagem.id} />}
       <section className="rounded-cartao border border-linha bg-cartao p-5">
@@ -362,6 +364,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
           )}
         </div>
       </section>
+      </Travado>
     </form>
   );
 }

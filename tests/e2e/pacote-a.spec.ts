@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { Client } from "pg";
 
 // Pacote A do plano de melhorias da homologação: ver a senha (C1), máscara do CNPJ (C4), erro que
 // não apaga o formulário (U15) e copiar o link do processo (U4). O segundo convite no mesmo
@@ -6,6 +7,24 @@ import { expect, type Page, test } from "@playwright/test";
 test.skip(!process.env.E2E_SUPABASE, "requer Supabase local em execução (npx supabase start)");
 
 const SENHA = "LiameDemo2026"; // senha FICTÍCIA do seed local
+
+async function banco<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+  const c = new Client({ connectionString: process.env.DATABASE_URL });
+  await c.connect();
+  try {
+    return (await c.query(sql, params)).rows as T[];
+  } finally {
+    await c.end();
+  }
+}
+
+/** Atrasa as Server Actions (POST) da página, para simular servidor lento. */
+async function servidorLento(page: Page, ms: number) {
+  await page.route("**/*", async (route) => {
+    if (route.request().method() === "POST" && route.request().headers()["next-action"]) await new Promise((r) => setTimeout(r, ms));
+    await route.continue();
+  });
+}
 
 async function entrar(page: Page, email: string) {
   await page.goto("/login");
@@ -21,9 +40,13 @@ test("C1 e U15: o olho mostra a senha, e a senha errada não apaga o que foi dig
   await page.getByLabel("E-mail").fill("juliana@hmtj.liame.test");
   await senha.fill("SenhaErradaFicticia1");
   await expect(senha).toHaveAttribute("type", "password");
-  await page.getByRole("button", { name: "Mostrar o que foi digitado" }).click();
+  const olho = page.getByRole("button", { name: "Mostrar o que foi digitado" });
+  await expect(olho).toHaveAttribute("aria-pressed", "false");
+  await olho.click();
   await expect(senha).toHaveAttribute("type", "text");
-  await page.getByRole("button", { name: "Ocultar o que foi digitado" }).click();
+  await expect(olho).toHaveAttribute("aria-pressed", "true");
+  await expect(olho).toHaveAttribute("aria-controls", (await senha.getAttribute("id"))!);
+  await olho.click();
   await expect(senha).toHaveAttribute("type", "password");
 
   await page.getByRole("button", { name: "Entrar" }).click();
@@ -62,4 +85,89 @@ test("U4: copiar o link do processo copia o endereço sem a área de quem copiou
   await expect(page.getByTestId("copiar-link")).toHaveText("Link copiado ✓");
   const copiado = await page.evaluate(() => navigator.clipboard.readText());
   expect(copiado).toBe(`${new URL(page.url()).origin}/processos/${id}`);
+
+  // Quem recebe o link e não tem acesso (outra entidade) não abre o processo.
+  await page.context().clearCookies();
+  await entrar(page, "helena@faur.liame.test");
+  await page.goto(copiado);
+  await expect(page.getByRole("heading", { name: "Processo não encontrado" })).toBeVisible();
+});
+
+test("I3 e I4 (auditoria do PR #23): duplo clique com servidor lento cria um processo só, e os campos travam no envio", async ({ page }) => {
+  await entrar(page, "juliana@hmtj.liame.test");
+  const assunto = `Duplo clique fictício ${Date.now() % 100000}`;
+  await page.goto("/processos/novo");
+  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
+  await page.getByLabel("Assunto").fill(assunto);
+  await page.getByLabel("Texto do documento").fill("Texto fictício do documento recebido para o teste de duplo clique.");
+  await page.getByLabel("Prazo em dias").fill("5");
+  await servidorLento(page, 1500);
+  await page.getByRole("button", { name: "Iniciar processo" }).dblclick();
+  // Durante o envio, nada se edita (o que se digitasse seria perdido).
+  await expect(page.getByLabel("Assunto")).toBeDisabled();
+  await expect(page.getByRole("heading", { name: assunto })).toBeVisible({ timeout: 15_000 });
+  const [n] = await banco<{ n: number }>("select count(*)::int as n from processo where assunto = $1", [assunto]);
+  expect(n?.n).toBe(1);
+});
+
+test("U15: Formulario limpa depois do sucesso e mantém o digitado no erro (cadastro de órgão)", async ({ page }) => {
+  await entrar(page, "helena@faur.liame.test");
+  await page.goto("/estrutura");
+  const sigla = `T${String(Date.now() % 10000).padStart(4, "0")}`;
+  await page.getByText("Novo órgão", { exact: true }).click();
+  await page.getByLabel("Sigla do órgão").fill(sigla);
+  await page.getByLabel("Nome do órgão").fill("Órgão fictício do teste de limpeza");
+  await page.getByRole("button", { name: "Cadastrar órgão" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /./ }).first()).toBeVisible();
+  await expect(page.getByLabel("Sigla do órgão")).toHaveValue("");
+  await expect(page.getByLabel("Nome do órgão")).toHaveValue("");
+  // A mesma sigla de novo: o banco recusa e nada do que foi digitado some.
+  await page.getByLabel("Sigla do órgão").fill(sigla);
+  await page.getByLabel("Nome do órgão").fill("Órgão fictício repetido");
+  await page.getByRole("button", { name: "Cadastrar órgão" }).click();
+  await expect(page.locator("form").getByRole("alert")).toBeVisible();
+  await expect(page.getByLabel("Sigla do órgão")).toHaveValue(sigla);
+  await expect(page.getByLabel("Nome do órgão")).toHaveValue("Órgão fictício repetido");
+});
+
+test("despacho: salvar e excluir minuta não criam documento nem concluem; finalizar cria um despacho só", async ({ page }) => {
+  await entrar(page, "juliana@hmtj.liame.test");
+  // Processo novo do próprio teste (não mexe nos processos do seed que outros testes usam).
+  const assunto = `Minuta fictícia ${Date.now() % 100000}`;
+  await page.goto("/processos/novo");
+  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
+  await page.getByLabel("Assunto").fill(assunto);
+  await page.getByLabel("Texto do documento").fill("Texto fictício do documento recebido para o teste da minuta.");
+  await page.getByLabel("Prazo em dias").fill("5");
+  await page.getByRole("button", { name: "Iniciar processo" }).click();
+  await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
+  const id = new URL(page.url()).pathname.split("/").pop()!;
+  const contar = async () =>
+    (await banco<{ docs: number; concluido: boolean }>(
+      "select (select count(*)::int from documento where processo_id = $1) as docs, (select concluido_em is not null from processo where id = $1) as concluido",
+      [id],
+    ))[0]!;
+  const antes = await contar();
+  expect(antes.concluido).toBe(false);
+
+  await page.getByRole("button", { name: /^Elaborar despacho/ }).click();
+  let form = page.getByRole("form", { name: "Elaborar despacho" });
+  await form.getByLabel("Texto do despacho").fill("Minuta fictícia de despacho.");
+  await form.getByRole("button", { name: "Salvar minuta" }).click();
+  await expect(page.getByRole("status")).toHaveText("Minuta salva. Só a sua área vê.");
+  expect(await contar()).toEqual(antes);
+
+  await page.getByRole("button", { name: "Elaborar despacho (minuta salva)" }).click();
+  form = page.getByRole("form", { name: "Elaborar despacho" });
+  await expect(form.getByLabel("Texto do despacho")).toHaveValue("Minuta fictícia de despacho.");
+  await form.getByRole("button", { name: "Excluir minuta" }).click();
+  await expect(page.getByRole("status")).toContainText("Minuta excluída.");
+  expect(await contar()).toEqual(antes);
+
+  await page.getByRole("button", { name: /^Elaborar despacho/ }).click();
+  form = page.getByRole("form", { name: "Elaborar despacho" });
+  await form.getByLabel("Texto do despacho").fill("Despacho fictício finalizado no teste.");
+  await form.getByRole("button", { name: "Finalizar despacho" }).click();
+  await expect(page.getByRole("status")).toHaveText("Despacho finalizado e incluído no processo.");
+  await expect.poll(contar).toEqual({ docs: antes.docs + 1, concluido: false });
 });

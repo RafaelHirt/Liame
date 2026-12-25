@@ -177,6 +177,16 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await expect(page).toHaveURL(/\/liame\/entidades\/[0-9a-f-]{36}$/);
   entidadeId = page.url().match(/entidades\/([0-9a-f-]{36})/)![1]!;
   await expect(page.getByTestId("situacao-entidade")).toContainText("Em implantação");
+  // C4: a máscara é só na tela; no banco ficam os dígitos.
+  const [cnpj] = await banco<{ cnpj: string }>("select cnpj from entidade where id = $1", [entidadeId]);
+  expect(cnpj?.cnpj).toBe("11222333000181");
+  // C6: a barra do Continuar fica à vista no celular, sem rolar até o fim.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const barra = page.getByTestId("barra-etapa");
+  await expect(barra).toBeInViewport();
+  const pos = await barra.boundingBox();
+  expect(pos!.y + pos!.height).toBeLessThanOrEqual(844 + 1);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   // 1 · Entidade: CNPJ (fictício, com dígitos válidos).
   await expect(page.locator('[aria-current="step"]')).toContainText("Entidade");
@@ -383,6 +393,7 @@ test("equipe implanta uma entidade do zero nas 7 etapas e gera os links de convi
   await expect(page.locator('[aria-current="step"]')).toContainText("Liberar acesso");
 
   await page.goto(`/liame?q=${SIGLA}`);
+  await expect(page.getByLabel("CNPJ da entidade")).toHaveValue(""); // a próxima criação começa vazia
   await expect(page.locator(`[data-entidade="${SIGLA}"]`)).toContainText("Em implantação");
 });
 

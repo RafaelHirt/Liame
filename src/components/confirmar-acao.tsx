@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useEnvio } from "@/components/use-envio";
 import type { EstadoForm } from "@/components/formulario";
 import { estiloBotao, estiloBotaoSecundario, estiloCampo } from "@/components/ui";
+import { Travado } from "@/components/travado";
 
 const TOM_BOTAO = {
   perigo: "inline-flex items-center justify-center gap-2 rounded-lg bg-perigo px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50",
@@ -90,26 +91,28 @@ export function ConfirmarAcao({
               ))}
             </ul>
           </div>
-          {justificativa && (
-            <label className="block">
-              <span className="mb-1 block text-sm font-medium">Justificativa (vai para o registro administrativo)</span>
-              <textarea name="justificativa" required minLength={10} maxLength={500} rows={3} className={estiloCampo} />
-            </label>
-          )}
-          {confirmarDigitando && (
-            <label className="block">
-              <span className="mb-1 block text-sm font-medium">
-                Digite <span className="font-mono">{confirmarDigitando}</span> para confirmar
-              </span>
-              <input
-                value={digitado}
-                onChange={(e) => setDigitado(e.target.value)}
-                autoComplete="off"
-                className={`${estiloCampo} font-mono uppercase`}
-                aria-label={`Digite ${confirmarDigitando} para confirmar`}
-              />
-            </label>
-          )}
+          <Travado pendente={pendente}>
+            {justificativa && (
+              <label className="block">
+                <span className="mb-1 block text-sm font-medium">Justificativa (vai para o registro administrativo)</span>
+                <textarea name="justificativa" required minLength={10} maxLength={500} rows={3} className={estiloCampo} />
+              </label>
+            )}
+            {confirmarDigitando && (
+              <label className="block">
+                <span className="mb-1 block text-sm font-medium">
+                  Digite <span className="font-mono">{confirmarDigitando}</span> para confirmar
+                </span>
+                <input
+                  value={digitado}
+                  onChange={(e) => setDigitado(e.target.value)}
+                  autoComplete="off"
+                  className={`${estiloCampo} font-mono uppercase`}
+                  aria-label={`Digite ${confirmarDigitando} para confirmar`}
+                />
+              </label>
+            )}
+          </Travado>
           {estado && !estado.ok && estado.mensagem && (
             <p role="alert" className="text-sm text-perigo">
               {estado.mensagem}
