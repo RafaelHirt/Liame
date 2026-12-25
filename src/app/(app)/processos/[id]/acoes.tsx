@@ -156,12 +156,15 @@ export function AcoesProcesso(props: {
   const trava = useTrava(pendente);
   // Próxima ação em destaque (botão principal); as demais continuam como secundárias.
   const principal = props.acao.tipo;
-  const estilo = (tipo: ProximaAcao["tipo"]) => (principal === tipo ? `${estiloBotao} py-1.5` : estiloBotaoSecundario);
+  // Botões da barra no tamanho do protótipo do Figma (pacote UX): altura de toque de 44px.
+  const barra = "min-h-11 px-3.5 text-sm font-semibold";
+  const secundario = `inline-flex items-center justify-center gap-2 rounded-lg border border-linha bg-cartao text-tinta hover:bg-linha-2 disabled:opacity-60 ${barra}`;
+  const estilo = (tipo: ProximaAcao["tipo"]) => (principal === tipo ? `${estiloBotao} border border-marca ${barra}` : secundario);
 
 
   return (
-    <div className="border-b border-linha-2">
-      <div className="flex flex-wrap items-center gap-2 px-5 py-3" data-testid="barra-acoes" data-proxima-acao={principal}>
+    <div className="mb-5" aria-label="Ações do processo" role="group">
+      <div className="flex flex-wrap items-center gap-2" data-testid="barra-acoes" data-proxima-acao={principal}>
         {principal === "assumir" && (
           <form action={assumir}>
             <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
@@ -186,7 +189,7 @@ export function AcoesProcesso(props: {
         {props.encaminharDeVolta && props.podeComandar && principal !== "devolver" && (
           <button
             type="button"
-            className={estiloBotaoSecundario}
+            className={secundario}
             data-testid="encaminhar-de-volta"
             onClick={() => {
               alternar("enviar");
@@ -198,13 +201,13 @@ export function AcoesProcesso(props: {
           </button>
         )}
         {props.podeComandar && principal !== "devolver" && (
-          <button type="button" className={estiloBotaoSecundario} aria-expanded={painel === "enviar"} onClick={() => alternar("enviar")}>
+          <button type="button" className={secundario} aria-expanded={painel === "enviar"} onClick={() => alternar("enviar")}>
             <IconeAcao nome="enviar" />
             Encaminhar para outra área
           </button>
         )}
         {props.atribuicao && (
-          <button type="button" className={estiloBotaoSecundario} aria-expanded={painel === "atribuir"} onClick={() => alternar("atribuir")}>
+          <button type="button" className={secundario} aria-expanded={painel === "atribuir"} onClick={() => alternar("atribuir")}>
             <IconeAcao nome="atribuir" />
             {props.atribuicao.atual ? "Reatribuir" : "Atribuir"}
           </button>
@@ -221,7 +224,7 @@ export function AcoesProcesso(props: {
         {props.podeReabrir && (
           <form action={reabrir}>
             <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
-            <button type="submit" className={estiloBotaoSecundario} disabled={pendente}>
+            <button type="submit" className={secundario} disabled={pendente}>
               <IconeAcao nome="reabrir" />
               Reabrir processo na minha área
             </button>
@@ -230,7 +233,7 @@ export function AcoesProcesso(props: {
         {props.podeResponder && (
           <button
             type="button"
-            className={`${estilo("responder")} ml-auto`}
+            className={estilo("responder")}
             aria-expanded={painel === "responder"}
             onClick={() => alternar("responder")}
           >
@@ -240,23 +243,23 @@ export function AcoesProcesso(props: {
         )}
       </div>
       {props.acao.tipo === "com_outra_pessoa" && (
-        <p className="px-5 pb-3 text-xs text-apagado" data-testid="com-outra-pessoa">
+        <p className="pt-2 text-sm text-apagado" data-testid="com-outra-pessoa">
           {props.acao.responsavel} é responsável por este processo na sua área. Você ainda pode elaborar despacho ou encaminhar.
         </p>
       )}
-      {props.avisoConcluir && <p className="px-5 pb-3 text-xs text-apagado">{props.avisoConcluir}</p>}
+      {props.avisoConcluir && <p className="pt-2 text-sm text-apagado">{props.avisoConcluir}</p>}
       {props.substituicao && props.podeResponder && (
-        <p className="px-5 pb-3 text-xs text-apagado" data-testid="respondendo-por">
+        <p className="pt-2 text-sm text-apagado" data-testid="respondendo-por">
           {props.substituicao}
         </p>
       )}
-      <div className="px-5 pb-3" aria-live="polite">
+      <div className="pt-2" aria-live="polite">
         <Retorno estado={mensagem} />
       </div>
       {props.minutaSemCompetencia && !props.podeResponder && (
         <form
           action={minutaCom("excluir")}
-          className="mx-5 mb-3 space-y-2 rounded-lg border border-linha bg-papel/60 px-4 py-3 text-sm"
+          className="mt-3 space-y-2 rounded-xl border border-linha bg-cartao px-4 py-3 text-sm"
           aria-label="Minuta de resposta preservada"
           data-testid="minuta-preservada"
         >
@@ -286,7 +289,7 @@ export function AcoesProcesso(props: {
       )}
 
       {painel === "enviar" && (
-        <form onSubmit={semLimpar(enviar)} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Encaminhar para outra área">
+        <form onSubmit={semLimpar(enviar)} className="space-y-3 mt-3 rounded-xl border border-linha bg-cartao px-5 py-4 shadow-[0_1px_2px_#142c2810]" aria-label="Encaminhar para outra área">
           <Travado pendente={pendente}>
             <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
             {props.devolverPara.length > 0 && (
@@ -319,7 +322,7 @@ export function AcoesProcesso(props: {
       )}
 
       {painel === "despacho" && (
-        <form onSubmit={semLimpar(minuta)} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Elaborar despacho">
+        <form onSubmit={semLimpar(minuta)} className="space-y-3 mt-3 rounded-xl border border-linha bg-cartao px-5 py-4 shadow-[0_1px_2px_#142c2810]" aria-label="Elaborar despacho">
           <Travado pendente={pendente}>
             <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
             <input type="hidden" name="tipo" value="despacho" />
@@ -364,7 +367,7 @@ export function AcoesProcesso(props: {
       {painel === "atribuir" && props.atribuicao && (
         <form
           action={atribuir}
-          className="flex flex-wrap items-end gap-3 border-t border-linha-2 bg-papel/60 px-5 py-4"
+          className="flex flex-wrap items-end gap-3 mt-3 rounded-xl border border-linha bg-cartao px-5 py-4 shadow-[0_1px_2px_#142c2810]"
           aria-label={props.atribuicao.atual ? "Reatribuir processo" : "Atribuir processo"}
         >
           <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
@@ -388,7 +391,7 @@ export function AcoesProcesso(props: {
       )}
 
       {painel === "responder" && (
-        <form onSubmit={semLimpar(responder)} className="space-y-3 border-t border-linha-2 bg-papel/60 px-5 py-4" aria-label="Responder ao órgão">
+        <form onSubmit={semLimpar(responder)} className="space-y-3 mt-3 rounded-xl border border-linha bg-cartao px-5 py-4 shadow-[0_1px_2px_#142c2810]" aria-label="Responder ao órgão">
           <Travado pendente={pendente}>
             <Ocultos processoId={props.processoId} perfilId={props.perfilId} />
             <input type="hidden" name="tipo" value="oficio_resposta" />

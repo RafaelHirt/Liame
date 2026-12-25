@@ -63,14 +63,14 @@ export function ListaNavegacao({ atual, soEstrutura = false, entrada = null, per
     <nav aria-label="Principal" className="space-y-6">
       {grupos.map((g, i) => (
         <div key={i}>
-          {g.titulo && <p className="mb-2 px-3 text-[11px] font-medium uppercase tracking-wider text-white/40">{g.titulo}</p>}
-          <ul className="space-y-0.5">
+          {g.titulo && <p className="mb-2 px-2.5 text-xs font-bold tracking-[.14em] uppercase text-[#b5d0c8]">{g.titulo}</p>}
+          <ul className="grid gap-1">
             {g.itens.map((item) =>
               item.emBreve ? (
                 <li key={item.href}>
                   <span
                     aria-disabled="true"
-                    className="flex items-center justify-between rounded-lg px-3 py-2 text-white/35"
+                    className="flex min-h-11 items-center justify-between rounded-lg px-2.5 text-sm font-semibold text-white/35"
                     title="Ainda não disponível"
                   >
                     {item.rotulo}
@@ -84,7 +84,7 @@ export function ListaNavegacao({ atual, soEstrutura = false, entrada = null, per
                     aria-current={
                       atual === item.href.split("?")[0] || (item.href === "/processos" && /^\/processos\/(?!novo$)/.test(atual)) ? "page" : undefined
                     }
-                    className="flex items-center justify-between rounded-lg px-3 py-2 text-white/80 hover:bg-white/5 hover:text-white aria-[current=page]:bg-white/10 aria-[current=page]:text-white"
+                    className="flex min-h-11 items-center justify-between rounded-lg px-2.5 text-sm font-semibold text-[#d7e7e3] hover:bg-[#1c4037] aria-[current=page]:bg-[#20574b] aria-[current=page]:text-white"
                   >
                     {item.rotulo}
                     {!!item.contador && (

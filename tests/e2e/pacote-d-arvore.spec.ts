@@ -164,11 +164,13 @@ test("auditoria do PR #24: 41 documentos reais em pastas, navegação, pasta fec
   );
   expect(ultimo!.n).toBe(1);
 
-  // Título longo: cortado numa linha só (o item não cresce).
+  // Título longo (pacote UX, molde do Figma): quebra em linhas e aparece inteiro, sem estourar a árvore.
   const longo = pasta("I").locator('li[data-doc-numero="7"] a');
   await pasta("I").locator("summary").click();
-  const alt = (await longo.boundingBox())!.height;
-  expect(alt).toBeLessThan(48);
+  const caixa = (await longo.boundingBox())!;
+  const arvoreCaixa = (await page.getByTestId("arvore").boundingBox())!;
+  expect(caixa.x + caixa.width).toBeLessThanOrEqual(arvoreCaixa.x + arvoreCaixa.width);
+  expect(await longo.evaluate((a) => a.scrollWidth <= a.clientWidth)).toBe(true);
 
   // Sem área em uso (monitora): vê a árvore, o texto não abre e nada é registrado.
   const registrados = await acessos();

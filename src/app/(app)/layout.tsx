@@ -81,9 +81,11 @@ async function AvisoImplantacao() {
 
 export default function LayoutApp({ children }: LayoutProps<"/">) {
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[248px_1fr]">
-      <aside className="nao-imprimir bg-lateral px-4 py-6 text-white md:sticky md:top-0 md:h-dvh md:overflow-y-auto">
-        <Marca className="mb-8 px-3 text-base" />
+    <div className="min-h-dvh md:grid md:grid-cols-[248px_minmax(0,1fr)]">
+      <aside className="nao-imprimir bg-lateral px-3.5 pb-6 text-white md:sticky md:top-0 md:h-dvh md:overflow-y-auto">
+        <div className="-mx-3.5 mb-6 border-b border-white/10 px-6 py-[21px]">
+          <Marca className="text-[25px] font-extrabold tracking-[-.055em]" />
+        </div>
         <Suspense fallback={<ListaNavegacao atual="" />}>
           <NavegacaoDaSessao />
         </Suspense>
@@ -92,12 +94,14 @@ export default function LayoutApp({ children }: LayoutProps<"/">) {
         <Suspense fallback={null}>
           <FaixaTeste />
         </Suspense>
-        <header className="nao-imprimir border-b border-linha bg-cartao/70 px-6 py-3 backdrop-blur md:px-10">
-          <Suspense fallback={<div className="h-10" />}>
-            <Topo />
-          </Suspense>
+        <header className="nao-imprimir flex min-h-[76px] items-center border-b border-linha bg-cartao px-4 sm:px-8">
+          <div className="w-full">
+            <Suspense fallback={<div className="h-10" />}>
+              <Topo />
+            </Suspense>
+          </div>
         </header>
-        <main className="mx-auto max-w-6xl px-6 py-8 md:px-10">
+        <main className="mx-auto max-w-[1560px] px-4 pt-4 pb-8 sm:px-8">
           <Suspense fallback={null}>
             <AvisoImplantacao />
           </Suspense>

@@ -7,10 +7,10 @@ export function Cartao({ titulo, acao, children, className = "" }: {
   className?: string;
 }) {
   return (
-    <section className={`rounded-cartao border border-linha bg-cartao ${className}`}>
+    <section className={`rounded-xl border border-linha bg-cartao shadow-[0_1px_2px_#142c2810] ${className}`}>
       {(titulo || acao) && (
-        <header className="flex items-center justify-between gap-3 border-b border-linha-2 px-5 py-3">
-          <h2 className="text-[13px] font-semibold uppercase tracking-wide text-tinta-2">{titulo}</h2>
+        <header className="flex items-center justify-between gap-3 border-b border-linha px-5 py-4">
+          <h2 className="font-bold text-tinta">{titulo}</h2>
           {acao}
         </header>
       )}
@@ -27,7 +27,7 @@ export function Cabecalho({ titulo, descricao, contexto }: {
   return (
     <div className="mb-8">
       {contexto && <p className="mb-1 font-mono text-xs uppercase tracking-wider text-apagado">{contexto}</p>}
-      <h1 className="text-2xl font-semibold tracking-tight">{titulo}</h1>
+      <h1 className="text-[27px] leading-[1.15] font-extrabold tracking-[-.04em] sm:text-[34px]">{titulo}</h1>
       {descricao && <p className="mt-1 max-w-2xl text-apagado">{descricao}</p>}
     </div>
   );
@@ -98,6 +98,6 @@ export function Carregando({ texto = "Carregando…" }: { texto?: string }) {
 export const estiloCampo =
   "w-full rounded-lg border border-linha bg-cartao px-3 py-2 text-sm placeholder:text-apagado/70 focus:border-marca focus:outline-none";
 export const estiloBotao =
-  "inline-flex items-center justify-center gap-2 rounded-lg bg-marca px-4 py-2 text-sm font-medium text-white hover:bg-marca-escura disabled:opacity-60";
+  "inline-flex items-center justify-center gap-2 rounded-lg bg-marca px-4 py-2 text-sm font-semibold text-white hover:bg-[#095b51] disabled:opacity-60";
 export const estiloBotaoSecundario =
-  "inline-flex items-center justify-center gap-2 rounded-lg border border-linha bg-cartao px-3 py-1.5 text-xs font-medium text-tinta-2 hover:border-marca hover:text-marca disabled:opacity-60";
+  "inline-flex items-center justify-center gap-2 rounded-lg border border-linha bg-cartao px-3 py-1.5 text-xs font-semibold text-tinta hover:bg-linha-2 disabled:opacity-60";
