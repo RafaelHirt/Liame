@@ -1,42 +1,36 @@
 import Link from "next/link";
 import { montarArvore, nomeNaArvore, TIPO_COMPLETO } from "@/lib/arvore";
 import { PastaArvore } from "./pasta-arvore";
+import { AbrirAndamento } from "./abrir-andamento";
 import type { DocumentoItem } from "@/lib/processos";
 import { formatarData } from "@/lib/formato";
 
 // Árvore do processo no estilo do SEI, invertida (pacote D, decisão D-1 do Rafael): o último
-// documento em cima, a raiz (número do processo) embaixo, pastas de 20 em romanos.
+// documento em cima, a raiz (número do processo) embaixo, pastas por mês.
 
-const COR: Record<DocumentoItem["tipo"], string> = {
-  oficio_recebido: "text-info",
-  despacho: "text-marca",
-  oficio_resposta: "text-alerta",
-};
-
+// Ícones de contorno, na cor do texto do item (como no protótipo do Figma).
 function IconeDocumento({ tipo }: { tipo: DocumentoItem["tipo"] }) {
+  const base = { "aria-hidden": true, viewBox: "0 0 20 20", width: 16, height: 16, fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinejoin: "round" as const, className: "shrink-0" };
   if (tipo === "oficio_recebido") {
     return (
-      <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" className={`shrink-0 ${COR[tipo]}`} fill="currentColor">
-        <path d="M2 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5Zm2.3-.2 5.7 4.6 5.7-4.6H4.3Z" />
+      <svg {...base}>
+        <rect x="2.5" y="4" width="15" height="12" rx="1.5" />
+        <path d="m3 5 7 5.5L17 5" />
       </svg>
     );
   }
   return (
-    <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" className={`shrink-0 ${COR[tipo]}`} fill="currentColor">
-      <path d="M5 2h7l4 4v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Zm7 0v4h4" />
-      <path d="M12 2v4h4" fill="none" stroke="white" strokeOpacity=".7" />
+    <svg {...base}>
+      <path d="M5 2.5h6.5l3.5 3.5v11a.5.5 0 0 1-.5.5h-9.5a.5.5 0 0 1-.5-.5v-14a.5.5 0 0 1 .5-.5Z" />
+      <path d="M11.5 2.5V6H15M7.5 10h5M7.5 13h5" />
     </svg>
   );
 }
 
-function IconePasta({ aberta }: { aberta?: boolean }) {
+function IconePasta() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" className="shrink-0 text-[#e8b84a]" fill="currentColor">
-      {aberta ? (
-        <path d="M2 5a1 1 0 0 1 1-1h4l2 2h7a1 1 0 0 1 1 1v1H5.5a1 1 0 0 0-.95.7L2 15V5Zm3.2 4h12.6l-2.3 7H2.9l2.3-7Z" />
-      ) : (
-        <path d="M2 5a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5Z" />
-      )}
+    <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" className="shrink-0 text-marca" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+      <path d="M2.5 5.5a1 1 0 0 1 1-1h4l2 2h7a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-10Z" />
     </svg>
   );
 }
@@ -54,25 +48,32 @@ export function ArvoreProcesso({
   href: (doc: string) => string;
 }) {
   const { pastas, semPastas, total } = montarArvore(documentos, selecionado);
+  // Visual do protótipo do Figma (pacote UX): linhas da árvore, item com título, autor e número.
   const item =
-    "flex min-h-8 items-center gap-2 rounded-md px-2 py-1 text-[13px] hover:bg-papel aria-[current=true]:bg-marca-suave aria-[current=true]:font-semibold";
+    "flex min-h-12 w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-tinta hover:bg-linha-2 aria-[current=true]:bg-marca-suave aria-[current=true]:font-bold aria-[current=true]:text-marca-escura aria-[current=true]:ring-1 aria-[current=true]:ring-inset aria-[current=true]:ring-[#c8e4dc]";
+  const galho =
+    "relative before:absolute before:top-1/2 before:left-[-13px] before:w-3 before:border-t before:border-[#c8d8d3]";
 
   const lista = (itens: (typeof pastas)[number]["itens"]) => (
-    <ul className={semPastas ? "" : "ml-4 border-l border-dotted border-linha pl-2"}>
+    <ul className={`${semPastas ? "ml-1" : "ml-3"} grid gap-1 border-l border-[#c8d8d3] pl-3`}>
       {itens.map(({ doc, numero }) => (
-        <li key={doc.id} data-doc-numero={numero} data-doc-tipo={doc.tipo}>
+        <li key={doc.id} data-doc-numero={numero} data-doc-tipo={doc.tipo} className={galho}>
           <Link
             href={href(doc.id)}
             prefetch={false}
-            scroll={false}
             aria-current={doc.id === selecionado ? "true" : undefined}
             title={`${doc.autor_caminho} · ${formatarData(doc.criado_em)}`}
             className={item}
           >
-            <IconeDocumento tipo={doc.tipo} />
-            <span className="sr-only">{TIPO_COMPLETO[doc.tipo]}: </span>
-            <span className="min-w-0 truncate">{nomeNaArvore(doc)}</span>
-            <span className="ml-auto shrink-0 font-mono text-[11px] text-apagado">({numero})</span>
+            <span className="mt-0.5">
+              <IconeDocumento tipo={doc.tipo} />
+            </span>
+            <span className="min-w-0 flex-1 wrap-anywhere">
+              <span className="sr-only">{TIPO_COMPLETO[doc.tipo]}: </span>
+              {nomeNaArvore(doc)}
+              <span className="mt-0.5 block text-sm font-medium text-apagado">{doc.autor_caminho}</span>
+            </span>
+            <span className="shrink-0 text-xs font-semibold text-apagado">({numero})</span>
           </Link>
         </li>
       ))}
@@ -80,61 +81,60 @@ export function ArvoreProcesso({
   );
 
   return (
-    <nav aria-label="Árvore do processo" className="rounded-cartao border border-linha bg-cartao p-2" data-testid="arvore">
-      <p className="px-2 pb-1 pt-1 text-[11px] uppercase tracking-wider text-apagado">
-        {total} {total === 1 ? "documento" : "documentos"} · o mais recente em cima
-      </p>
-      {semPastas ? (
-        pastas[0] && lista(pastas[0].itens)
-      ) : (
-        <ul>
-          {pastas.map((p) => (
-            <li key={p.numero}>
-              <PastaArvore
-                aberta={p.aberta}
-                selecionado={selecionado}
-                romano={p.romano}
-                resumo={
-                <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-md px-2 py-1 text-[13px] font-medium hover:bg-papel">
-                  <span aria-hidden className="w-3 font-mono text-[11px] text-apagado group-open:hidden">
-                    +
-                  </span>
-                  <span aria-hidden className="hidden w-3 font-mono text-[11px] text-apagado group-open:inline">
-                    −
-                  </span>
-                  <IconePasta />
-                  {p.romano}
-                  <span className="sr-only">
-                    , documentos {p.itens.at(-1)?.numero} a {p.itens[0]?.numero}
-                  </span>
-                </summary>
-                }
-              >
-                {lista(p.itens)}
-              </PastaArvore>
-            </li>
-          ))}
-        </ul>
-      )}
-      <Link
-        href={href("raiz")}
-        prefetch={false}
-        scroll={false}
-        aria-current={selecionado === "raiz" ? "true" : undefined}
-        className={`${item} mt-1 border-t border-linha-2 pt-2 font-mono`}
-        data-testid="arvore-raiz"
-      >
-        <IconePasta aberta />
-        <span className="text-info">{nup}</span>
-        <span className="ml-auto font-sans text-[11px] font-normal text-apagado">raiz</span>
-      </Link>
-      <a href="#andamento" className="mt-1 flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-marca hover:bg-papel">
-        <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
-          <circle cx="9" cy="9" r="5.5" />
-          <path d="m13.5 13.5 4 4" />
-        </svg>
-        Consultar andamento
-      </a>
+    <nav aria-label="Árvore do processo" className="flex flex-col rounded-xl border border-linha bg-cartao shadow-[0_1px_2px_#142c2810] md:sticky md:top-4 md:h-[calc(100dvh-2rem)]" data-testid="arvore">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-linha px-4 py-4">
+        <IconePasta />
+        <h2 className="font-bold">Árvore do processo</h2>
+        <span className="ml-auto rounded-md bg-linha-2 px-2 py-1 text-xs font-bold text-apagado">
+          {total} {total === 1 ? "documento" : "documentos"}
+        </span>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+        <p className="mb-2 px-1 text-sm text-apagado">Mais recentes primeiro</p>
+        {semPastas ? (
+          pastas[0] && lista(pastas[0].itens)
+        ) : (
+          <ul>
+            {pastas.map((p) => (
+              <li key={p.chave}>
+                <PastaArvore
+                  aberta={p.aberta}
+                  selecionado={selecionado}
+                  chave={p.chave}
+                  resumo={
+                    <summary className="mb-1 flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg px-1.5 text-sm font-bold hover:bg-linha-2 [&::-webkit-details-marker]:hidden">
+                      <svg aria-hidden="true" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0 text-apagado transition-transform group-open:rotate-90">
+                        <path d="m7 4 6 6-6 6" />
+                      </svg>
+                      <IconePasta />
+                      <span>{p.rotulo}</span>
+                      <span className="ml-auto text-sm font-medium text-apagado">
+                        <span className="sr-only">, documentos </span>
+                        {p.itens.at(-1)?.numero} a {p.itens[0]?.numero}
+                      </span>
+                    </summary>
+                  }
+                >
+                  <div className="mb-1">{lista(p.itens)}</div>
+                </PastaArvore>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Link
+          href={href("raiz")}
+          prefetch={false}
+          scroll={false}
+          aria-current={selecionado === "raiz" ? "true" : undefined}
+          className="mt-2 flex min-h-11 items-center gap-2.5 rounded-lg bg-linha-2 px-3 font-mono text-sm font-bold hover:bg-marca-suave aria-[current=true]:bg-marca-suave aria-[current=true]:text-marca-escura aria-[current=true]:ring-1 aria-[current=true]:ring-inset aria-[current=true]:ring-[#c8e4dc]"
+          data-testid="arvore-raiz"
+        >
+          <IconePasta />
+          <span>{nup}</span>
+          <span className="ml-auto font-sans text-xs font-medium text-apagado">raiz</span>
+        </Link>
+        <AbrirAndamento />
+      </div>
     </nav>
   );
 }

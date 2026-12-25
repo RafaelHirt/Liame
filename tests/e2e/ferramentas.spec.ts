@@ -147,6 +147,7 @@ test.describe.serial("ferramentas da área", () => {
     await expect(page).toHaveURL(href ?? "");
     await expect(page.getByRole("heading", { name: INVENTARIO })).toBeVisible();
     await expect(page.getByTestId("nup").filter({ visible: true })).toHaveText(nupInventario);
+    await page.locator("#andamento > summary").filter({ visible: true }).click(); // andamento fechado por padrão (pacote UX)
     await expect(page.getByTestId("andamento").filter({ visible: true })).toContainText("Relacionado ao processo");
 
     // E pelo endereço do link (carregamento completo).
@@ -182,7 +183,7 @@ test.describe.serial("ferramentas da área", () => {
     // Marta (administração e DIREX): o Controle abre na DIREX; o processo está em vermelho.
     await page.context().clearCookies(); // encerra a sessão da Juliana
     await entrar(page, "marta@hmtj.liame.test");
-    await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Controle de Processos" }).click();
+    await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Processos", exact: true }).click(); // pacote UX: Controle é a aba principal de Processos
     const linha = page.getByTestId("recebidos").filter({ visible: true }).locator(`[data-nup="${nup}"]`);
     await expect(linha).toHaveAttribute("data-recebido", "nao");
     // Abrir pelo clique leva o perfil da DIREX (não cai no perfil da administração) e o
@@ -207,6 +208,7 @@ test.describe.serial("ferramentas da área", () => {
     await expect(page).toHaveURL(new RegExp(`como=${comoNoProcesso}&volta=`));
     await page.getByRole("button", { name: "Concluir nesta área" }).click();
     await expect(page.getByRole("status").filter({ visible: true })).toHaveText("Registrado.");
+    await page.locator("#andamento > summary").filter({ visible: true }).click(); // andamento fechado por padrão (pacote UX)
     await expect(page.getByTestId("andamento").filter({ visible: true })).toContainText("Concluído nesta área.");
     await tela(page, "24-perfil-preservado");
   });

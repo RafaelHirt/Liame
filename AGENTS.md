@@ -34,6 +34,10 @@ Saúde) e as **entidades gestoras** (OS, fundações) que administram **unidades
   número de cliques, resposta visível ao clique na hora (botão muda, "Salvando…", carregamento
   parcial), nada de etapa extra, consultas ao banco em paralelo e só do que a tela mostra. Medir
   antes de dizer que está rápido (pacote F do plano de melhorias).
+- **Padrão visual (pacote UX, 25/12/2026):** fonte Manrope e paleta verde do protótipo do Figma
+  (tokens em `globals.css`) em todo o sistema, inclusive no Ambiente Liame. Pouco texto na tela:
+  avisos viram contadores ou selos, sem faixas de frase solta. Menu lateral enxuto (Processos com
+  abas; a Pesquisa fica na busca do topo) e recolhível.
 
 ## Referências no repositório
 

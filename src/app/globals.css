@@ -1,27 +1,29 @@
 @import "tailwindcss";
 
-/* Padrão visual Liame: institucional, calmo, legível. Cores com nomes do domínio. */
+/* Padrão visual Liame: institucional, calmo, legível. Cores com nomes do domínio.
+   Pacote UX (decisão do Rafael, 25/12/2026): fonte Manrope e paleta verde do protótipo do Figma. */
 @theme {
-  --color-tinta: #13212b;
-  --color-tinta-2: #394854;
-  --color-apagado: #56616b;
-  --color-linha: #e3dfd5;
-  --color-linha-2: #efece5;
-  --color-papel: #f5f3ee;
+  --color-tinta: #172c27;
+  --color-tinta-2: #2f453f;
+  --color-apagado: #4c625b;
+  --color-linha: #d9e3df;
+  --color-linha-2: #f0f5f3;
+  --color-papel: #f5f8f7;
   --color-cartao: #ffffff;
-  --color-lateral: #13212b;
-  --color-marca: #0d6b5b;
-  --color-marca-escura: #0a5547;
-  --color-marca-suave: #e2f0ec;
-  --color-alerta: #8a5008;
-  --color-alerta-suave: #fcefd9;
+  --color-lateral: #102822;
+  --color-marca: #117467;
+  --color-marca-escura: #10584d;
+  --color-marca-suave: #e1f2ed;
+  --color-alerta: #88510b;
+  --color-alerta-suave: #fff0d7;
   --color-perigo: #b42318;
   --color-perigo-suave: #fde7e4;
   --color-info: #1f4e8c;
   --color-info-suave: #e7eef8;
 
-  --font-sans: "IBM Plex Sans", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  /* A Manrope vem do next/font (arquivos servidos pelo próprio Liame, sem pedido ao Google no uso). */
+  --font-sans: var(--fonte-manrope), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 
   --radius-cartao: 12px;
 }
@@ -47,5 +49,33 @@ body {
 @media print {
   .nao-imprimir {
     display: none !important;
+  }
+  /* "Imprimir / PDF" do documento: só a folha, copiada para #area-impressao. */
+  body[data-imprimir] > *:not(#area-impressao) {
+    display: none !important;
+  }
+  #area-impressao {
+    display: block !important;
+  }
+  body[data-imprimir] {
+    overflow: visible !important; /* documento ampliado trava a rolagem; a impressão não pode cortar */
+    background: #fff !important;
+  }
+}
+#area-impressao {
+  display: none;
+}
+
+/* Menu lateral encurtado (pacote UX): fica só o botão de abrir; o processo ganha a largura. */
+@media (min-width: 48rem) {
+  html[data-menu="curto"] .grade-app {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  html[data-menu="curto"] .so-menu-aberto {
+    display: none;
+  }
+  html[data-menu="curto"] .cabeca-menu {
+    justify-content: center;
+    padding-inline: 0;
   }
 }
