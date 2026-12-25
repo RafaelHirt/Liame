@@ -23,7 +23,7 @@ export function CampoSenha({
   const id = useId();
   return (
     <div>
-      <label htmlFor={id} className="mb-1 block text-sm font-medium">
+      <label id={`${id}-rotulo`} htmlFor={id} className="mb-1 block text-sm font-medium">
         {rotulo}
       </label>
       <span className="relative block">
@@ -36,13 +36,13 @@ export function CampoSenha({
         <button
           type="button"
           onClick={() => setVisivel((v) => !v)}
-          aria-label={
-            visivel
-              ? "Ocultar o que foi digitado"
-              : "Mostrar o que foi digitado"
-          }
-          title={visivel ? "Ocultar" : "Mostrar"}
+          // S2 da auditoria do PR #23: nome estável (o estado vai no aria-pressed), ligado ao
+          // próprio campo; a descrição é o rótulo dele (senha ou repetição).
+          aria-label="Mostrar o que foi digitado"
           aria-pressed={visivel}
+          aria-controls={id}
+          aria-describedby={`${id}-rotulo`}
+          title={visivel ? "Ocultar" : "Mostrar"}
           className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-apagado hover:text-marca focus-visible:text-marca"
         >
           <svg
