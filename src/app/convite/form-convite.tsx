@@ -25,8 +25,9 @@ export function FormConvite() {
   // B2 da auditoria do PR #23: as leituras correm em fila (uma saída nunca corre junto com outra
   // leitura), e só a leitura ainda vigente chega a PEDIR a saída: uma leitura substituída antes
   // disso não desconecta ninguém. Limite assumido (I1 da 2ª auditoria): saída já pedida por um
-  // convite válido se completa, mesmo que outro link chegue no meio; a tela seguinte, qualquer que
-  // seja, avisa que a conta foi desconectada (nada de etapa ou confirmação a mais).
+  // convite válido se completa, mesmo que outro link chegue no meio; a tela seguinte de convite
+  // (válido ou inválido) avisa que a conta foi desconectada. A tela de falha de saída não repete o
+  // aviso: ela já manda sair pelo menu e abrir o link de novo (nada de etapa ou confirmação a mais).
   useEffect(() => {
     let geracao = 0;
     let ativo = true;
