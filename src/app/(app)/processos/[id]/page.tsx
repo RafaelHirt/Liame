@@ -441,11 +441,13 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
         />
       )}
 
-      <div className="grid items-start gap-4 md:grid-cols-[250px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)]">
-        <div>
+      {/* A árvore ocupa a coluna inteira e acompanha a rolagem; à direita, documento, andamento e ferramentas. */}
+      <div className="grid gap-4 md:grid-cols-[260px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]">
+        <div className="md:self-stretch">
           <ArvoreProcesso nup={p.nup} documentos={documentos} selecionado={raiz ? "raiz" : (docAtual?.id ?? "")} href={(doc) => qs({ doc })} />
         </div>
 
+        <div className="min-w-0 space-y-4">
         <section className={`${cartao} min-w-0 overflow-hidden`} aria-label="Documento">
           {!raiz && docAtual && (
             <header className="flex items-center gap-3 border-b border-linha px-5 py-3.5">
@@ -491,125 +493,130 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
             </div>
           </div>
         </section>
-      </div>
-
-      <section id="andamento" className={`${cartao} mt-4 scroll-mt-6`} aria-label="Andamento do processo">
-        <div className="border-b border-linha px-5 py-4">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-lg font-bold">Andamento do processo</h2>
-            <span className="rounded-md bg-linha-2 px-2 py-0.5 text-xs font-bold text-apagado">
-              {andamento.length} {andamento.length === 1 ? "registro" : "registros"}
-            </span>
-          </div>
-          <p className="mt-1 text-sm text-apagado">Histórico de recebimentos, envios, atribuições e inclusões de documentos.</p>
-        </div>
-        <ol className="px-5 py-4" data-testid="andamento">
-          {andamento.map((a, i) => (
-            <li key={a.id} className="relative grid grid-cols-[1fr_auto] gap-x-4 border-l border-linha pb-5 pl-6 last:pb-0">
-              <span aria-hidden className={`absolute top-1.5 -left-[5px] size-2.5 rounded-full ${i === 0 ? "bg-marca" : "bg-[#9cb8af]"}`} />
-              <div className="min-w-0">
-                <p className="text-sm font-bold">{textoAndamento(a.acao, a.detalhe)}</p>
-                <p className="mt-0.5 flex flex-wrap items-center gap-1 text-sm text-apagado">
-                  {a.usuario_nome && <>{a.usuario_nome} ·</>} <Caminho>{a.ator === "ia" ? "Liame (IA)" : a.ator_rotulo}</Caminho>
-                </p>
+          <details id="andamento" className={`${cartao} group scroll-mt-6`}>
+            <summary className="flex cursor-pointer list-none items-start gap-3 px-5 py-4 hover:bg-linha-2/60 group-open:border-b group-open:border-linha [&::-webkit-details-marker]:hidden">
+              <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" className="mt-1.5 shrink-0 text-apagado transition-transform group-open:rotate-90">
+                <path d="m7 4 6 6-6 6" />
+              </svg>
+              <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-lg font-bold">Andamento do processo</h2>
+                <span className="rounded-md bg-linha-2 px-2 py-0.5 text-xs font-bold text-apagado">
+                  {andamento.length} {andamento.length === 1 ? "registro" : "registros"}
+                </span>
               </div>
-              <time className="text-sm text-apagado" dateTime={a.criado_em}>{formatarDataHora(a.criado_em)}</time>
-            </li>
-          ))}
-        </ol>
-      </section>
+              <p className="mt-1 text-sm text-apagado">Histórico de recebimentos, envios, atribuições e inclusões de documentos. Clique para abrir.</p>
+              </div>
+            </summary>
+            <ol className="px-5 py-4" data-testid="andamento">
+              {andamento.map((a, i) => (
+                <li key={a.id} className="relative grid grid-cols-[1fr_auto] gap-x-4 border-l border-linha pb-5 pl-6 last:pb-0">
+                  <span aria-hidden className={`absolute top-1.5 -left-[5px] size-2.5 rounded-full ${i === 0 ? "bg-marca" : "bg-[#9cb8af]"}`} />
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold">{textoAndamento(a.acao, a.detalhe)}</p>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-1 text-sm text-apagado">
+                      {a.usuario_nome && <>{a.usuario_nome} ·</>} <Caminho>{a.ator === "ia" ? "Liame (IA)" : a.ator_rotulo}</Caminho>
+                    </p>
+                  </div>
+                  <time className="text-sm text-apagado" dateTime={a.criado_em}>{formatarDataHora(a.criado_em)}</time>
+                </li>
+              ))}
+            </ol>
+          </details>
 
-      {/* Ferramentas da área e dados complementares: fora do molde do Figma, ficam depois do andamento. */}
-      <div className="mt-4 grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
-          {/* S3 da auditoria do PR #24: com a raiz selecionada, o mesmo quadro já está à direita. */}
-          {comQuem.length > 0 && !raiz && (
-            <Cartao titulo="Com quem está">
-              <ul className="space-y-2 text-sm" data-testid="com-quem-esta">
-                {comQuem.map((l) => (
-                  <li key={l.area_id} className="flex flex-wrap items-center gap-2" data-area={l.caminho}>
-                    <Caminho nome={nomeArea(l.caminho)}>{l.caminho}</Caminho>
-                    {l.papel === "conhecimento" && <Selo>Conhecimento</Selo>}
-                    {l.recebida_em ? null : <Selo tom="info">Novo na área</Selo>}
-                    {l.papel === "providencias" && (
-                      <span className="text-xs text-apagado">{l.atribuida_nome ? `responsável: ${l.atribuida_nome}` : "sem responsável"}</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </Cartao>
-          )}
-          {retornos.length > 0 && (
-            <Cartao titulo="Retorno programado">
-              <ul className="space-y-2 text-sm" data-testid="retornos">
-                {retornos.map((r) => (
-                  <li key={r.id} className="flex flex-wrap items-center gap-2">
-                    <Caminho>{r.destino_caminho}</Caminho> devolve a <Caminho>{r.origem_caminho}</Caminho>
-                    <Selo tom={tomRetorno(r.data, hoje)}>até {formatarDia(r.data)}</Selo>
-                  </li>
-                ))}
-              </ul>
-            </Cartao>
-          )}
-          {ferramentas && perfil ? (
-            <FerramentasDaArea
-              key={`${p.id}:${perfil.id}`}
-              processoId={p.id}
-              perfilId={perfil.id}
-              como={leitura.id}
-              aberto={!!linha && !p.concluido_em}
-              marcadores={ferramentas[0]}
-              marcacoes={ferramentas[1]}
-              historico={ferramentas[2]}
-              anotacao={ferramentas[3][0] ?? null}
-              acompanhamento={ferramentas[4][0] ?? null}
-              grupos={ferramentas[5]}
-              relacionados={relacionados}
-            />
-          ) : (
-            relacionados.length > 0 && (
-              <Cartao titulo="Processos relacionados">
-                <ul className="space-y-2 text-sm" data-testid="relacionados">
-                  {relacionados.map((r) => (
-                    <li key={r.id ?? r.nup} data-relacionado={r.nup}>
-                      {r.com_acesso && r.outro_id ? (
-                        <Link href={`/processos/${r.outro_id}?como=${leitura.id}`} prefetch={false} className="font-mono text-info hover:underline">
-                          {r.nup}
-                        </Link>
-                      ) : (
-                        <span className="font-mono text-apagado">{r.nup} (sem acesso)</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+          {/* Ferramentas da área e dados complementares: fora do molde do Figma, ficam depois do andamento. */}
+          <div className="grid items-start gap-4 xl:grid-cols-2">
+              {/* S3 da auditoria do PR #24: com a raiz selecionada, o mesmo quadro já está à direita. */}
+              {comQuem.length > 0 && !raiz && (
+                <Cartao titulo="Com quem está">
+                  <ul className="space-y-2 text-sm" data-testid="com-quem-esta">
+                    {comQuem.map((l) => (
+                      <li key={l.area_id} className="flex flex-wrap items-center gap-2" data-area={l.caminho}>
+                        <Caminho nome={nomeArea(l.caminho)}>{l.caminho}</Caminho>
+                        {l.papel === "conhecimento" && <Selo>Conhecimento</Selo>}
+                        {l.recebida_em ? null : <Selo tom="info">Novo na área</Selo>}
+                        {l.papel === "providencias" && (
+                          <span className="text-xs text-apagado">{l.atribuida_nome ? `responsável: ${l.atribuida_nome}` : "sem responsável"}</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </Cartao>
+              )}
+              {retornos.length > 0 && (
+                <Cartao titulo="Retorno programado">
+                  <ul className="space-y-2 text-sm" data-testid="retornos">
+                    {retornos.map((r) => (
+                      <li key={r.id} className="flex flex-wrap items-center gap-2">
+                        <Caminho>{r.destino_caminho}</Caminho> devolve a <Caminho>{r.origem_caminho}</Caminho>
+                        <Selo tom={tomRetorno(r.data, hoje)}>até {formatarDia(r.data)}</Selo>
+                      </li>
+                    ))}
+                  </ul>
+                </Cartao>
+              )}
+              {ferramentas && perfil ? (
+                <FerramentasDaArea
+                  key={`${p.id}:${perfil.id}`}
+                  processoId={p.id}
+                  perfilId={perfil.id}
+                  como={leitura.id}
+                  aberto={!!linha && !p.concluido_em}
+                  marcadores={ferramentas[0]}
+                  marcacoes={ferramentas[1]}
+                  historico={ferramentas[2]}
+                  anotacao={ferramentas[3][0] ?? null}
+                  acompanhamento={ferramentas[4][0] ?? null}
+                  grupos={ferramentas[5]}
+                  relacionados={relacionados}
+                />
+              ) : (
+                relacionados.length > 0 && (
+                  <Cartao titulo="Processos relacionados">
+                    <ul className="space-y-2 text-sm" data-testid="relacionados">
+                      {relacionados.map((r) => (
+                        <li key={r.id ?? r.nup} data-relacionado={r.nup}>
+                          {r.com_acesso && r.outro_id ? (
+                            <Link href={`/processos/${r.outro_id}?como=${leitura.id}`} prefetch={false} className="font-mono text-info hover:underline">
+                              {r.nup}
+                            </Link>
+                          ) : (
+                            <span className="font-mono text-apagado">{r.nup} (sem acesso)</span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </Cartao>
+                )
+              )}
+              <Cartao titulo="Dados">
+                <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-2 text-sm">
+                  <dt className="text-apagado">Tipo</dt>
+                  <dd>{p.tipo}</dd>
+                  <dt className="text-apagado">Unidade</dt>
+                  <dd>{p.unidade_sigla}</dd>
+                  <dt className="text-apagado">Recebido</dt>
+                  <dd>{formatarDia(p.recebido_em)}</dd>
+                  <dt className="text-apagado">Prazo</dt>
+                  <dd>
+                    {formatarDia(p.prazo)} <span className="text-apagado">({rotuloPrazo(p.prazo_tipo, p.prazo_dias)})</span>
+                  </dd>
+                  {p.objeto && (
+                    <>
+                      <dt className="text-apagado">Objeto</dt>
+                      <dd>{p.objeto}</dd>
+                    </>
+                  )}
+                  {p.risco && (
+                    <>
+                      <dt className="text-apagado">Risco</dt>
+                      <dd>{p.risco}</dd>
+                    </>
+                  )}
+                </dl>
               </Cartao>
-            )
-          )}
-          <Cartao titulo="Dados">
-            <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-2 text-sm">
-              <dt className="text-apagado">Tipo</dt>
-              <dd>{p.tipo}</dd>
-              <dt className="text-apagado">Unidade</dt>
-              <dd>{p.unidade_sigla}</dd>
-              <dt className="text-apagado">Recebido</dt>
-              <dd>{formatarDia(p.recebido_em)}</dd>
-              <dt className="text-apagado">Prazo</dt>
-              <dd>
-                {formatarDia(p.prazo)} <span className="text-apagado">({rotuloPrazo(p.prazo_tipo, p.prazo_dias)})</span>
-              </dd>
-              {p.objeto && (
-                <>
-                  <dt className="text-apagado">Objeto</dt>
-                  <dd>{p.objeto}</dd>
-                </>
-              )}
-              {p.risco && (
-                <>
-                  <dt className="text-apagado">Risco</dt>
-                  <dd>{p.risco}</dd>
-                </>
-              )}
-            </dl>
-          </Cartao>
+          </div>
+        </div>
       </div>
     </>
   );

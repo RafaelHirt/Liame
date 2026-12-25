@@ -147,6 +147,7 @@ test.describe.serial("ferramentas da área", () => {
     await expect(page).toHaveURL(href ?? "");
     await expect(page.getByRole("heading", { name: INVENTARIO })).toBeVisible();
     await expect(page.getByTestId("nup").filter({ visible: true })).toHaveText(nupInventario);
+    await page.locator("#andamento > summary").filter({ visible: true }).click(); // andamento fechado por padrão (pacote UX)
     await expect(page.getByTestId("andamento").filter({ visible: true })).toContainText("Relacionado ao processo");
 
     // E pelo endereço do link (carregamento completo).
@@ -207,6 +208,7 @@ test.describe.serial("ferramentas da área", () => {
     await expect(page).toHaveURL(new RegExp(`como=${comoNoProcesso}&volta=`));
     await page.getByRole("button", { name: "Concluir nesta área" }).click();
     await expect(page.getByRole("status").filter({ visible: true })).toHaveText("Registrado.");
+    await page.locator("#andamento > summary").filter({ visible: true }).click(); // andamento fechado por padrão (pacote UX)
     await expect(page.getByTestId("andamento").filter({ visible: true })).toContainText("Concluído nesta área.");
     await tela(page, "24-perfil-preservado");
   });

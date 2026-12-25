@@ -142,6 +142,7 @@ test.describe.serial("caixa sem usuários habilitados", () => {
     // B3 da reauditoria: o servidor recebeu a caixa do tema e registrou a substituição.
     expect(await banco("select pa.substitui_area_id from processo_area pa join area a on a.id = pa.area_id where pa.processo_id = $1 and a.sigla = 'GEFIN'", [p]))
       .toEqual([{ substitui_area_id: area }]);
+    await page.locator("#andamento > summary").click(); // andamento fechado por padrão (pacote UX)
     await expect(page.getByText(new RegExp(`porque \\S*${sigla} ainda não tem usuários habilitados`)).first()).toBeVisible();
   });
 

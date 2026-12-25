@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { montarArvore, nomeNaArvore, TIPO_COMPLETO } from "@/lib/arvore";
 import { PastaArvore } from "./pasta-arvore";
+import { AbrirAndamento } from "./abrir-andamento";
 import type { DocumentoItem } from "@/lib/processos";
 import { formatarData } from "@/lib/formato";
 
@@ -81,7 +82,7 @@ export function ArvoreProcesso({
   );
 
   return (
-    <nav aria-label="Árvore do processo" className="self-start rounded-xl border border-linha bg-cartao shadow-[0_1px_2px_#142c2810]" data-testid="arvore">
+    <nav aria-label="Árvore do processo" className="flex flex-col rounded-xl border border-linha bg-cartao shadow-[0_1px_2px_#142c2810] md:sticky md:top-4 md:h-[calc(100dvh-2rem)]" data-testid="arvore">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-linha px-4 py-4">
         <IconePasta />
         <h2 className="font-bold">Árvore do processo</h2>
@@ -89,7 +90,7 @@ export function ArvoreProcesso({
           {total} {total === 1 ? "documento" : "documentos"}
         </span>
       </div>
-      <div className="p-3.5">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
         <p className="mb-2 px-1 text-sm text-apagado">Mais recentes primeiro</p>
         {semPastas ? (
           pastas[0] && lista(pastas[0].itens)
@@ -133,13 +134,7 @@ export function ArvoreProcesso({
           <span>{nup}</span>
           <span className="ml-auto font-sans text-xs font-medium text-apagado">raiz</span>
         </Link>
-        <a href="#andamento" className="mt-1 flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-marca-escura hover:bg-linha-2">
-          <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="9" cy="9" r="5.5" />
-            <path d="m13.5 13.5 4 4" />
-          </svg>
-          Consultar andamento
-        </a>
+        <AbrirAndamento />
       </div>
     </nav>
   );
