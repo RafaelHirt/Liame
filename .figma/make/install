@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")/../../docs/figma-ux/.demo"
+exec pnpm install --frozen-lockfile
