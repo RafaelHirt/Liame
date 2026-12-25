@@ -8,6 +8,7 @@ import { Client } from "pg";
 test.skip(!process.env.E2E_SUPABASE, "requer Supabase local em execução (npx supabase start)");
 
 const SENHA = "LiameDemo2026"; // senha FICTÍCIA do seed local
+const GEMOD_JULIANA = "60000000-0000-4000-8000-000000000003"; // área fictícia do seed
 
 async function banco<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
   const c = new Client({ connectionString: process.env.DATABASE_URL });
@@ -73,20 +74,26 @@ test("pacote UX: abas de Processos, menu curto, documento ampliado e Imprimir / 
   const abas = page.getByRole("navigation", { name: "Seções de processos" });
   await expect(abas.getByRole("link", { name: "Controle de Processos" })).toHaveAttribute("aria-current", "page");
   await expect(abas.getByRole("link", { name: "Pesquisa" })).toHaveCount(0);
-  const como = new URL(page.url()).searchParams.get("como");
+  // S3 (auditoria do PR #25): com uma área escolhida de fato, a troca de aba a mantém.
+  await page.goto(`/processos?como=${GEMOD_JULIANA}`);
   await abas.getByRole("link", { name: "Retorno programado" }).click();
-  await expect(page).toHaveURL(/\/retornos/);
-  if (como) expect(new URL(page.url()).searchParams.get("como")).toBe(como); // mantém a área em uso
+  await expect(page).toHaveURL(new RegExp(`/retornos\\?(.*&)?como=${GEMOD_JULIANA}`));
+  await abas.getByRole("link", { name: "Acompanhamento especial" }).click();
+  await expect(page).toHaveURL(new RegExp(`/acompanhamento\\?(.*&)?como=${GEMOD_JULIANA}`));
   await expect(menu.getByRole("link", { name: "Processos", exact: true })).toHaveAttribute("aria-current", "page");
   await abas.getByRole("link", { name: "Controle de Processos" }).click();
 
   // Menu curto: fica só o botão; a escolha vale depois de recarregar.
+  await expect(page.getByTestId("botao-menu")).toHaveAttribute("aria-expanded", "true");
   await page.getByTestId("botao-menu").click();
   await expect(menu).toBeHidden();
+  await expect(page.getByTestId("botao-menu")).toHaveAttribute("aria-expanded", "false");
   await page.reload();
   await expect(page.getByRole("navigation", { name: "Principal" })).toBeHidden();
+  await expect(page.getByTestId("botao-menu")).toHaveAttribute("aria-expanded", "false");
   await page.getByTestId("botao-menu").click();
   await expect(page.getByRole("navigation", { name: "Principal" })).toBeVisible();
+  await expect(page.getByTestId("botao-menu")).toHaveAttribute("aria-expanded", "true");
 
   // Documento: Ampliar abre o painel grande; Fechar e Esc voltam.
   await page.locator("[data-nup] a").first().click();
@@ -94,11 +101,23 @@ test("pacote UX: abas de Processos, menu curto, documento ampliado e Imprimir / 
   await page.getByTestId("ampliar-documento").click();
   await expect(page.getByTestId("documento-ampliado")).toBeVisible();
   await expect(page.getByTestId("documento-ampliado").getByTestId("texto-documento")).toBeVisible();
+  // I1 (auditoria do PR #25): o Tab não sai do painel; ao fechar, o foco volta ao "Ampliar".
+  const ampliado = page.getByTestId("documento-ampliado");
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("Tab");
+    expect(await ampliado.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  }
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("Shift+Tab");
+    expect(await ampliado.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  }
   await page.getByTestId("fechar-documento").click();
   await expect(page.getByTestId("documento-ampliado")).toHaveCount(0);
+  await expect(page.getByTestId("ampliar-documento")).toBeFocused();
   await page.getByTestId("ampliar-documento").click();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("documento-ampliado")).toHaveCount(0);
+  await expect(page.getByTestId("ampliar-documento")).toBeFocused();
 
   // Imprimir / PDF: a impressão leva só a folha do documento (sem menu, árvore ou andamento).
   await page.evaluate(() => {
@@ -117,6 +136,62 @@ test("pacote UX: abas de Processos, menu curto, documento ampliado e Imprimir / 
   expect(impresso).not.toContain("Andamento do processo");
   await expect(page.locator("body")).toHaveAttribute("data-impresso-com", "documento");
   await expect(page.locator("#area-impressao")).toHaveCount(0); // limpa depois de imprimir
+
+  // S2: se a impressão falhar, a área temporária sai do mesmo jeito.
+  await page.evaluate(() => {
+    window.print = () => {
+      throw new Error("impressão indisponível (teste)");
+    };
+  });
+  await page.getByTestId("imprimir-documento").click();
+  await expect(page.locator("#area-impressao")).toHaveCount(0);
+  await expect(page.locator("body")).not.toHaveAttribute("data-imprimir", /.+/);
+});
+
+// I2 (auditoria do PR #25): o PDF de verdade, gerado pelo Chromium com as regras de impressão.
+// Documento longo (várias páginas), impresso normal e ampliado: todas as linhas aparecem, da
+// primeira à última, e nada da tela (menu, árvore, andamento, ações) entra.
+test("Imprimir / PDF de documento longo: várias páginas, sem cortes e só a folha, normal e ampliado", async ({ page }) => {
+  test.setTimeout(120_000);
+  await entrar(page, "juliana@hmtj.liame.test");
+  const assunto = `Documento longo ${Date.now() % 100000} (fictício)`;
+  const linhas = Array.from({ length: 140 }, (_, i) => `Parágrafo fictício número ${String(i + 1).padStart(3, "0")} do documento longo de teste.`);
+  await page.goto(`/processos/novo?como=${GEMOD_JULIANA}`);
+  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
+  await page.getByLabel("Assunto").fill(assunto);
+  await page.getByLabel("Texto do documento").fill(linhas.join("\n"));
+  await page.getByLabel("Prazo em dias").fill("5");
+  await page.getByRole("button", { name: "Iniciar processo" }).click();
+  await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
+  await expect(page.getByTestId("texto-documento")).toContainText("número 140");
+
+  const { getDocumentProxy, extractText } = await import("unpdf");
+  async function pdfImpresso() {
+    // Prepara a impressão como o botão faz, sem abrir a janela; o PDF sai com as regras de @media print.
+    await page.evaluate(() => {
+      window.print = () => {};
+    });
+    await page.getByTestId("imprimir-documento").click();
+    await expect(page.locator("#area-impressao")).toHaveCount(1);
+    const bytes = await page.pdf({ format: "A4", printBackground: true });
+    await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+    await expect(page.locator("#area-impressao")).toHaveCount(0);
+    const { totalPages, text } = await extractText(await getDocumentProxy(new Uint8Array(bytes)), { mergePages: true });
+    return { paginas: totalPages, texto: text.replace(/\s+/g, " ") };
+  }
+
+  for (const modo of ["normal", "ampliado"] as const) {
+    if (modo === "ampliado") {
+      await page.getByTestId("ampliar-documento").click();
+      await expect(page.getByTestId("documento-ampliado")).toBeVisible();
+    }
+    const { paginas, texto } = await pdfImpresso();
+    expect(paginas, modo).toBeGreaterThanOrEqual(3);
+    for (const linha of linhas) expect(texto, `${modo}: ${linha}`).toContain(linha);
+    for (const fora of ["Árvore do processo", "Andamento do processo", "Controle de Processos", "Imprimir / PDF", "Ampliar"]) {
+      expect(texto, `${modo}: ${fora}`).not.toContain(fora);
+    }
+  }
 });
 
 test("auditoria do PR #24: 41 documentos reais em pastas, navegação, pasta fechada à mão e registro de acesso", async ({ page }) => {

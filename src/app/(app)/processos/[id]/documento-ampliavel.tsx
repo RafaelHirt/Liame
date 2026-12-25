@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /**
  * Cartão do documento. "Ampliar" abre o mesmo documento num painel grande por cima da página
@@ -9,9 +9,35 @@ import { useEffect, useState, type ReactNode } from "react";
  */
 export function DocumentoAmpliavel({ cabecalho, children }: { cabecalho: ReactNode | null; children: ReactNode }) {
   const [aberto, setAberto] = useState(false);
+  const painel = useRef<HTMLElement>(null);
+  const ampliar = useRef<HTMLButtonElement>(null);
+  const jaAbriu = useRef(false);
   useEffect(() => {
-    if (!aberto) return;
-    const tecla = (e: KeyboardEvent) => e.key === "Escape" && setAberto(false);
+    if (!aberto) {
+      // I1 (auditoria do PR #25): ao fechar, o foco volta ao "Ampliar".
+      if (jaAbriu.current) ampliar.current?.focus();
+      return;
+    }
+    jaAbriu.current = true;
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return setAberto(false);
+      if (e.key !== "Tab" || !painel.current) return;
+      // I1: com o painel aberto, o Tab circula só dentro dele (nada atrás do documento).
+      const focaveis = Array.from(
+        painel.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])'),
+      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+      if (focaveis.length === 0) return e.preventDefault();
+      const primeiro = focaveis[0]!;
+      const ultimo = focaveis[focaveis.length - 1]!;
+      const dentro = painel.current.contains(document.activeElement);
+      if (e.shiftKey && (document.activeElement === primeiro || !dentro)) {
+        e.preventDefault();
+        ultimo.focus();
+      } else if (!e.shiftKey && (document.activeElement === ultimo || !dentro)) {
+        e.preventDefault();
+        primeiro.focus();
+      }
+    };
     const antes = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     document.addEventListener("keydown", tecla);
@@ -36,13 +62,19 @@ export function DocumentoAmpliavel({ cabecalho, children }: { cabecalho: ReactNo
       window.removeEventListener("afterprint", limpar);
     };
     window.addEventListener("afterprint", limpar);
-    window.print();
+    try {
+      window.print();
+    } catch (erro) {
+      limpar(); // S2: a área temporária sai mesmo se a impressão falhar
+      throw erro;
+    }
   };
   const botao = "inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-linha bg-cartao px-3.5 text-sm font-semibold text-tinta hover:bg-linha-2";
   return (
     <>
       {aberto && <div className="fixed inset-0 z-40 bg-[#102822]/55" onClick={() => setAberto(false)} aria-hidden="true" />}
       <section
+        ref={painel}
         id="documento"
         role={aberto ? "dialog" : undefined}
         aria-modal={aberto || undefined}
@@ -69,7 +101,7 @@ export function DocumentoAmpliavel({ cabecalho, children }: { cabecalho: ReactNo
                 Fechar
               </button>
             ) : (
-              <button type="button" onClick={() => setAberto(true)} className={botao} data-testid="ampliar-documento">
+              <button type="button" ref={ampliar} onClick={() => setAberto(true)} className={botao} data-testid="ampliar-documento">
                 <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5" /></svg>
                 Ampliar
               </button>

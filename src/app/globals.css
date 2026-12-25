@@ -58,6 +58,7 @@ body {
     display: block !important;
   }
   body[data-imprimir] {
+    overflow: visible !important; /* documento ampliado trava a rolagem; a impressão não pode cortar */
     background: #fff !important;
   }
 }
