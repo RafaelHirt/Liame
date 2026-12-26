@@ -109,6 +109,7 @@ const POR_MOTIVO: Record<string, string> = {
   implantacao_incompleta: "A implantação ainda tem itens obrigatórios pendentes. Confira o painel antes de ativar.",
   pedido_respondido: "Este pedido já foi respondido.",
   nao_encontrado: "Registro não encontrado. Recarregue a página.",
+  ideia_sem_situacao: "Falta dizer se a ideia foi feita ou volta para a lista. Tente o check de novo.",
   // Fase 2.5b1 · funil de implantação
   organograma_dex: "A Diretoria Executiva fica no topo do Corporativo: não fica abaixo de outra caixa.",
   cnpj_invalido: "CNPJ inválido. Confira os 14 números.",

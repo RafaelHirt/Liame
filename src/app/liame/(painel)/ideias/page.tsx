@@ -2,35 +2,61 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Formulario } from "@/components/formulario";
-import { Cabecalho, Carregando, Cartao, estiloCampo, Selo, Vazio } from "@/components/ui";
-import { CATEGORIAS_IDEIA } from "@/lib/ideias";
+import { Cabecalho, Carregando, Cartao, estiloBotaoSecundario, estiloCampo, Selo, Vazio } from "@/components/ui";
+import { formatarData } from "@/lib/formato";
+import { CATEGORIAS_IDEIA, POR_PAGINA_IDEIAS } from "@/lib/ideias";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
 import { criarClienteServidor } from "@/lib/supabase/server";
-import { criarIdeia, marcarIdeia } from "./actions";
+import { criarIdeia } from "./actions";
+import { LinhaIdeia } from "./check";
 
 export const metadata: Metadata = { title: "Caixa de Ideias · Ambiente Liame" };
 
-type Ideia = { id: string; categoria: string; titulo: string; detalhe: string | null; criada_em: string; implementada_em: string | null };
-
-const data = (iso: string) => new Date(iso).toLocaleDateString("pt-BR");
+type Ideia = {
+  id: string;
+  categoria: string;
+  titulo: string;
+  detalhe: string | null;
+  criada_em: string;
+  implementada_em: string | null;
+  implementada_por_nome: string | null;
+};
+const COLUNAS = "id, categoria, titulo, detalhe, criada_em, implementada_em, implementada_por_nome";
 
 async function Conteudo({ busca }: { busca: Promise<Record<string, string | string[] | undefined>> }) {
   await obterSessaoLiame();
-  const feitas = (await busca).aba === "feitas";
+  const b = await busca;
+  const feitas = b.aba === "feitas";
+  const pagina = Math.max(1, Math.min(10_000, Number.parseInt(typeof b.pagina === "string" ? b.pagina : "1", 10) || 1));
   const supabase = await criarClienteServidor();
+  // Página no banco (50 por vez, ordem estável por data e id): nada fica fora do alcance pelo
+  // limite de linhas da API. Uma linha a mais diz se há próxima página.
+  const de = (pagina - 1) * POR_PAGINA_IDEIAS;
+  const consulta = feitas
+    ? supabase.from("ideia").select(COLUNAS).not("implementada_em", "is", null).order("implementada_em", { ascending: false })
+    : supabase.from("ideia").select(COLUNAS).is("implementada_em", null).order("criada_em", { ascending: false });
   const [lista, abertas, implementadas] = await Promise.all([
-    feitas
-      ? supabase.from("ideia").select("id, categoria, titulo, detalhe, criada_em, implementada_em").not("implementada_em", "is", null).order("implementada_em", { ascending: false })
-      : supabase.from("ideia").select("id, categoria, titulo, detalhe, criada_em, implementada_em").is("implementada_em", null).order("criada_em", { ascending: false }),
+    consulta.order("id", { ascending: false }).range(de, de + POR_PAGINA_IDEIAS),
     supabase.from("ideia").select("id", { count: "exact", head: true }).is("implementada_em", null),
     supabase.from("ideia").select("id", { count: "exact", head: true }).not("implementada_em", "is", null),
   ]);
   if (lista.error) throw new Error("Não foi possível carregar a Caixa de Ideias.");
-  const ideias = (lista.data ?? []) as Ideia[];
+  const linhas = (lista.data ?? []) as Ideia[];
+  const temProxima = linhas.length > POR_PAGINA_IDEIAS;
+  const ideias = linhas.slice(0, POR_PAGINA_IDEIAS);
+  // Contagem que falhou não vira zero: mostra um traço, e a lista continua.
+  const contagem = (r: { count: number | null; error: unknown }) => (r.error || r.count === null ? null : r.count);
   const abas = [
-    { href: "/liame/ideias" as const, rotulo: "Ideias", n: abertas.count ?? 0, ativa: !feitas },
-    { href: "/liame/ideias?aba=feitas" as const, rotulo: "Já implementado", n: implementadas.count ?? 0, ativa: feitas },
-  ];
+    { href: "/liame/ideias", rotulo: "Ideias", n: contagem(abertas), ativa: !feitas },
+    { href: "/liame/ideias?aba=feitas", rotulo: "Já implementado", n: contagem(implementadas), ativa: feitas },
+  ] as const;
+  const link = (p: number) => {
+    const s = new URLSearchParams();
+    if (feitas) s.set("aba", "feitas");
+    if (p > 1) s.set("pagina", String(p));
+    const t = s.toString();
+    return (t ? `/liame/ideias?${t}` : "/liame/ideias") as `/liame/ideias${string}`;
+  };
 
   return (
     <>
@@ -67,41 +93,46 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
             aria-current={a.ativa ? "page" : undefined}
             className="-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 border-transparent px-3.5 text-sm font-semibold text-apagado hover:text-tinta aria-[current=page]:border-marca aria-[current=page]:text-marca-escura"
           >
-            {a.rotulo} <span className="rounded-full bg-papel px-2 py-0.5 text-xs">{a.n}</span>
+            {a.rotulo}{" "}
+            <span className="rounded-full bg-papel px-2 py-0.5 text-xs" title={a.n === null ? "Contagem indisponível no momento" : undefined} data-testid="contagem-ideias">
+              {a.n === null ? "–" : a.n.toLocaleString("pt-BR")}
+            </span>
           </Link>
         ))}
       </nav>
 
       <Cartao>
         {ideias.length === 0 ? (
-          <Vazio>{feitas ? "Nada implementado ainda." : "Nenhuma ideia aberta. Anote a próxima acima."}</Vazio>
+          <Vazio>{pagina > 1 ? "Não há ideias nesta página." : feitas ? "Nada implementado ainda." : "Nenhuma ideia aberta. Anote a próxima acima."}</Vazio>
         ) : (
           <ul className="-my-2 divide-y divide-linha-2" data-testid="ideias">
             {ideias.map((i) => (
-              <li key={i.id} className="flex items-start gap-3 py-3">
-                <form action={marcarIdeia}>
-                  <input type="hidden" name="id" value={i.id} />
-                  <input type="hidden" name="implementada" value={feitas ? "nao" : "sim"} />
-                  <button
-                    type="submit"
-                    aria-label={feitas ? `Voltar para as ideias: ${i.titulo}` : `Marcar como feita: ${i.titulo}`}
-                    title={feitas ? "Voltar para as ideias" : "Marcar como feita"}
-                    className={`mt-0.5 grid size-6 place-items-center rounded-md border text-sm ${feitas ? "border-marca bg-marca text-white" : "border-linha bg-cartao text-transparent hover:border-marca hover:text-marca"}`}
-                  >
-                    ✓
-                  </button>
-                </form>
-                <div className="min-w-0 flex-1">
-                  <p className={`font-medium ${feitas ? "text-tinta-2" : ""}`}>{i.titulo}</p>
-                  {i.detalhe && <p className="mt-0.5 whitespace-pre-line text-sm text-apagado">{i.detalhe}</p>}
-                  <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-apagado">
-                    <Selo>{CATEGORIAS_IDEIA[i.categoria] ?? i.categoria}</Selo>
-                    {feitas && i.implementada_em ? `Implementado em ${data(i.implementada_em)} · anotada em ${data(i.criada_em)}` : `Anotada em ${data(i.criada_em)}`}
-                  </p>
-                </div>
-              </li>
+              <LinhaIdeia key={i.id} id={i.id} titulo={i.titulo} feita={feitas}>
+                <p className={`font-medium ${feitas ? "text-tinta-2" : ""}`}>{i.titulo}</p>
+                {i.detalhe && <p className="mt-0.5 whitespace-pre-line text-sm text-apagado">{i.detalhe}</p>}
+                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-apagado">
+                  <Selo>{CATEGORIAS_IDEIA[i.categoria] ?? i.categoria}</Selo>
+                  {feitas && i.implementada_em
+                    ? `Implementado em ${formatarData(i.implementada_em)}${i.implementada_por_nome ? ` por ${i.implementada_por_nome}` : ""} · anotada em ${formatarData(i.criada_em)}`
+                    : `Anotada em ${formatarData(i.criada_em)}`}
+                </p>
+              </LinhaIdeia>
             ))}
           </ul>
+        )}
+        {(pagina > 1 || temProxima) && (
+          <nav aria-label="Páginas" className="-mx-5 -mb-5 mt-4 flex justify-end gap-2 border-t border-linha-2 px-5 py-3">
+            {pagina > 1 && (
+              <Link href={link(pagina - 1)} className={estiloBotaoSecundario}>
+                Mais recentes
+              </Link>
+            )}
+            {temProxima && (
+              <Link href={link(pagina + 1)} className={estiloBotaoSecundario}>
+                Mais antigas
+              </Link>
+            )}
+          </nav>
         )}
       </Cartao>
     </>

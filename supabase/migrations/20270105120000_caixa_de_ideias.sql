@@ -12,12 +12,14 @@ create table public.ideia (
   criada_por uuid references auth.users (id) on delete set null,
   criada_em timestamptz not null default now(),
   implementada_em timestamptz,
-  implementada_por uuid references auth.users (id) on delete set null
+  implementada_por uuid references auth.users (id) on delete set null,
+  -- Nome de quem deu o check, guardado no momento (a equipe não lê equipe_liame diretamente).
+  implementada_por_nome text
 );
 comment on table public.ideia is
   'Caixa de Ideias da equipe Liame. Aberta: implementada_em nulo. Já implementado: com data.';
-create index ideia_abertas on public.ideia (criada_em desc) where implementada_em is null;
-create index ideia_feitas on public.ideia (implementada_em desc) where implementada_em is not null;
+create index ideia_abertas on public.ideia (criada_em desc, id desc) where implementada_em is null;
+create index ideia_feitas on public.ideia (implementada_em desc, id desc) where implementada_em is not null;
 
 alter table public.ideia enable row level security;
 create policy ideia_ler on public.ideia for select to authenticated using (privado.e_equipe_liame());
@@ -54,9 +56,20 @@ begin
   if not privado.e_equipe_liame() then
     raise exception 'Só a equipe Liame' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
   end if;
+  if p_implementada is null then
+    raise exception 'Informe se a ideia foi implementada' using errcode = 'null_value_not_allowed', hint = 'ideia_sem_situacao';
+  end if;
+  -- Check repetido não muda data nem autor; desmarcar limpa os três.
   update public.ideia
      set implementada_em = case when p_implementada then coalesce(implementada_em, now()) end,
-         implementada_por = case when p_implementada then coalesce(implementada_por, (select auth.uid())) end
+         implementada_por_nome = case when p_implementada then
+           case when implementada_em is null
+                then (select e.nome from public.equipe_liame e where e.user_id = (select auth.uid()))
+                else implementada_por_nome end
+         end,
+         implementada_por = case when p_implementada then
+           case when implementada_em is null then (select auth.uid()) else implementada_por end
+         end
    where id = p_ideia;
   if not found then
     raise exception 'Ideia não encontrada' using errcode = 'no_data_found', hint = 'nao_encontrado';

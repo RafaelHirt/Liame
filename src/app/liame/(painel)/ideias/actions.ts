@@ -27,15 +27,18 @@ export async function criarIdeia(_: EstadoForm, dados: FormData): Promise<Estado
   return { ok: true, mensagem: "Ideia anotada." };
 }
 
-/** Check: a ideia vai para "Já implementado"; desmarcar devolve à lista. */
-export async function marcarIdeia(dados: FormData): Promise<void> {
+const FALHA_CHECK = "Não foi possível atualizar a ideia. Tente novamente.";
+
+/** Check: a ideia vai para "Já implementado"; desmarcar devolve à lista. Falha volta como mensagem na própria linha. */
+export async function marcarIdeia(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
   await obterSessaoLiame();
   const r = z
     .object({ id: z.uuid(), implementada: z.enum(["sim", "nao"]) })
     .safeParse({ id: dados.get("id"), implementada: dados.get("implementada") });
-  if (!r.success) return;
+  if (!r.success) return { mensagem: FALHA_CHECK };
   const supabase = await criarClienteServidor();
   const { error } = await supabase.rpc("marcar_ideia", { p_ideia: r.data.id, p_implementada: r.data.implementada === "sim" });
-  if (error) throw new Error(mensagemDeErro(error));
+  if (error) return { mensagem: error.hint === "sem_permissao" ? mensagemDeErro(error) : FALHA_CHECK };
   refresh();
+  return { ok: true };
 }

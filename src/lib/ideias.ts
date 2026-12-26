@@ -6,3 +6,6 @@ export const CATEGORIAS_IDEIA: Record<string, string> = {
   correcao: "Correção",
   seguranca: "Segurança",
 };
+
+/** Ideias por página (a página é feita no banco: nenhuma fica fora do alcance da tela). */
+export const POR_PAGINA_IDEIAS = 50;

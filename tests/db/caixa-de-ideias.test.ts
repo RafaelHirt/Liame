@@ -7,6 +7,8 @@ import { ID, conectar } from "./helpers";
 
 const EQUIPE = "50000000-0000-4000-8000-000000000009"; // implantacao@liame.test (seed)
 const MARTA = ID.usuario.marta; // administração da HMTJ: não é da equipe
+const NOME_EQUIPE = "Equipe de Implantação (fictícia)";
+const OUTRA = "5f000000-0000-4000-8000-0000000000a1"; // outra pessoa da equipe, criada no teste
 
 let c: Client;
 beforeAll(async () => {
@@ -42,17 +44,35 @@ describe("Caixa de Ideias", () => {
         { titulo: "Exportar o Controle em planilha", categoria: "funcionalidade", implementada_em: null },
       ]);
 
-      // Check: vai para "Já implementado", com quem e quando; repetir o check não muda a data.
+      // Check: vai para "Já implementado", com quem (id e nome guardado) e quando.
       await c.query("select public.marcar_ideia($1, true)", [id]);
-      const feita = (await c.query("select implementada_em, implementada_por from ideia where id = $1", [id])).rows[0]!;
+      const feita = (await c.query("select implementada_em, implementada_por, implementada_por_nome from ideia where id = $1", [id])).rows[0]!;
       expect(feita.implementada_por).toBe(EQUIPE);
       expect(feita.implementada_em).not.toBeNull();
+      expect(feita.implementada_por_nome).toBe(NOME_EQUIPE);
+
+      // Check repetido (I3 do PR #31): now() é fixo dentro da transação, então a preparação põe uma
+      // data antiga conhecida; outra pessoa da equipe repete o check e nada muda (data, autor, nome).
+      await c.query("reset role");
+      await c.query("update ideia set implementada_em = '2026-01-02 10:00:00-03' where id = $1", [id]);
+      await c.query("insert into auth.users (id, email, aud, role) values ($1, 'outra.ideias@liame.test', 'authenticated', 'authenticated')", [OUTRA]);
+      await c.query("insert into public.equipe_liame (user_id, nome) values ($1, 'Outra Pessoa da Equipe (fictícia)')", [OUTRA]);
+      await como(OUTRA, "aal2");
       await c.query("select public.marcar_ideia($1, true)", [id]);
-      expect((await c.query("select implementada_em from ideia where id = $1", [id])).rows[0]!.implementada_em).toEqual(feita.implementada_em);
+      const repetida = (await c.query("select implementada_em, implementada_por, implementada_por_nome from ideia where id = $1", [id])).rows[0]!;
+      expect((repetida.implementada_em as Date).toISOString()).toBe("2026-01-02T13:00:00.000Z");
+      expect(repetida.implementada_por).toBe(EQUIPE);
+      expect(repetida.implementada_por_nome).toBe(NOME_EQUIPE);
+      await expect(tenta("select public.marcar_ideia($1, null)", [id])).rejects.toMatchObject({ hint: "ideia_sem_situacao" });
+      await como(EQUIPE, "aal2");
 
       // Desmarcar devolve à lista de ideias.
       await c.query("select public.marcar_ideia($1, false)", [id]);
-      expect((await c.query("select implementada_em, implementada_por from ideia where id = $1", [id])).rows[0]).toEqual({ implementada_em: null, implementada_por: null });
+      expect((await c.query("select implementada_em, implementada_por, implementada_por_nome from ideia where id = $1", [id])).rows[0]).toEqual({
+        implementada_em: null,
+        implementada_por: null,
+        implementada_por_nome: null,
+      });
 
       // Validações do banco.
       await expect(tenta("select public.criar_ideia('ab')")).rejects.toMatchObject({ code: "23514" });

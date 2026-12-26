@@ -82,7 +82,7 @@ test("equipe anota uma ideia, dá o check e ela vai para Já implementado; desma
   await expect(page.getByText(IDEIA)).toHaveCount(0);
   await page.getByRole("link", { name: /Já implementado/ }).click();
   await expect(lista(page)).toContainText(IDEIA);
-  await expect(lista(page)).toContainText("Implementado em");
+  await expect(lista(page)).toContainText("por Equipe das Ideias (fictícia)");
   await page.screenshot({ path: "test-results/telas/53-liame-ja-implementado.png", fullPage: true });
 
   // Desmarcar devolve à lista de ideias.
@@ -90,4 +90,25 @@ test("equipe anota uma ideia, dá o check e ela vai para Já implementado; desma
   await expect(page.getByText(IDEIA)).toHaveCount(0);
   await page.getByRole("link", { name: /^Ideias/ }).click();
   await expect(lista(page)).toContainText(IDEIA);
+
+  // Mais de mil ideias já feitas: contagem exata e a última página alcançável.
+  // 1.105 ideias fictícias já feitas, com datas antigas (ficam depois das recentes). Passa do limite
+  // de 1.000 linhas da API: a página é feita no banco (auditoria do PR #31, I1).
+  await banco(
+    `insert into ideia (titulo, categoria, criada_em, implementada_em, implementada_por, implementada_por_nome)
+     select 'Ideia antiga ${sufixo} nº ' || g, 'melhoria', timestamptz '2020-01-01' + g * interval '1 minute',
+            timestamptz '2020-01-01' + g * interval '1 minute', $1, 'Equipe das Ideias (fictícia)'
+       from generate_series(1, 1105) g`,
+    [userId],
+  );
+  const total = Number((await banco("select count(*)::int as n from ideia where implementada_em is not null"))[0]!.n);
+  const ultima = Math.ceil(total / 50);
+  await page.goto("/liame/ideias?aba=feitas");
+  await expect(page.getByTestId("contagem-ideias").filter({ visible: true }).nth(1)).toHaveText(total.toLocaleString("pt-BR"));
+  await page.goto(`/liame/ideias?aba=feitas&pagina=${ultima}`);
+  await expect(lista(page).locator("li")).toHaveCount(total - 50 * (ultima - 1));
+  // A mais antiga de todas (nº 1) está na última página, e não há "Mais antigas" depois dela.
+  await expect(lista(page).getByText(`Ideia antiga ${sufixo} nº 1`, { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Mais antigas" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Mais recentes" }).filter({ visible: true })).toBeVisible();
 });
