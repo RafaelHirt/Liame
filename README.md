@@ -55,11 +55,13 @@ reserva, é opcional e se cadastra em "Meu segundo fator" (`/liame/seguranca`).
   conferência). Quando o próprio titular faz a troca pela tela, o app acrescenta logo em seguida a
   confirmação "autoria confirmada pelo titular" (`confirmar_autoria_mfa`, com a sessão no segundo
   fator, até 10 minutos depois). Nada é presumido como feito pelo titular.
-- **Perdeu um fator:** entre com o outro, vá em "Meu segundo fator", remova o perdido e cadastre
-  um novo.
-- **Perdeu os dois (recuperação de identidade):** não há recuperação pela tela.
-  1. Outra pessoa da equipe, com acesso ao painel do Supabase (e o próprio segundo fator), confirma
-     a identidade por um canal combinado previamente, nunca só pelo chat ou pelo e-mail que pediu.
+- **Perdeu um autenticador e tem o de reserva:** entre com a reserva, vá em "Meu segundo fator" e
+  remova o perdido. Cadastrar outro de reserva é opcional.
+- **Perdeu o único autenticador (ou todos), e há outra pessoa ativa na equipe:** não há
+  recuperação pela tela.
+  1. A outra pessoa da equipe, com acesso ao painel do Supabase (e o próprio segundo fator),
+     confirma a identidade por um canal combinado previamente, nunca só pelo chat ou pelo e-mail
+     que pediu.
   2. No SQL Editor do painel, numa transação só, declarando quem executa e o motivo (sem isso o
      banco recusa; a justificativa não pode ter dados de saúde):
      ```sql
@@ -73,7 +75,27 @@ reserva, é opcional e se cadastra em "Meu segundo fator" (`/liame/seguranca`).
      O registro mostra "Recuperação administrativa (autor declarado)", com a justificativa.
      Remover pelo botão do painel (Authentication › Users) também fica registrado, mas como
      "autor não comprovado": prefira o SQL acima.
-  3. No próximo acesso a pessoa cadastra os dois fatores de novo.
+  3. No próximo acesso a pessoa cadastra um autenticador de novo.
+- **Perdeu o único autenticador e é o único integrante ativo da equipe:** o procedimento acima
+  recusa que a própria pessoa seja a autora da recuperação. Emergência:
+  1. A identidade é a do dono da conta do Supabase: entrar no painel (supabase.com) com o próprio
+     login e o segundo fator da conta do Supabase. Sem esse acesso, não há recuperação.
+  2. No SQL Editor, numa transação só, apagar os fatores, encerrar as sessões e deixar o registro
+     complementar com a justificativa (sem dados de saúde):
+     ```sql
+     begin;
+     delete from auth.mfa_factors where user_id = '<id da sua conta>';
+     delete from auth.sessions where user_id = '<id da sua conta>';
+     insert into public.registro_administrativo
+       (autor, autor_tipo, operacao, alvo_tabela, alvo_id, justificativa, afetado, origem, autoria)
+     values ('<id da sua conta>', 'equipe', 'mfa.recuperacao_emergencial', 'auth.users', '<id da sua conta>',
+             '<motivo, 10 a 500 caracteres>', '<id da sua conta>', 'recuperacao_administrativa', 'declarada');
+     commit;
+     ```
+     A remoção de cada fator aparece como "Fora da aplicação · autor não comprovado", e logo ao lado
+     o evento "Segundo fator · recuperação emergencial (único integrante)", com o autor declarado e
+     a justificativa.
+  3. No próximo acesso, cadastrar um autenticador de novo, e de preferência também o de reserva.
 - **Antes de aplicar a migração no Supabase hospedado** (só com autorização do Rafael): conferir,
   só com leitura, se o projeto permite o gatilho em `auth.mfa_factors`:
   ```sql

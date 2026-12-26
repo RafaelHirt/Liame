@@ -37,23 +37,30 @@ async function Conteudo() {
               </span>
               <span className="flex items-center gap-2">
                 <Selo tom="marca">Ativo</Selo>
-                <ConfirmarAcao
-                  rotulo="Remover"
-                  titulo="Remover autenticador"
-                  alvo={<>Sua conta · {f.nome}</>}
-                  acao={removerFator}
-                  ocultos={{ fator_id: f.id }}
-                  justificativa={false}
-                  consequencias={[
-                    "O código deste autenticador deixa de valer.",
-                    "Em seguida o Liame pede o cadastro de um novo autenticador para continuar.",
-                    "A remoção fica no registro administrativo.",
-                  ]}
-                />
+                {verificados.length > 1 && (
+                  <ConfirmarAcao
+                    rotulo="Remover"
+                    titulo="Remover autenticador"
+                    alvo={<>Sua conta · {f.nome}</>}
+                    acao={removerFator}
+                    ocultos={{ fator_id: f.id }}
+                    justificativa={false}
+                    consequencias={[
+                      "O código deste autenticador deixa de valer.",
+                      "Você continua entrando com o autenticador restante; outro de reserva pode ser cadastrado quando quiser.",
+                      "A remoção fica no registro administrativo.",
+                    ]}
+                  />
+                )}
               </span>
             </li>
           ))}
         </ul>
+        {verificados.length === 1 && (
+          <p className="mt-3 text-xs text-apagado" data-testid="remover-so-com-reserva">
+            Para remover este autenticador, cadastre primeiro um de reserva.
+          </p>
+        )}
         <p className="mt-4 text-xs text-apagado">
           Perdeu o autenticador (ou todos)? A recuperação não é feita pela tela: segue o procedimento de identidade do README (painel do Supabase, confirmação por canal combinado).
         </p>

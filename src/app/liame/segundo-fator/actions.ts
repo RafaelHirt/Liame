@@ -26,9 +26,14 @@ export async function iniciarCadastro(_: EstadoCadastro, dados: FormData): Promi
   if (!nome.success) return { etapa: "nome", mensagem: nome.error.issues[0]?.message };
   const supabase = await exigirEquipe();
   // Cadastros iniciados e não confirmados ficam pendentes no Auth: descarta antes de começar outro.
-  const { data: lista } = await supabase.auth.mfa.listFactors();
+  // Se a limpeza falhar, avisa isso (e não "troque o nome"); os fatores verificados não são tocados.
+  const LIMPEZA_FALHOU = "Não foi possível descartar um cadastro anterior não concluído. Tente de novo em instantes.";
+  const { data: lista, error: erroLista } = await supabase.auth.mfa.listFactors();
+  if (erroLista) return { etapa: "nome", mensagem: LIMPEZA_FALHOU };
   for (const f of lista?.all ?? []) {
-    if (f.factor_type === "totp" && f.status !== "verified") await supabase.auth.mfa.unenroll({ factorId: f.id });
+    if (f.factor_type !== "totp" || f.status === "verified") continue;
+    const { error: erroLimpeza } = await supabase.auth.mfa.unenroll({ factorId: f.id });
+    if (erroLimpeza) return { etapa: "nome", mensagem: LIMPEZA_FALHOU };
   }
   const { data, error } = await supabase.auth.mfa.enroll({
     factorType: "totp",

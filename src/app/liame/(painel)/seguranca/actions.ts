@@ -8,8 +8,8 @@ import { confirmarAutoriaMfa, sincronizarRegistroMfa } from "@/lib/registro-mfa"
 import { criarClienteServidor } from "@/lib/supabase/server";
 
 /**
- * Remove um fator (ex.: celular perdido). Só com a sessão no segundo fator e restando outro fator:
- * em seguida a tela pede o cadastro do novo. A remoção fica no registro administrativo.
+ * Remove um fator (ex.: celular perdido). Só com a sessão no segundo fator e restando outro fator
+ * (a tela nem oferece o botão com um só). A remoção fica no registro administrativo.
  */
 export async function removerFator(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
   const s = await obterSessaoLiame();
@@ -18,7 +18,7 @@ export async function removerFator(_: EstadoForm, dados: FormData): Promise<Esta
   const verificados = s.fatores.filter((f) => f.verificado);
   const fator = verificados.find((f) => f.id === id.data);
   if (!fator) return { mensagem: "Fator não encontrado." };
-  if (verificados.length <= 1) return { mensagem: "Este é o único fator: cadastre outro antes de remover." };
+  if (verificados.length <= 1) return { mensagem: "Este é o único autenticador: cadastre um de reserva antes de remover." };
   const supabase = await criarClienteServidor();
   const { error } = await supabase.auth.mfa.unenroll({ factorId: fator.id });
   if (error) return { mensagem: "Não foi possível remover o fator. Tente de novo." };
