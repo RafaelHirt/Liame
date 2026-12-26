@@ -159,13 +159,23 @@ describe("regra única de resolução (seção 2)", () => {
         [HMTJ, HEAL])).map((r) => r.id as string);
       await dono("update area set ligada_a_id = $1 where id = $2", [A.HEAL_GEFIN, ids[0]]);
       for (let i = 1; i < 20; i++) await dono("update area set ligada_a_id = $1 where id = $2", [ids[i - 1], ids[i]]);
+      // Uma chamada só resolve as 300 caixas (o que o teste garante). O limite de tempo é uma
+      // proteção contra regressão grosseira (ex.: uma consulta por caixa); a máquina do CI do
+      // GitHub é mais lenta e varia (3,1 s a 3,6 s nas últimas execuções), então lá a folga é maior.
+      const limite = process.env.CI ? 10_000 : 3000;
       const inicio = Date.now();
       const r = await resolver(ids);
-      expect(Date.now() - inicio).toBeLessThan(3000);
-      expect(r[ids[19]]).toEqual({ efetiva: A.HEAL_GEFIN, motivo: "superior" });
-      expect(r[ids[299]]).toEqual({ efetiva: A.HEAL_DIR, motivo: "diretoria" });
+      expect(Date.now() - inicio).toBeLessThan(limite);
+      // Todas as 300 voltam, cada uma com o destino certo: as 20 encadeadas sobem até a GEFIN; as
+      // outras 280, soltas, vão para a diretoria.
+      expect(Object.keys(r)).toHaveLength(300);
+      ids.forEach((id, i) =>
+        expect(r[id], `caixa ${i}`).toEqual(i < 20 ? { efetiva: A.HEAL_GEFIN, motivo: "superior" } : { efetiva: A.HEAL_DIR, motivo: "diretoria" }),
+      );
     });
-  });
+    // Tempo do próprio Vitest (padrão 5 s): no CI, folga para criar as caixas, consultar (até 10 s)
+    // e desfazer a transação.
+  }, process.env.CI ? 15_000 : undefined);
 });
 
 describe("quem conta como alguém (seção 1)", () => {
