@@ -81,10 +81,16 @@ test("U4: copiar o link do processo copia o endereço sem a área de quem copiou
   await page.locator("[data-nup] a").first().click();
   await expect(page.getByTestId("nup")).toBeVisible();
   const id = new URL(page.url()).pathname.split("/").pop();
+  // Pacote Cliente (item 1.8): copiar link e WhatsApp ficam dentro de Compartilhar.
+  await page.getByTestId("compartilhar").click();
   await page.getByTestId("copiar-link").click();
   await expect(page.getByTestId("copiar-link")).toHaveText("Link copiado ✓");
   const copiado = await page.evaluate(() => navigator.clipboard.readText());
   expect(copiado).toBe(`${new URL(page.url()).origin}/processos/${id}`);
+  // WhatsApp: abre wa.me só com o link (nenhum conteúdo do processo).
+  const [aba] = await Promise.all([page.context().waitForEvent("page"), page.getByTestId("whatsapp").click()]);
+  expect(decodeURIComponent(new URL(aba.url()).searchParams.get("text") ?? aba.url())).toContain(`/processos/${id}`);
+  await aba.close();
 
   // Quem recebe o link e não tem acesso (outra entidade) não abre o processo.
   await page.context().clearCookies();
@@ -198,4 +204,11 @@ test("despacho: salvar e excluir minuta não criam documento nem concluem; final
   await form.getByRole("button", { name: "Finalizar despacho" }).click();
   await expect(page.getByRole("status")).toHaveText("Despacho finalizado e incluído no processo.");
   await expect.poll(contar).toEqual({ docs: antes.docs + 1, concluido: false });
+});
+
+test("auditoria do PR #23 (B1): o formulário de login envia por POST, nunca com os campos no endereço", async ({ page }) => {
+  // Sem JavaScript o formulário nem é montado (vem do navegador); com ele, o envio é da Server
+  // Action. method="post" é a defesa a mais para qualquer envio nativo.
+  await page.goto("/login");
+  await expect(page.locator("form", { has: page.getByLabel("Senha") })).toHaveAttribute("method", "post");
 });

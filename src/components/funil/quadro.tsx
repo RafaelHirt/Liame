@@ -608,7 +608,7 @@ export function Quadro({
                       <div className="absolute -bottom-4 left-1/2 z-10 flex -translate-x-1/2 gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
                         <button
                           type="button"
-                          className="min-h-[30px] whitespace-nowrap rounded-md bg-marca px-2 py-1 text-xs font-bold text-white shadow"
+                          className="min-h-[30px] whitespace-nowrap rounded-md bg-marca px-2 py-1 text-xs font-bold text-sobre-forte shadow"
                           onClick={() =>
                             setPedidoPessoa({ caixa: a, pessoa: null })
                           }
@@ -618,7 +618,7 @@ export function Quadro({
                         </button>
                         <button
                           type="button"
-                          className="min-h-[30px] whitespace-nowrap rounded-md bg-marca px-2 py-1 text-xs font-bold text-white shadow"
+                          className="min-h-[30px] whitespace-nowrap rounded-md bg-marca px-2 py-1 text-xs font-bold text-sobre-forte shadow"
                           onClick={() =>
                             setPedidoCaixa({ tipo: "nova", pai: a })
                           }

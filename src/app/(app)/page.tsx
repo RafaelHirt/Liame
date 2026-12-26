@@ -4,7 +4,7 @@ import { RegistrarPerfil } from "@/components/perfil-da-tela";
 import { SeletorAtuacao } from "@/components/atuacao";
 import { Cabecalho, Caminho, Carregando, Cartao, Selo, Vazio } from "@/components/ui";
 import { perfilDeLeitura, perfilEmUso, perfisAtuantes } from "@/lib/atuacao";
-import { alertaPrazo, POR_PAGINA } from "@/lib/caixa";
+import { POR_PAGINA } from "@/lib/caixa";
 import { carregarEstrutura } from "@/lib/estrutura";
 import { formatarData, ROTULO_PAPEL } from "@/lib/formato";
 import { formatarDia, hojeISO, indicadoresDePrazo, restante, resumoAguardando } from "@/lib/prazo";
@@ -218,7 +218,7 @@ async function PendenciasDaArea({ s, perfil, filtro, pagina, caminho }: {
           >
             {filtro
               ? `Nada em “${ROTULO_FILTRO[filtro]}” na sua área agora.`
-              : "Nenhuma pendência na sua área agora. Os processos encaminhados para ela e os retornos que ela pediu aparecem aqui."}
+              : "Nenhuma pendência na sua área agora."}
           </Vazio>
         )}
         {lista.total > POR_PAGINA && (
@@ -245,42 +245,54 @@ async function PendenciasDaArea({ s, perfil, filtro, pagina, caminho }: {
   );
 }
 
-/** Sem área (administração sem área, monitoria): resumo do que o perfil de consulta vê. */
+/**
+ * Sem área (administração sem área, monitoria): os prazos do que o perfil de consulta vê, no
+ * mesmo formato de contadores da área (Pacote Cliente, item 1.10: o Início é igual para todos).
+ */
 async function ResumoConsulta({ s, perfil, caminho }: { s: Sessao; perfil: Perfil; caminho: (p: Perfil) => string }) {
   const hoje = hojeISO();
   const c = await contarAlertas(s.entidade.id, perfil.id, hoje);
-  const alerta = alertaPrazo(c);
   const pesquisa = (filtro?: string) => `/pesquisa?${new URLSearchParams({ como: perfil.id, ...(filtro ? { filtro } : {}) })}`;
-  const numeros: [string, number, string][] = [
-    ["Vencidos", c.vencidos, "text-perigo"],
-    ["Vencem hoje", c.venceHoje, "text-alerta"],
-    ["Próximos 3 dias", c.proximos, "text-alerta"],
+  const numeros: { rotulo: string; n: number; tom: string; ajuda: string }[] = [
+    { rotulo: "Vencidos", n: c.vencidos, tom: "text-perigo", ajuda: "Prazo do órgão antes de hoje" },
+    { rotulo: "Vencem hoje", n: c.venceHoje, tom: "text-alerta", ajuda: "Prazo do órgão hoje" },
+    { rotulo: "Próximos 3 dias", n: c.proximos, tom: "text-alerta", ajuda: "Prazo do órgão de amanhã até daqui a 3 dias" },
   ];
   return (
-    <section className="mb-6 rounded-cartao border border-linha bg-cartao p-5" data-testid="resumo-consulta">
+    <section aria-labelledby="pendencias-titulo" className="mb-6" data-testid="resumo-consulta">
       <RegistrarPerfil id={perfil.id} />
-      <h2 className="mb-1 text-lg font-semibold">Prazos do que você acompanha</h2>
-      <p className="mb-4 text-sm text-apagado">
-        Você está consultando como {ROTULO_PAPEL[perfil.papel].toLowerCase()} ({caminho(perfil)}), sem área: vê os prazos e o
-        andamento, mas não age nos processos.
-      </p>
-      <dl className="mb-4 grid grid-cols-3 gap-3 text-center">
-        {numeros.map(([rotulo, n, tom]) => (
-          <div key={rotulo} className="rounded-lg bg-papel py-3">
-            <dt className="text-xs text-tinta-2">{rotulo}</dt>
-            <dd className={`text-2xl font-semibold ${n > 0 ? tom : "text-apagado"}`}>{n}</dd>
-          </div>
-        ))}
-      </dl>
-      {alerta && <p className="mb-3 text-sm text-tinta-2">{alerta.destaque}</p>}
-      <span className="flex flex-wrap gap-4 text-sm">
-        <Link href={pesquisa("risco")} className="text-marca hover:underline">
-          Ver prazos em risco na Pesquisa
-        </Link>
-        <Link href={pesquisa()} className="text-marca hover:underline">
-          Abrir a Pesquisa
-        </Link>
-      </span>
+      <h2 id="pendencias-titulo" className="mb-3 text-lg font-semibold">
+        Prazos <span className="font-mono text-sm font-normal text-apagado">{caminho(perfil)} · {ROTULO_PAPEL[perfil.papel]}</span>
+      </h2>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <nav aria-label="Prazos" className="rounded-cartao border border-linha bg-cartao p-4">
+          <p className="mb-3 text-[13px] font-semibold uppercase tracking-wide text-tinta-2">Prazos</p>
+          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {numeros.map((x) => (
+              <li key={x.rotulo}>
+                <Link
+                  href={pesquisa("risco")}
+                  aria-label={`${x.rotulo}: ${x.n}. ${x.ajuda}`}
+                  title={x.ajuda}
+                  className="flex h-full min-h-20 flex-col justify-between rounded-lg border border-linha-2 bg-papel px-3 py-2 hover:border-marca"
+                >
+                  <span className="text-xs text-tinta-2">{x.rotulo}</span>
+                  <span className={`text-2xl font-semibold ${x.n > 0 ? x.tom : "text-apagado"}`}>{x.n}</span>
+                </Link>
+              </li>
+            ))}
+            <li>
+              <Link
+                href={pesquisa()}
+                className="flex h-full min-h-20 flex-col justify-between rounded-lg border border-linha-2 bg-papel px-3 py-2 hover:border-marca"
+              >
+                <span className="text-xs text-tinta-2">Pesquisa</span>
+                <span className="text-sm font-semibold text-marca">Abrir ›</span>
+              </Link>
+            </li>
+          </ul>
+        </nav>
+      </div>
     </section>
   );
 }
@@ -303,7 +315,6 @@ async function Conteudo({ busca }: { busca: Promise<BuscaBruta> }) {
       <Cabecalho
         contexto={`${s.entidade.sigla} · ${formatarData(new Date())}`}
         titulo={`Olá, ${s.nome.split(" ")[0]}`}
-        descricao={atuante ? "O que a sua área precisa fazer, quem é responsável e qual é o prazo." : undefined}
       />
       {atuante ? (
         <PendenciasDaArea s={s} perfil={atuante} filtro={filtro} pagina={pagina} caminho={caminho} />

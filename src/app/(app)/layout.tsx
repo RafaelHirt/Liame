@@ -3,6 +3,7 @@ import { BuscaTopo } from "@/components/busca-topo";
 import { Marca } from "@/components/marca";
 import { AbasProcessos } from "@/components/abas-processos";
 import { BotaoMenu } from "@/components/botao-menu";
+import { BotaoTema } from "@/components/botao-tema";
 import { type EntradaDoMenu, ListaNavegacao, Navegacao } from "@/components/navegacao";
 import { type AreaDoMenu, MenuUsuario } from "@/components/menu-usuario";
 import { FaixaTeste } from "@/components/troca/faixa-teste";
@@ -47,6 +48,8 @@ async function Topo() {
       <Suspense fallback={null}>
         <BuscaTopo />
       </Suspense>
+      <div className="flex items-center gap-2">
+      <BotaoTema />
       <MenuUsuario
         nome={s.nome}
         papeis={papeis}
@@ -54,6 +57,7 @@ async function Topo() {
         entidades={s.entidades.length > 1 ? s.entidades.map((e) => ({ id: e.id, sigla: e.sigla, nome: e.nome, situacao: ROTULO_SITUACAO[e.situacao] })) : []}
         entidadeAtual={s.entidade.id}
       />
+      </div>
     </div>
   );
 }

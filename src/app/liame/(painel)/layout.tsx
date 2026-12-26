@@ -22,7 +22,7 @@ async function Topo() {
           <p className="text-sm font-medium" data-testid="liame-usuario">{s.email ?? s.nome}</p>
           <p className="text-xs text-apagado">Equipe Liame · segundo fator ativo</p>
         </div>
-        <span className="grid size-9 place-items-center rounded-full bg-info text-xs font-semibold text-white" aria-hidden="true">
+        <span className="grid size-9 place-items-center rounded-full bg-info text-xs font-semibold text-sobre-forte" aria-hidden="true">
           {iniciais(s.nome)}
         </span>
         {contas !== null && (

@@ -7,7 +7,7 @@ export function FaixaAmbiente() {
     <div
       role="note"
       data-testid="faixa-homologacao"
-      className="nao-imprimir bg-alerta px-4 py-1 text-center text-xs font-medium tracking-wide text-white"
+      className="nao-imprimir bg-[#88510b] px-4 py-1 text-center text-xs font-medium tracking-wide text-white"
     >
       Ambiente de homologação · dados fictícios
     </div>

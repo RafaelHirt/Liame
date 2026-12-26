@@ -40,7 +40,7 @@ import { AcoesProcesso } from "./acoes";
 import type { AreaDestino } from "./destinos";
 import { FerramentasDaArea } from "./ferramentas";
 import { ArvoreProcesso } from "./arvore";
-import { CopiarLink } from "./copiar-link";
+import { Compartilhar } from "./compartilhar";
 import { DocumentoAmpliavel } from "./documento-ampliavel";
 
 export const metadata: Metadata = { title: "Processo" };
@@ -273,7 +273,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
             </p>
           )}
         </div>
-        <CopiarLink processoId={p.id} />
+        <Compartilhar processoId={p.id} />
       </div>
 
       <RegistrarPerfil id={leitura.id} />

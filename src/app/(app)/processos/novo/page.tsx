@@ -96,7 +96,6 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
       <Cabecalho
         contexto={caminhoAtual}
         titulo="Iniciar processo"
-        descricao="Registre o documento recebido do órgão. O Liame gera o número do processo (NUP), calcula o prazo e abre o processo nas áreas."
       />
       <FormNovoProcesso
         acao={autuarProcesso}

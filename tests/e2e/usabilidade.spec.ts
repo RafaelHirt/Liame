@@ -55,9 +55,10 @@ test("Início: contadores da área, lista do contador e volta preservando o cont
 
 test("monitora sem área vê o resumo de consulta no Início, com atalho para a Pesquisa", async ({ page }) => {
   await entrar(page, "bianca@liame.test");
-  await expect(page.getByTestId("resumo-consulta")).toContainText("sem área");
+  // Pacote Cliente (item 1.10): mesmo formato de contadores da área, sem texto de explicação.
+  await expect(page.getByTestId("resumo-consulta")).toContainText("Vencidos");
   await expect(page.getByRole("heading", { name: "Pendências da minha área" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Abrir a Pesquisa" })).toBeVisible();
+  await expect(page.getByTestId("resumo-consulta").getByRole("link", { name: /Pesquisa/ })).toBeVisible();
 });
 
 test("menu lateral mostra itens futuros como \"Em breve\"", async ({ page }) => {
@@ -171,8 +172,8 @@ test("Controle: visão em lista ordenada por prazo, filtro de prazo, e voltar pr
   await expect(page).toHaveURL(/ordem=prazo/);
   await expect(visivel(page, "ordem")).toContainText("Prazo do órgão");
 
-  await page.getByTestId("filtro-prazo").filter({ visible: true }).getByRole("link", { name: "Vencidos" }).click();
-  await expect(page).toHaveURL(/prazo=vencidos/);
+  await page.getByTestId("filtros-caixa").filter({ visible: true }).getByRole("link", { name: /^Vencidos/ }).click();
+  await expect(page).toHaveURL(/filtro=vencidos/);
   const linha = visivel(page, "recebidos").locator("tr", { hasText: METAS });
   await expect(linha).toBeVisible();
   await tela(page, "32-controle-lista");
@@ -181,7 +182,7 @@ test("Controle: visão em lista ordenada por prazo, filtro de prazo, e voltar pr
   await expect(page.getByRole("heading", { name: METAS })).toBeVisible();
   await page.getByTestId("voltar").filter({ visible: true }).click();
   await expect(page).toHaveURL(/\/processos\?/);
-  for (const p of [/visao=lista/, /ordem=prazo/, /prazo=vencidos/]) await expect(page).toHaveURL(p);
+  for (const p of [/visao=lista/, /ordem=prazo/, /filtro=vencidos/]) await expect(page).toHaveURL(p);
 });
 
 test("teclado: cartão do Controle abre com Enter, e a sigla mostra o nome da área ao receber foco", async ({ page }) => {
