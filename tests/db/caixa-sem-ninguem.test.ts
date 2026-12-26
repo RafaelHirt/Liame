@@ -166,10 +166,16 @@ describe("regra única de resolução (seção 2)", () => {
       const inicio = Date.now();
       const r = await resolver(ids);
       expect(Date.now() - inicio).toBeLessThan(limite);
-      expect(r[ids[19]]).toEqual({ efetiva: A.HEAL_GEFIN, motivo: "superior" });
-      expect(r[ids[299]]).toEqual({ efetiva: A.HEAL_DIR, motivo: "diretoria" });
+      // Todas as 300 voltam, cada uma com o destino certo: as 20 encadeadas sobem até a GEFIN; as
+      // outras 280, soltas, vão para a diretoria.
+      expect(Object.keys(r)).toHaveLength(300);
+      ids.forEach((id, i) =>
+        expect(r[id], `caixa ${i}`).toEqual(i < 20 ? { efetiva: A.HEAL_GEFIN, motivo: "superior" } : { efetiva: A.HEAL_DIR, motivo: "diretoria" }),
+      );
     });
-  });
+    // Tempo do próprio Vitest (padrão 5 s): no CI, folga para criar as caixas, consultar (até 10 s)
+    // e desfazer a transação.
+  }, process.env.CI ? 15_000 : undefined);
 });
 
 describe("quem conta como alguém (seção 1)", () => {
