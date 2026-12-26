@@ -159,9 +159,13 @@ describe("regra única de resolução (seção 2)", () => {
         [HMTJ, HEAL])).map((r) => r.id as string);
       await dono("update area set ligada_a_id = $1 where id = $2", [A.HEAL_GEFIN, ids[0]]);
       for (let i = 1; i < 20; i++) await dono("update area set ligada_a_id = $1 where id = $2", [ids[i - 1], ids[i]]);
+      // Uma chamada só resolve as 300 caixas (o que o teste garante). O limite de tempo é uma
+      // proteção contra regressão grosseira (ex.: uma consulta por caixa); a máquina do CI do
+      // GitHub é mais lenta e varia (3,1 s a 3,6 s nas últimas execuções), então lá a folga é maior.
+      const limite = process.env.CI ? 10_000 : 3000;
       const inicio = Date.now();
       const r = await resolver(ids);
-      expect(Date.now() - inicio).toBeLessThan(3000);
+      expect(Date.now() - inicio).toBeLessThan(limite);
       expect(r[ids[19]]).toEqual({ efetiva: A.HEAL_GEFIN, motivo: "superior" });
       expect(r[ids[299]]).toEqual({ efetiva: A.HEAL_DIR, motivo: "diretoria" });
     });
