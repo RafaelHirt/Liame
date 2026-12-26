@@ -1,7 +1,7 @@
 "use client";
 
 import { type FormEvent, type KeyboardEvent, useActionState, useRef, useState, useTransition } from "react";
-import { type CabecalhoOficio, juntarCabecalho, lerCabecalho, mudarCampo, separarCabecalho } from "@/lib/cabecalho-oficio";
+import { type CabecalhoOficio, lerCabecalho, mudarCampo } from "@/lib/cabecalho-oficio";
 import type { ProximaAcao } from "@/lib/proxima-acao";
 import type { EstadoForm } from "@/components/formulario";
 import { estiloBotao, estiloBotaoSecundario, estiloCampo } from "@/components/ui";
@@ -141,7 +141,6 @@ export function AcoesProcesso(props: {
   // diz (minuta reaberta, edição direta no texto) e cada mudança parte do texto atual, então uma
   // edição manual nunca é desfeita por outro campo nem por um modelo (reauditoria do PR #28, I1).
   const [cabecalho, setCabecalho] = useState<CabecalhoOficio>(() => lerCabecalho(base.resposta?.texto ?? props.respostaPadrao, props.orgao));
-  const cabecalhoDoTexto = () => lerCabecalho(textoResposta.current?.value ?? "", props.orgao);
   const alternar = (p: Painel) => {
     setMensagem(null);
     // Ao abrir o encaminhamento, a área a que se deve devolver já vem marcada (só na devolução).
@@ -413,19 +412,17 @@ export function AcoesProcesso(props: {
               processoId={props.processoId}
               perfilId={props.perfilId}
               rotulo="Modelo de ofício de resposta"
-              cabecalho={{
-                corpo: (t) => separarCabecalho(t).corpo,
-                // O modelo troca só o corpo; o topo do texto atual fica literalmente igual.
-                aplicar: (t) => juntarCabecalho(separarCabecalho(textoResposta.current?.value ?? "").linhas, separarCabecalho(t).corpo),
-              }}
+              cabecalho
             />
             <CamposOficio
               valor={cabecalho}
               aoMudar={(m) => {
                 const t = textoResposta.current;
                 if (!t) return;
-                const novo = { ...cabecalhoDoTexto(), ...m };
-                t.value = mudarCampo(t.value, props.orgao, "area" in m ? "area" : "processo", novo);
+                // O estado é o que o campo mostra (o texto digitado o atualiza). Ele diz se há uma
+                // linha do campo para trocar ou se a pessoa está escrevendo uma nova.
+                const novo = { ...cabecalho, ...m };
+                t.value = mudarCampo(t.value, props.orgao, "area" in m ? "area" : "processo", novo, cabecalho);
                 setCabecalho(novo);
               }}
             />

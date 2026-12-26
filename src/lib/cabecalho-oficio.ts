@@ -79,10 +79,19 @@ export function lerCabecalho(texto: string, orgao: string): CabecalhoOficio {
  * primeira linha correspondente, tira só ela se o campo ficou vazio ou acrescenta uma se não havia.
  * Todas as outras linhas do topo, repetidas ou escritas à mão, e o corpo ficam literalmente iguais.
  */
-export function mudarCampo(texto: string, orgao: string, campo: "area" | "processo", c: CabecalhoOficio): string {
+export function mudarCampo(
+  texto: string,
+  orgao: string,
+  campo: "area" | "processo",
+  c: CabecalhoOficio,
+  /** O que o campo mostrava antes. Vazio: a linha do campo já tinha saído (ou nunca existiu), então
+   *  o que a pessoa escreve vira uma linha nova e não toma o lugar de outra linha repetida. */
+  anterior: CabecalhoOficio = lerCabecalho(texto, orgao),
+): string {
   const { linhas, corpo } = separarCabecalho(texto);
-  const [nova] = linhasCabecalho(orgao, campo === "area" ? { ...VAZIO, area: c.area } : { ...c, area: "" });
-  const pos = linhas.findIndex(campo === "area" ? ehArea : ehProcessoDoSistema);
+  const linhaDe = (x: CabecalhoOficio) => linhasCabecalho(orgao, campo === "area" ? { ...VAZIO, area: x.area } : { ...x, area: "" })[0];
+  const nova = linhaDe(c);
+  const pos = linhaDe(anterior) ? linhas.findIndex(campo === "area" ? ehArea : ehProcessoDoSistema) : -1;
   const resultado = [...linhas];
   if (pos >= 0) {
     if (nova) resultado[pos] = nova;

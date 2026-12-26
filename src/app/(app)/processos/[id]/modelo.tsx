@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { estiloBotaoSecundario, estiloCampo } from "@/components/ui";
+import { juntarCabecalho, separarCabecalho } from "@/lib/cabecalho-oficio";
 import { aplicarModelo } from "./ferramentas-actions";
 
 export type OpcaoModelo = { id: string; nome: string; institucional: boolean };
@@ -16,9 +17,9 @@ export function UsarModelo({ modelos, processoId, perfilId, rotulo, cabecalho }:
   processoId: string;
   perfilId: string;
   rotulo: string;
-  /** Ofício ao ente: o cabeçalho (área destinatária, processo no órgão) fica no topo depois do
-   *  modelo, e um texto só com o cabeçalho conta como vazio. */
-  cabecalho?: { corpo: (texto: string) => string; aplicar: (texto: string) => string };
+  /** Ofício ao ente: o topo (área destinatária, processo no órgão) fica literalmente igual e o
+   *  modelo entra só no corpo; um texto só com o topo conta como vazio. */
+  cabecalho?: boolean;
 }) {
   const raiz = useRef<HTMLDivElement>(null);
   // O texto da minuta é o campo "texto" do mesmo formulário.
@@ -34,7 +35,9 @@ export function UsarModelo({ modelos, processoId, perfilId, rotulo, cabecalho }:
   const colocar = (texto: string, versaoId: string) => {
     const t = campo();
     if (!t) return;
-    t.value = cabecalho ? cabecalho.aplicar(texto) : texto;
+    // O topo é separado uma vez, do texto atual; o texto do modelo entra como está, sem ser lido
+    // como cabeçalho (conferência do PR #28, I1).
+    t.value = cabecalho ? juntarCabecalho(separarCabecalho(t.value).linhas, texto) : texto;
     t.focus();
     setVersao(versaoId);
     setPronto(null);
@@ -44,12 +47,14 @@ export function UsarModelo({ modelos, processoId, perfilId, rotulo, cabecalho }:
     const t = campo();
     if (!t || !pronto) return;
     // Ofício ao ente: o modelo entra só no corpo; o cabeçalho fica no topo, uma vez só (I2).
-    const topo = cabecalho ? t.value.length - cabecalho.corpo(t.value).length : 0;
-    const corpo = t.value.slice(topo);
+    const partes = cabecalho ? separarCabecalho(t.value) : { linhas: [], corpo: t.value };
+    const topo = t.value.length - partes.corpo.length;
+    const corpo = partes.corpo;
     const ini = Math.max(0, (t.selectionStart ?? t.value.length) - topo);
     const fim = Math.max(ini, (t.selectionEnd ?? t.value.length) - topo);
     const novoCorpo = corpo.slice(0, ini) + pronto.texto + corpo.slice(fim);
-    t.value = cabecalho ? cabecalho.aplicar(novoCorpo) : novoCorpo;
+    // Junta o topo original ao corpo já pronto, sem ler o corpo de novo como cabeçalho (I1).
+    t.value = cabecalho ? juntarCabecalho(partes.linhas, novoCorpo) : novoCorpo;
     const cursor = t.value.length - (novoCorpo.length - ini - pronto.texto.length);
     t.focus();
     t.setSelectionRange(cursor, cursor);
@@ -62,7 +67,7 @@ export function UsarModelo({ modelos, processoId, perfilId, rotulo, cabecalho }:
       const r = await aplicarModelo(perfilId, processoId, escolhido);
       if (!r.ok) return setErro(r.mensagem);
       const atual = campo()?.value ?? "";
-      if (!(cabecalho ? cabecalho.corpo(atual) : atual).trim()) colocar(r.texto, r.versaoId);
+      if (!(cabecalho ? separarCabecalho(atual).corpo : atual).trim()) colocar(r.texto, r.versaoId);
       else setPronto({ versaoId: r.versaoId, texto: r.texto });
     });
   };

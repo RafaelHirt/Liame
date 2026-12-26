@@ -77,4 +77,25 @@ describe("cabeçalho do ofício ao ente", () => {
     );
     expect(separarCabecalho("Área destinatária: SES — X\n\n").corpo).toBe("");
   });
+
+  it("conferência do PR #28 (S1): limpar e escrever de novo a área não toma o lugar da outra linha de área", () => {
+    const texto = "Área destinatária: SES — JUR\nÁrea destinatária: SES — COFIN\n\nCorpo";
+    const antes = lerCabecalho(texto, "SES");
+    const limpo = mudarCampo(texto, "SES", "area", { ...antes, area: "" }, antes);
+    expect(limpo).toBe("Área destinatária: SES — COFIN\n\nCorpo");
+    // O campo mostra vazio (a pessoa acabou de apagar); digitar acrescenta uma linha nova.
+    const mostrado = { ...antes, area: "" };
+    const f = mudarCampo(limpo, "SES", "area", { ...mostrado, area: "F" }, mostrado);
+    expect(f).toBe("Área destinatária: SES — F\nÁrea destinatária: SES — COFIN\n\nCorpo");
+    const fin = mudarCampo(f, "SES", "area", { ...mostrado, area: "FIN" }, { ...mostrado, area: "F" });
+    expect(fin).toBe("Área destinatária: SES — FIN\nÁrea destinatária: SES — COFIN\n\nCorpo");
+  });
+
+  it("conferência do PR #28 (I1): o corpo separado uma vez não é lido de novo como cabeçalho", () => {
+    const atual = "Área destinatária: SES — COFIN\n\nProcesso no órgão: 2026/42\n\nCorpo";
+    const { linhas, corpo } = separarCabecalho(atual);
+    expect(linhas).toEqual(["Área destinatária: SES — COFIN"]);
+    expect(corpo).toBe("Processo no órgão: 2026/42\n\nCorpo");
+    expect(juntarCabecalho(linhas, `${corpo}Modelo`)).toBe(`${atual}Modelo`);
+  });
 });

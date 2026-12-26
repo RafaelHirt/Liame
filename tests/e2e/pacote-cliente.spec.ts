@@ -209,6 +209,16 @@ test("ofício ao ente: área destinatária e processo no órgão vão para o top
   // O modelo entrou de fato, no começo do corpo (S2 da reauditoria).
   expect(inserido).toBe(`Área destinatária: SES/SUPLAN — COFIN · Coordenação Financeira\nProcesso no órgão: novo processo\n\n${corpoModelo}${corpoModelo}`);
 
+  // Conferência do PR #28 (I1): inserir no fim com uma linha em branco entre a área e um número
+  // escrito à mão não apaga o número (o corpo não é lido de novo como cabeçalho).
+  const manual = "Área destinatária: SES/SUPLAN — COFIN\n\nProcesso no órgão: 2026/42\n\nCorpo";
+  await texto.fill(manual);
+  await modelo.selectOption({ index: 1 });
+  await form.getByRole("button", { name: "Usar modelo" }).click();
+  await texto.evaluate((t: HTMLTextAreaElement) => t.setSelectionRange(t.value.length, t.value.length));
+  await form.getByRole("button", { name: "Inserir no cursor" }).click();
+  expect(await texto.inputValue()).toBe(`${manual}${corpoModelo}`);
+
   // Reauditoria do PR #28, I1: o texto é a única fonte do cabeçalho.
   const CAB = (a: string, n: string) => `Área destinatária: SES/SUPLAN — ${a}\nProcesso no órgão: incluir no processo nº ${n}\n\n`;
   // (a) Mudar a área direto no texto e depois só o número: a edição manual fica.
