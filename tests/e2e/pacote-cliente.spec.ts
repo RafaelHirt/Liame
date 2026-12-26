@@ -137,17 +137,42 @@ test("endereço antigo ?ver=meus&prazo=vencidos: recebidos e gerados da pessoa; 
   }
 });
 
-test("modo escuro: botão no topo, fica guardado no navegador e volta ao claro", async ({ page }) => {
+test("aparência: modo, paleta e escala ficam guardados no navegador; automático segue o sistema", async ({ page }) => {
   await entrar(page, "juliana@hmtj.liame.test");
   const html = page.locator("html");
   await expect(html).not.toHaveAttribute("data-tema", "escuro");
-  await visivel(page, "botao-tema").click();
+  const painel = async () => {
+    if (!(await page.getByRole("dialog", { name: "Aparência" }).isVisible())) await visivel(page, "botao-tema").click();
+    return page.getByRole("dialog", { name: "Aparência" });
+  };
+  await (await painel()).getByText("Escuro", { exact: true }).click();
   await expect(html).toHaveAttribute("data-tema", "escuro");
-  await expect(visivel(page, "botao-tema")).toHaveAttribute("aria-pressed", "true");
+  await (await painel()).getByText("Azul", { exact: true }).click();
+  await expect(html).toHaveAttribute("data-paleta", "azul");
+  await (await painel()).getByLabel("Escala").selectOption("110");
+  await expect(html).toHaveAttribute("data-escala", "110");
+  await page.screenshot({ path: "test-results/telas/60-aparencia-escuro-azul-110.png" });
   await page.reload();
   await expect(html).toHaveAttribute("data-tema", "escuro");
-  await visivel(page, "botao-tema").click();
+  await expect(html).toHaveAttribute("data-paleta", "azul");
+  await expect(html).toHaveAttribute("data-escala", "110");
+
+  // Automático: claro com o sistema claro, escuro com o sistema escuro.
+  await page.emulateMedia({ colorScheme: "light" });
+  await (await painel()).getByText("Automático", { exact: true }).click();
   await expect(html).not.toHaveAttribute("data-tema", "escuro");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(html).toHaveAttribute("data-tema", "escuro");
+
+  // Volta ao padrão: claro, verde, 100%.
+  await (await painel()).getByText("Claro", { exact: true }).click();
+  await (await painel()).getByText("Verde", { exact: true }).click();
+  await (await painel()).getByLabel("Escala").selectOption("100");
+  await expect(html).not.toHaveAttribute("data-tema", "escuro");
+  await expect(html).not.toHaveAttribute("data-paleta", /./);
+  await expect(html).not.toHaveAttribute("data-escala", /./);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Aparência" })).toHaveCount(0);
 });
 
 test("ofício ao ente: área destinatária e processo no órgão vão para o topo do texto, sem duplicar", async ({ page }) => {

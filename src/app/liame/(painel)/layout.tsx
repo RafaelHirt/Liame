@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { BotaoTema } from "@/components/botao-tema";
 import { Marca } from "@/components/marca";
 import { ListaNavegacaoLiame, NavegacaoLiame } from "@/components/navegacao-liame";
 import { iniciais } from "@/lib/formato";
@@ -18,6 +19,7 @@ async function Topo() {
         <p className="truncate text-sm font-medium">Implantação e suporte das entidades</p>
       </div>
       <div className="flex items-center gap-3">
+        <BotaoTema />
         <div className="hidden text-right sm:block">
           <p className="text-sm font-medium" data-testid="liame-usuario">{s.email ?? s.nome}</p>
           <p className="text-xs text-apagado">Equipe Liame · segundo fator ativo</p>
@@ -47,7 +49,7 @@ export default function LayoutLiame({ children }: LayoutProps<"/liame">) {
       <aside className="nao-imprimir bg-lateral px-3.5 pb-6 text-white md:sticky md:top-0 md:h-dvh">
         <div className="-mx-3.5 mb-6 flex items-center justify-between gap-2 border-b border-white/10 px-6 py-[18px] md:block">
           <Marca className="text-[25px] font-extrabold tracking-[-.055em]" />
-          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.14em] text-[#b5d0c8] md:mt-2 md:inline-block">
+          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.14em] text-white/70 md:mt-2 md:inline-block">
             Ambiente Liame
           </span>
         </div>

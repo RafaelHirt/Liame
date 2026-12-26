@@ -32,7 +32,7 @@ export function BotaoMenu() {
           localStorage.setItem("liame_menu", curto ? "curto" : "aberto");
         } catch {}
       }}
-      className="hidden size-10 shrink-0 place-items-center rounded-lg text-[#d7e7e3] hover:bg-[#1c4037] md:grid"
+      className="hidden size-10 shrink-0 place-items-center rounded-lg text-white/85 hover:bg-white/8 md:grid"
       aria-label="Menu lateral"
       aria-expanded={aberto}
       title="Encurtar ou abrir o menu"

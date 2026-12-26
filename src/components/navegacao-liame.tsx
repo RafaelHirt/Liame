@@ -21,7 +21,7 @@ export function ListaNavegacaoLiame({ atual }: { atual: string }) {
             <Link
               href={i.href}
               aria-current={marcado(i.href) ? "page" : undefined}
-              className="flex min-h-11 items-center whitespace-nowrap rounded-lg px-2.5 text-sm font-semibold text-[#d7e7e3] hover:bg-[#1c4037] aria-[current=page]:bg-[#20574b] aria-[current=page]:text-white"
+              className="flex min-h-11 items-center whitespace-nowrap rounded-lg px-2.5 text-sm font-semibold text-white/85 hover:bg-white/8 aria-[current=page]:bg-white/15 aria-[current=page]:text-white"
             >
               {i.rotulo}
             </Link>

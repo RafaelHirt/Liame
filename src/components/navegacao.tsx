@@ -61,7 +61,7 @@ export function ListaNavegacao({ atual, soEstrutura = false, entrada = null, per
     <nav aria-label="Principal" className="space-y-6">
       {grupos.map((g, i) => (
         <div key={i}>
-          {g.titulo && <p className="mb-2 px-2.5 text-xs font-bold tracking-[.14em] uppercase text-[#b5d0c8]">{g.titulo}</p>}
+          {g.titulo && <p className="mb-2 px-2.5 text-xs font-bold tracking-[.14em] uppercase text-white/70">{g.titulo}</p>}
           <ul className="grid gap-1">
             {g.itens.map((item) =>
               item.emBreve ? (
@@ -82,7 +82,7 @@ export function ListaNavegacao({ atual, soEstrutura = false, entrada = null, per
                     aria-current={
                       atual === item.href.split("?")[0] || (item.href === "/processos" && /^\/(processos\/|retornos$|acompanhamento$|pesquisa$)/.test(atual)) ? "page" : undefined
                     }
-                    className="flex min-h-11 items-center justify-between rounded-lg px-2.5 text-sm font-semibold text-[#d7e7e3] hover:bg-[#1c4037] aria-[current=page]:bg-[#20574b] aria-[current=page]:text-white"
+                    className="flex min-h-11 items-center justify-between rounded-lg px-2.5 text-sm font-semibold text-white/85 hover:bg-white/8 aria-[current=page]:bg-white/15 aria-[current=page]:text-white"
                   >
                     {item.rotulo}
                     {!!item.contador && (
