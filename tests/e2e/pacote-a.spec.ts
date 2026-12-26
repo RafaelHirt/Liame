@@ -205,3 +205,10 @@ test("despacho: salvar e excluir minuta não criam documento nem concluem; final
   await expect(page.getByRole("status")).toHaveText("Despacho finalizado e incluído no processo.");
   await expect.poll(contar).toEqual({ docs: antes.docs + 1, concluido: false });
 });
+
+test("auditoria do PR #23 (B1): o formulário de login envia por POST, nunca com os campos no endereço", async ({ page }) => {
+  // Sem JavaScript o formulário nem é montado (vem do navegador); com ele, o envio é da Server
+  // Action. method="post" é a defesa a mais para qualquer envio nativo.
+  await page.goto("/login");
+  await expect(page.locator("form", { has: page.getByLabel("Senha") })).toHaveAttribute("method", "post");
+});

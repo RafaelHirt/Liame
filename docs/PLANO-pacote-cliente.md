@@ -26,14 +26,14 @@ Testes: unidade para as regras de aba (1.1) e filtros (1.2); E2E para abas, inic
 
 ### Como ficou (PR da etapa 1)
 
-- **Banco:** uma visão de leitura nova, `vw_caixa_area` (migração `20270104120000_caixa_da_area.sql`), para a aba Encaminhados. Nenhuma tabela, coluna, função de escrita ou permissão de escrita muda. Encaminhado = a área não está mais com o processo e o último ato de saída dela foi enviar a outras áreas (concluir na área não conta). Testes em `tests/db/caixa-da-area.test.ts`.
-- **1.1/1.2:** regras puras em `src/lib/caixa-abas.ts` (testes de unidade); endereços antigos (`?prazo=`, `?ver=meus`) continuam valendo. Contagens das abas sem filtro; contagens dos filtros dentro da aba. Marcador só na Entrada e em Gerados (marcadores são da caixa).
+- **Banco:** uma visão de leitura nova, `vw_caixa_area` (migração `20270104120000_caixa_da_area.sql`), para a aba Encaminhados. Nenhuma tabela, coluna, função de escrita ou permissão de escrita muda. Encaminhado = o ato que fechou a linha da área foi o envio dela mesma, sem "manter aberto" (concluir na área, linha fechada por outra área e envio de um ciclo anterior não contam). Testes em `tests/db/caixa-da-area.test.ts`.
+- **1.1/1.2:** regras puras em `src/lib/caixa-abas.ts` (testes de unidade); endereços antigos (`?prazo=vencidos|vence_hoje|proximos`, `?ver=meus`, combináveis) mostram exatamente o que mostravam: recebidos e gerados juntos, com o critério de prazo antigo e só os atribuídos à pessoa com `?ver=meus`. Contagens das abas sem filtro; contagens dos filtros dentro da aba. Marcador só na Entrada e em Gerados (marcadores são da caixa).
 - **1.5:** "Iniciar processo" já não estava no menu desde o pacote UX; ficou o botão no topo da caixa. O formulário perdeu a frase de cabeçalho; a orientação de LGPD (não pôr dados pessoais no assunto) continua.
 - **1.6:** o Liame não tem "despacho rápido" (era do protótipo antigo do Figma). "Elaborar despacho" é o despacho normal e continua; a orientação do encaminhamento já vira despacho.
 - **1.7:** cada documento já mostrava a caixa que criou; a raiz agora mostra "Recebido de …" ou "Gerado em …".
 - **1.11:** os campos vão para o topo do texto do ofício (o que se vê é o que fica registrado), sem campo novo no banco.
 
-Observação sobre 1.1: a regra "sai da Entrada ao encaminhar" depende de o processo ficar sem área aberta da origem. Hoje o encaminhamento tem a opção "Manter aberto na minha área". Proposta: sem essa opção marcada, o processo sai da Entrada/Gerados e vai para Encaminhados; com ela marcada, continua na Entrada/Gerados (e aparece também em Encaminhados). Confirmar.
+Decisão sobre 1.1 (Rafael): sem "Manter aberto na minha área", o processo sai da Entrada/Gerados e vai para Encaminhados; com a opção marcada, continua só na Entrada/Gerados (não aparece em Encaminhados).
 
 ## Etapa 2 — precisa da sua decisão (o protótipo indica o caminho, mas muda banco ou regra)
 

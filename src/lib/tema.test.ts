@@ -4,11 +4,15 @@ import { describe, expect, it } from "vitest";
 
 // Contraste mínimo WCAG AA (4,5:1) para texto normal, sobre as cores do tema em globals.css.
 const css = readFileSync(fileURLToPath(new URL("../app/globals.css", import.meta.url)), "utf8");
-const cor = (nome: string) => {
-  const m = css.match(new RegExp(`--color-${nome}:\\s*(#[0-9a-f]{6})`, "i"));
+// Modo escuro (Pacote Cliente, 1.9): o bloco html[data-tema="escuro"] fora da impressão.
+const inicioEscuro = css.indexOf('html[data-tema="escuro"] {');
+const escuro = css.slice(inicioEscuro, css.indexOf("}", inicioEscuro));
+const corEm = (fonte: string) => (nome: string) => {
+  const m = fonte.match(new RegExp(`--color-${nome}:\\s*(#[0-9a-f]{6})`, "i"));
   if (!m) throw new Error(`cor ${nome} ausente`);
   return m[1];
 };
+const cor = corEm(css);
 const luminancia = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((i) => {
     const c = parseInt(hex.slice(i, i + 2), 16) / 255;
@@ -38,9 +42,17 @@ describe("tema: contraste WCAG AA", () => {
     ["perigo", "cartao"],
     ["info", "info-suave"],
     ["info", "cartao"],
-    ["cartao", "marca"],
-  ])("%s sobre %s ≥ 4,5:1", (frente, fundo) => {
+    // Texto sobre fundo forte (botões, dicas, avisos): auditoria do PR #28, I5.
+    ["sobre-forte", "marca"],
+    ["sobre-forte", "marca-escura"],
+    ["sobre-forte", "tinta"],
+    ["sobre-forte", "perigo"],
+    ["sobre-forte", "alerta"],
+    ["sobre-forte", "info"],
+  ])("%s sobre %s ≥ 4,5:1, no claro e no escuro", (frente, fundo) => {
     expect(contraste(cor(frente), cor(fundo))).toBeGreaterThanOrEqual(4.5);
+    const noEscuro = corEm(escuro);
+    expect(contraste(noEscuro(frente), noEscuro(fundo))).toBeGreaterThanOrEqual(4.5);
   });
 
   it("texto base de 15 px", () => {

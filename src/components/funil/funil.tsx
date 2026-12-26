@@ -57,13 +57,13 @@ export function Funil({ dados, etapa, quadro, administradores }: { dados: DadosI
                   href={href(etapaDaAba(x))}
                   scroll={false}
                   aria-current={atual ? "step" : undefined}
-                  className={`flex min-h-12 flex-col items-center justify-center rounded-lg px-3 py-1.5 text-center ${atual ? "bg-marca text-white" : "text-tinta hover:bg-linha-2"}`}
+                  className={`flex min-h-12 flex-col items-center justify-center rounded-lg px-3 py-1.5 text-center ${atual ? "bg-marca text-sobre-forte" : "text-tinta hover:bg-linha-2"}`}
                   data-etapa-link={x.n}
                 >
                   <span className="text-sm font-bold">
                     {x.n}. {x.rotulo}
                   </span>
-                  <span className={`text-xs ${atual ? "text-white/80" : "text-apagado"}`}>{resumos[x.n]}</span>
+                  <span className={`text-xs ${atual ? "text-sobre-forte/80" : "text-apagado"}`}>{resumos[x.n]}</span>
                 </Link>
               </li>
             );

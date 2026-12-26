@@ -43,12 +43,16 @@ export function UsarModelo({ modelos, processoId, perfilId, rotulo, cabecalho }:
   const inserir = () => {
     const t = campo();
     if (!t || !pronto) return;
-    const ini = t.selectionStart ?? t.value.length;
-    const fim = t.selectionEnd ?? ini;
-    t.value = t.value.slice(0, ini) + pronto.texto + t.value.slice(fim);
+    // Ofício ao ente: o modelo entra só no corpo; o cabeçalho fica no topo, uma vez só (I2).
+    const topo = cabecalho ? t.value.length - cabecalho.corpo(t.value).length : 0;
+    const corpo = t.value.slice(topo);
+    const ini = Math.max(0, (t.selectionStart ?? t.value.length) - topo);
+    const fim = Math.max(ini, (t.selectionEnd ?? t.value.length) - topo);
+    const novoCorpo = corpo.slice(0, ini) + pronto.texto + corpo.slice(fim);
+    t.value = cabecalho ? cabecalho.aplicar(novoCorpo) : novoCorpo;
+    const cursor = t.value.length - (novoCorpo.length - ini - pronto.texto.length);
     t.focus();
-    t.setSelectionRange(ini + pronto.texto.length, ini + pronto.texto.length);
-    if (cabecalho) t.value = cabecalho.aplicar(t.value);
+    t.setSelectionRange(cursor, cursor);
     setVersao(pronto.versaoId);
     setPronto(null);
   };

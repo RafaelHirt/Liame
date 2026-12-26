@@ -27,6 +27,7 @@ export function BotaoTema() {
         } catch {}
       }}
       aria-pressed={escuro}
+      aria-label="Modo escuro"
       className="nao-imprimir inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-tinta-2 hover:bg-linha-2"
       data-testid="botao-tema"
     >
@@ -40,7 +41,9 @@ export function BotaoTema() {
           <path d="M20 15A9 9 0 1 1 9 4a8 8 0 0 0 11 11Z" />
         )}
       </svg>
-      <span className="hidden sm:inline">{escuro ? "Modo claro" : "Modo escuro"}</span>
+      <span className="hidden sm:inline" aria-hidden="true">
+        {escuro ? "Modo claro" : "Modo escuro"}
+      </span>
     </button>
   );
 }

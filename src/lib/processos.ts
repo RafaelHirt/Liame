@@ -2,7 +2,7 @@ import "server-only";
 import type { AcaoAndamento } from "@/lib/andamento";
 import type { PrazoTipo } from "@/lib/prazo";
 import { chaveBusca } from "@/lib/busca";
-import { ABAS_CAIXA, type AbaCaixa, abaAberta, type Condicao, condicoesDaAba, condicoesDoFiltro, FILTROS_RAPIDOS, type FiltroRapido } from "@/lib/caixa-abas";
+import { ABAS_CAIXA, type AbaCaixa, type AbaConsulta, abaAberta, type Condicao, condicoesDaAba, condicoesDoFiltro, type FiltroConsulta, FILTROS_RAPIDOS, type FiltroRapido } from "@/lib/caixa-abas";
 import { type ContagemPrazos, type FiltroCaixa, POR_PAGINA, somarDias, termoBusca } from "@/lib/caixa";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -368,8 +368,10 @@ type OpcoesCaixa = {
   perfilId: string;
   areaId: string;
   userId: string;
-  aba: AbaCaixa;
-  filtro: FiltroRapido | null;
+  aba: AbaConsulta;
+  filtro: FiltroConsulta | null;
+  /** Endereço antigo ?ver=meus: só os atribuídos à pessoa, junto com o filtro. */
+  meus?: boolean;
   marcadorId?: string | null;
   hoje: string;
 };
@@ -389,7 +391,7 @@ function consultaCaixa(supabase: Cliente, o: OpcoesCaixa, entidadeId: string, he
       : supabase.from("vw_controle").select(CAMPOS_CONTROLE, { count: "exact", head })
     : supabase.from("vw_caixa_area").select(CAMPOS_CAIXA, { count: "exact", head });
   const base = origem.eq("entidade_id", entidadeId).eq("area_id", o.areaId);
-  return aplicar(base, [...condicoesDaAba(o.aba), ...(comFiltro ? condicoesDoFiltro(o.aba, o.filtro, o.hoje, o.userId) : [])]);
+  return aplicar(base, [...condicoesDaAba(o.aba), ...(comFiltro ? condicoesDoFiltro(o.aba, o.filtro, o.hoje, o.userId, o.meus) : [])]);
 }
 
 /** Uma página da aba, com ordenação estável (termina em NUP e id). */
@@ -436,7 +438,7 @@ export async function contarCaixa(
     // Com marcador escolhido, Entrada e Gerados contam só os marcados (o marcador vale nas duas;
     // assim quem chega de Marcadores vê em qual aba estão). Encaminhados e Todos ignoram o marcador.
     Promise.all(
-      ABAS_CAIXA.map((a) => contar({ ...o, aba: a.chave, filtro: null, marcadorId: abaAberta(a.chave) ? o.marcadorId : null }, false)),
+      ABAS_CAIXA.map((a) => contar({ ...o, aba: a.chave, filtro: null, meus: false, marcadorId: abaAberta(a.chave) ? o.marcadorId : null }, false)),
     ),
     Promise.all(FILTROS_RAPIDOS.map((f) => contar({ ...o, filtro: f.chave }, true))),
   ]);

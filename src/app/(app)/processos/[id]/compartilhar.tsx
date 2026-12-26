@@ -55,7 +55,7 @@ export function Compartilhar({ processoId }: { processoId: string }) {
           </button>
           <button
             type="button"
-            className={`${botao} border-marca bg-marca text-white hover:bg-[#095b51]`}
+            className={`${botao} border-marca bg-marca text-sobre-forte hover:bg-marca-escura`}
             data-testid="whatsapp"
             onClick={() => {
               window.open(`https://wa.me/?text=${encodeURIComponent(endereco())}`, "_blank", "noopener,noreferrer");

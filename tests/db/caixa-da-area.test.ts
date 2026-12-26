@@ -121,6 +121,42 @@ describe("vw_caixa_area", () => {
     });
   });
 
+  it("redistribuição pelo admin depois de um envio mantendo aberto: não vira Encaminhado", async () => {
+    await cenario(async (quem) => {
+      await quem(U.roberto);
+      await c.query(TRAMITAR, [PF.roberto, P.MANUTENCAO, [A.HEAL_GEMOD], true, null]);
+      await quem(U.marta);
+      await c.query("select public.redistribuir_processos($1, $2, $3)", [PF.marta, A.HEAL_GEFIN, A.HEAL_GEPES]);
+      expect(await caixa(P.MANUTENCAO, A.HEAL_GEFIN)).toMatchObject({ aberta: false, encaminhado: false, enviado_para: null });
+    });
+  });
+
+  it("RLS na mesma entidade: área e monitora só veem linhas de processos que já podem ler", async () => {
+    await cenario(async (quem) => {
+      await quem(U.roberto);
+      // A GEFIN não participa de METAS: nenhuma linha dele, nem da caixa de outra área.
+      expect((await c.query("select count(*)::int as n from vw_caixa_area where id = $1", [P.METAS])).rows[0].n).toBe(0);
+      for (const u of [U.roberto, U.bianca, U.juliana]) {
+        await quem(u);
+        const fora = await c.query("select count(*)::int as n from vw_caixa_area v where not exists (select 1 from processo p where p.id = v.id)");
+        expect(fora.rows[0].n).toBe(0);
+      }
+    });
+  });
+
+  it("a visão é só leitura: escrever nela é recusado", async () => {
+    for (const sql of [
+      "update vw_caixa_area set aberta = true",
+      "delete from vw_caixa_area",
+      "insert into vw_caixa_area (id) values (gen_random_uuid())",
+    ]) {
+      await cenario(async (quem) => {
+        await quem(U.juliana);
+        await expect(c.query(sql)).rejects.toThrow();
+      });
+    }
+  });
+
   it("RLS: outra entidade e visitante não veem nada da HMTJ", async () => {
     await cenario(async (quem) => {
       await quem(U.helena);

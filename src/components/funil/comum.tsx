@@ -10,7 +10,7 @@ export const rotuloCampo = "flex flex-col gap-1.5 text-[13px] font-medium text-t
 export const campo =
   "w-full rounded-[10px] border border-linha bg-cartao px-3 py-2.5 text-[15px] text-tinta placeholder:text-apagado/70 focus:border-marca focus:outline-none disabled:bg-papel disabled:text-apagado";
 export const botaoPrimario =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] bg-marca px-4 py-2.5 text-sm font-semibold text-white hover:bg-marca-escura disabled:opacity-50";
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] bg-marca px-4 py-2.5 text-sm font-semibold text-sobre-forte hover:bg-marca-escura disabled:opacity-50";
 export const botaoSecundario =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] border border-linha bg-cartao px-4 py-2.5 text-sm font-semibold text-tinta hover:bg-papel disabled:opacity-50";
 export const botaoMini =

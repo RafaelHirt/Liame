@@ -98,6 +98,6 @@ export function Carregando({ texto = "Carregando…" }: { texto?: string }) {
 export const estiloCampo =
   "w-full rounded-lg border border-linha bg-cartao px-3 py-2 text-sm placeholder:text-apagado/70 focus:border-marca focus:outline-none";
 export const estiloBotao =
-  "inline-flex items-center justify-center gap-2 rounded-lg bg-marca px-4 py-2 text-sm font-semibold text-white hover:bg-[#095b51] disabled:opacity-60";
+  "inline-flex items-center justify-center gap-2 rounded-lg bg-marca px-4 py-2 text-sm font-semibold text-sobre-forte hover:bg-marca-escura disabled:opacity-60";
 export const estiloBotaoSecundario =
   "inline-flex items-center justify-center gap-2 rounded-lg border border-linha bg-cartao px-3 py-1.5 text-xs font-semibold text-tinta hover:bg-linha-2 disabled:opacity-60";

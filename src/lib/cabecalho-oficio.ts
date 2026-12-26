@@ -39,3 +39,29 @@ export function aplicarCabecalho(texto: string, orgao: string, c: CabecalhoOfici
   const novas = linhasCabecalho(orgao, c);
   return novas.length ? `${novas.join("\n")}\n\n${corpo}` : corpo;
 }
+
+const VAZIO: CabecalhoOficio = { area: "", destino: "", numero: "" };
+const INCLUIR = `${ROTULO_PROCESSO} incluir no processo nº `;
+
+/**
+ * Lê o cabeçalho que já está no topo do texto (minuta salva e reaberta), para os campos começarem
+ * com o que o texto diz e alterar um campo não apagar o outro (auditoria do PR #28, I1).
+ */
+export function lerCabecalho(texto: string, orgao: string): CabecalhoOficio {
+  const c = { ...VAZIO };
+  for (const linha of texto.split("\n")) {
+    if (linha.startsWith(ROTULO_AREA)) {
+      const resto = linha.slice(ROTULO_AREA.length).trim();
+      const prefixo = `${orgao} — `;
+      c.area = resto.startsWith(prefixo) ? resto.slice(prefixo.length) : resto.replace(/^.*? — /, "");
+    } else if (linha === NOVO) {
+      c.destino = "novo";
+      c.numero = "";
+    } else if (linha.startsWith(INCLUIR)) {
+      c.destino = "existente";
+      c.numero = linha.slice(INCLUIR.length).trim();
+    } else break;
+  }
+  return c;
+}
+

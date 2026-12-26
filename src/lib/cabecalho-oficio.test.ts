@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aplicarCabecalho, linhasCabecalho } from "./cabecalho-oficio";
+import { aplicarCabecalho, lerCabecalho, linhasCabecalho } from "./cabecalho-oficio";
 
 const TEXTO = "Senhor(a),\n\nEncaminhamos as informações.";
 
@@ -19,5 +19,18 @@ describe("cabeçalho do ofício ao ente", () => {
     const dois = aplicarCabecalho(um, "SES", { area: "SUPLAN", destino: "existente", numero: "77" });
     expect(dois).toBe(`Área destinatária: SES — SUPLAN\nProcesso no órgão: incluir no processo nº 77\n\n${TEXTO}`);
     expect(aplicarCabecalho(dois, "SES", { area: "", destino: "", numero: "" })).toBe(TEXTO);
+  });
+
+  it("minuta reaberta: lê o cabeçalho do texto; mudar só o número mantém a área (auditoria do PR #28, I1)", () => {
+    const salvo = aplicarCabecalho(TEXTO, "SES", { area: "COFIN", destino: "existente", numero: "42" });
+    const lido = lerCabecalho(salvo, "SES");
+    expect(lido).toEqual({ area: "COFIN", destino: "existente", numero: "42" });
+    expect(aplicarCabecalho(salvo, "SES", { ...lido, numero: "43" })).toBe(
+      `Área destinatária: SES — COFIN\nProcesso no órgão: incluir no processo nº 43\n\n${TEXTO}`,
+    );
+    expect(lerCabecalho(aplicarCabecalho(TEXTO, "SES", { area: "", destino: "novo", numero: "" }), "SES")).toEqual({ area: "", destino: "novo", numero: "" });
+    expect(lerCabecalho(TEXTO, "SES")).toEqual({ area: "", destino: "", numero: "" });
+    // Linha no corpo, fora do topo, não conta.
+    expect(lerCabecalho(`Senhor(a),\nProcesso no órgão: novo processo`, "SES").destino).toBe("");
   });
 });

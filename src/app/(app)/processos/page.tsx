@@ -10,7 +10,7 @@ import { POR_PAGINA } from "@/lib/caixa";
 import { carregarEstrutura } from "@/lib/estrutura";
 import { type Anotacao, contarAnotacoesPrioritarias, listarAnotacoes, listarMarcacoes, listarMarcadores, type Marcacao } from "@/lib/ferramentas";
 import { formatarData } from "@/lib/formato";
-import { ABAS_CAIXA, type AbaCaixa, abaAberta, comQuemEsta, FILTROS_RAPIDOS, type FiltroRapido, lerAba, lerFiltro } from "@/lib/caixa-abas";
+import { ABAS_CAIXA, type AbaConsulta, abaAberta, comQuemEsta, enderecoAntigo, FILTROS_RAPIDOS, type FiltroConsulta, lerConsulta } from "@/lib/caixa-abas";
 import {
   contarAlertasArea,
   contarCaixa,
@@ -29,7 +29,7 @@ type BuscaBruta = Record<string, string | string[] | undefined>;
 const primeiro = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const numeroPagina = (v: string | undefined) => Math.max(1, Math.min(10_000, Number.parseInt(v ?? "1", 10) || 1));
 
-const TESTID_ABA: Record<AbaCaixa, string> = { entrada: "recebidos", gerados: "gerados", encaminhados: "encaminhados", todos: "todos" };
+const TESTID_ABA: Record<AbaConsulta, string> = { entrada: "recebidos", gerados: "gerados", encaminhados: "encaminhados", todos: "todos", abertos: "abertos" };
 const ROTULO_ORDEM: Record<OrdemControle, string> = { recebimento: "Recebimento", prazo: "Prazo do órgão", nup: "NUP" };
 const TOM_TEXTO = { perigo: "text-perigo", alerta: "text-alerta", marca: "text-marca", neutro: "text-tinta-2" } as const;
 const diasParado = (desde: string, hoje: string) => diasEntre(hojeISO(new Date(desde)), hoje);
@@ -51,7 +51,8 @@ function Prazos({ p, hoje }: { p: ItemCaixa; hoje: string }) {
   if (p.concluido_em) {
     return (
       <span className="text-sm text-apagado" data-testid="prazos">
-        Respondido em {formatarDia(p.concluido_em.slice(0, 10))}
+        {/* concluido_em é date, gravado com o dia de São Paulo (privado.hoje()): sem conversão de fuso. */}
+        Respondido em {formatarDia(p.concluido_em)}
       </span>
     );
   }
@@ -67,7 +68,7 @@ function Prazos({ p, hoje }: { p: ItemCaixa; hoje: string }) {
   );
 }
 
-function Cartao({ p, c, aba }: { p: ItemCaixa; c: Contexto; aba: AbaCaixa }) {
+function Cartao({ p, c, aba }: { p: ItemCaixa; c: Contexto; aba: AbaConsulta }) {
   const naArea = p.aberta ?? true;
   const novo = naArea && !p.recebida_em;
   const parado = naArea && p.papel === "providencias" && p.parado_desde ? diasParado(p.parado_desde, c.hoje) : 0;
@@ -93,7 +94,7 @@ function Cartao({ p, c, aba }: { p: ItemCaixa; c: Contexto; aba: AbaCaixa }) {
         </Link>
         {novo && <Selo tom="info">Novo na área</Selo>}
         {p.papel === "conhecimento" && <Selo>Conhecimento</Selo>}
-        {aba === "todos" && <Selo>{naArea ? (p.origem === "gerado" ? "Gerado" : "Entrada") : p.encaminhado ? "Encaminhado" : "Concluído na área"}</Selo>}
+        {(aba === "todos" || aba === "abertos") && <Selo>{naArea ? (p.origem === "gerado" ? "Gerado" : "Entrada") : p.encaminhado ? "Encaminhado" : "Concluído na área"}</Selo>}
         {p.concluido_em && <Selo>Respondido</Selo>}
         {anotacao?.prioridade && (
           <span className="relative z-10" title={anotacao.texto}>
@@ -179,7 +180,7 @@ function Cab({ o, ordem, linkOrdem, children }: {
   );
 }
 
-function Tabela({ itens, c, ordem, linkOrdem, aba }: { itens: ItemCaixa[]; c: Contexto; ordem: OrdemControle; linkOrdem: (o: OrdemControle) => string; aba: AbaCaixa }) {
+function Tabela({ itens, c, ordem, linkOrdem, aba }: { itens: ItemCaixa[]; c: Contexto; ordem: OrdemControle; linkOrdem: (o: OrdemControle) => string; aba: AbaConsulta }) {
   const k = { ordem, linkOrdem };
   const enviados = aba === "encaminhados";
   return (
@@ -247,8 +248,9 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
   const bruta = await busca;
   const b = Object.fromEntries(Object.entries(bruta).map(([k, v]) => [k, primeiro(v)]));
   const como = b.como;
-  const aba = lerAba(b);
-  const filtro = lerFiltro(b);
+  const { aba, filtro, meus } = lerConsulta(b);
+  // Endereço antigo do Controle: abas, filtros e "Limpar filtros" levam ao endereço atual.
+  const abaNova = aba === "abertos" ? "entrada" : aba;
   const marcadorFiltro = b.marcador ?? null;
   const lista = b.visao === "lista";
   const ordem: OrdemControle = ORDENS_CONTROLE.find((o) => o === b.ordem) ?? "recebimento";
@@ -278,7 +280,7 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
   // Marcadores são da caixa: o filtro por marcador só vale na Entrada e em Gerados (o que está aberto na área).
   const marcadores = abaAberta(aba) ? await listarMarcadores(perfil.id) : [];
   const filtroMarcador = marcadores.find((m) => m.id === marcadorFiltro) ? marcadorFiltro : null;
-  const opcoes = { perfilId: perfil.id, areaId: perfil.area_id, userId: s.userId, aba, filtro, marcadorId: filtroMarcador, hoje };
+  const opcoes = { perfilId: perfil.id, areaId: perfil.area_id, userId: s.userId, aba, filtro, meus, marcadorId: filtroMarcador, hoje };
   const [aqui, dados, contagem, alertas, prioritarias, { areas }] = await Promise.all([
     trocou
       ? criarClienteServidor(perfil.id).then((c) =>
@@ -302,14 +304,17 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
   const caminhoDe = (p: Perfil) => areas.find((a) => a.id === p.area_id)?.caminho ?? s.entidade.sigla;
   const nomePorCaminho = new Map(areas.map((a) => [a.caminho, a.nome]));
 
-  type Mudar = { como?: string; aba?: AbaCaixa; filtro?: FiltroRapido | null; marcador?: string | null; lista?: boolean; ordem?: OrdemControle; pagina?: number };
+  type Mudar = { como?: string; aba?: AbaConsulta; filtro?: FiltroConsulta | null; marcador?: string | null; lista?: boolean; ordem?: OrdemControle; pagina?: number };
   const link = (mudar: Mudar) => {
     // O perfil resolvido vai sempre no link: navegar não troca a área em que a pessoa está.
     const f = { como: perfil.id, aba, filtro, marcador: filtroMarcador, lista, ordem, pagina: 1, ...mudar };
     const u = new URLSearchParams();
     if (f.como) u.set("como", f.como);
-    if (f.aba !== "entrada") u.set("caixa", f.aba);
-    if (f.filtro) u.set("filtro", f.filtro);
+    if (f.aba === "abertos") for (const [k, v] of Object.entries(enderecoAntigo({ aba: f.aba, filtro: f.filtro, meus }))) u.set(k, v);
+    else {
+      if (f.aba !== "entrada") u.set("caixa", f.aba);
+      if (f.filtro) u.set("filtro", f.filtro);
+    }
     if (f.marcador) u.set("marcador", f.marcador);
     if (f.lista) u.set("visao", "lista");
     if (f.ordem !== "recebimento") u.set("ordem", f.ordem);
@@ -327,8 +332,8 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
     nomeDe: (c) => nomePorCaminho.get(c),
     href: (id) => `/processos/${id}?${new URLSearchParams({ como: perfil.id, volta })}`,
   };
-  const filtrando = !!filtro || !!filtroMarcador;
-  const rotuloAba = ABAS_CAIXA.find((a) => a.chave === aba)!.rotulo;
+  const filtrando = !!filtro || meus || !!filtroMarcador;
+  const rotuloAba = aba === "abertos" ? "Na área" : ABAS_CAIXA.find((a) => a.chave === aba)!.rotulo;
   const paginas = Math.max(1, Math.ceil(dados.total / POR_PAGINA));
 
   return (
@@ -363,7 +368,7 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
           {ABAS_CAIXA.map((a) => (
             <Link
               key={a.chave}
-              href={link({ aba: a.chave, marcador: abaAberta(a.chave) ? filtroMarcador : null })}
+              href={link({ aba: a.chave, filtro: aba === "abertos" ? null : filtro, marcador: abaAberta(a.chave) ? filtroMarcador : null })}
               aria-current={a.chave === aba ? "page" : undefined}
               data-aba={a.chave}
               className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3.5 text-sm font-semibold text-tinta-2 hover:bg-cartao aria-[current=page]:bg-cartao aria-[current=page]:text-tinta aria-[current=page]:shadow-[0_1px_2px_#142c2818] aria-[current=page]:ring-1 aria-[current=page]:ring-linha"
@@ -380,8 +385,8 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
             {FILTROS_RAPIDOS.map((f) => (
               <Link
                 key={f.chave}
-                href={link({ filtro: filtro === f.chave ? null : f.chave })}
-                aria-current={filtro === f.chave ? "true" : undefined}
+                href={link({ aba: abaNova, filtro: aba !== "abertos" && filtro === f.chave ? null : f.chave })}
+                aria-current={aba !== "abertos" && filtro === f.chave ? "true" : undefined}
                 className={estiloFiltro}
               >
                 {f.rotulo}
@@ -450,7 +455,7 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
             testid={`vazio-${TESTID_ABA[aba]}`}
             acao={
               filtrando ? (
-                <Link href={link({ filtro: null, marcador: null })} className="text-marca hover:underline">
+                <Link href={link({ aba: abaNova, filtro: null, marcador: null })} className="text-marca hover:underline">
                   Limpar filtros
                 </Link>
               ) : undefined

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comQuemEsta, condicoesDaAba, condicoesDoFiltro, lerAba, lerFiltro } from "./caixa-abas";
+import { comQuemEsta, condicoesDaAba, condicoesDoFiltro, enderecoAntigo, lerAba, lerConsulta } from "./caixa-abas";
 
 const HOJE = "2026-12-26";
 
@@ -20,13 +20,38 @@ describe("caixa da área: abas", () => {
 });
 
 describe("caixa da área: filtros rápidos", () => {
-  it("aceita os endereços antigos do Controle", () => {
-    expect(lerFiltro({ filtro: "retorno" })).toBe("retorno");
-    expect(lerFiltro({ prazo: "vencidos" })).toBe("vencidos");
-    expect(lerFiltro({ prazo: "vence_hoje" })).toBe("ate-3-dias");
-    expect(lerFiltro({ prazo: "proximos" })).toBe("ate-3-dias");
-    expect(lerFiltro({ ver: "meus" })).toBe("meus");
-    expect(lerFiltro({ filtro: "outro" })).toBeNull();
+  it("endereço atual: aba e filtro do endereço", () => {
+    expect(lerConsulta({ caixa: "gerados", filtro: "retorno" })).toEqual({ aba: "gerados", filtro: "retorno", meus: false });
+    expect(lerConsulta({ filtro: "outro" })).toEqual({ aba: "entrada", filtro: null, meus: false });
+    expect(lerConsulta({})).toEqual({ aba: "entrada", filtro: null, meus: false });
+  });
+
+  it("endereços antigos do Controle mostram o mesmo de antes (auditoria do PR #28, I4)", () => {
+    expect(lerConsulta({ prazo: "vencidos" })).toEqual({ aba: "abertos", filtro: "vencidos", meus: false });
+    expect(lerConsulta({ prazo: "vence_hoje" })).toEqual({ aba: "abertos", filtro: "vence-hoje", meus: false });
+    expect(lerConsulta({ prazo: "proximos" })).toEqual({ aba: "abertos", filtro: "proximos", meus: false });
+    expect(lerConsulta({ ver: "meus" })).toEqual({ aba: "abertos", filtro: null, meus: true });
+    expect(lerConsulta({ ver: "meus", prazo: "vencidos" })).toEqual({ aba: "abertos", filtro: "vencidos", meus: true });
+    // Recebidos e gerados juntos (sem condição de origem); vence hoje = só hoje; próximos = amanhã a +3.
+    expect(condicoesDaAba("abertos")).toEqual([]);
+    expect(condicoesDoFiltro("abertos", "vence-hoje", HOJE, "u")).toEqual([
+      { tipo: "eq", coluna: "papel", valor: "providencias" },
+      { tipo: "eq", coluna: "prazo", valor: HOJE },
+    ]);
+    expect(condicoesDoFiltro("abertos", "proximos", HOJE, "u")).toEqual([
+      { tipo: "eq", coluna: "papel", valor: "providencias" },
+      { tipo: "gt", coluna: "prazo", valor: HOJE },
+      { tipo: "lte", coluna: "prazo", valor: "2026-12-29" },
+    ]);
+    expect(condicoesDoFiltro("abertos", "vencidos", HOJE, "u-1", true)).toEqual([
+      { tipo: "eq", coluna: "atribuida_a", valor: "u-1" },
+      { tipo: "eq", coluna: "papel", valor: "providencias" },
+      { tipo: "lt", coluna: "prazo", valor: HOJE },
+    ]);
+    // Paginação e visão mantêm o endereço antigo.
+    expect(enderecoAntigo({ aba: "abertos", filtro: "vence-hoje", meus: true })).toEqual({ prazo: "vence_hoje", ver: "meus" });
+    // Endereço novo tem prioridade.
+    expect(lerConsulta({ caixa: "todos", prazo: "vencidos" }).aba).toBe("todos");
   });
 
   it("prazo: só providências; até 3 dias inclui hoje; fora da área aberta, só processo não concluído", () => {
