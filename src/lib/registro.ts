@@ -20,6 +20,7 @@ const ESPECIFICAS: Record<string, string> = {
   "mfa.fator_cadastrado": "Segundo fator · cadastro",
   "mfa.fator_removido": "Segundo fator · remoção",
   "mfa.autoria_confirmada": "Segundo fator · autoria confirmada pelo titular",
+  "mfa.recuperacao_emergencial": "Segundo fator · recuperação emergencial (único integrante)",
   "entidade.portal": "Entidade · portal da transparência",
   // 2.5i · importação com IA
   "importacao.criar": "Importação · início",

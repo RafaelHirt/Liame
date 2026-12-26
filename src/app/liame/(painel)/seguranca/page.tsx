@@ -5,6 +5,7 @@ import { Cabecalho, Carregando, Cartao, Selo } from "@/components/ui";
 import { AVISO_REGISTRO_MFA_PENDENTE, sincronizarRegistroMfa } from "@/lib/registro-mfa";
 import { obterSessaoLiame } from "@/lib/sessao-liame";
 import { criarClienteServidor } from "@/lib/supabase/server";
+import { CadastroFator } from "../../segundo-fator/formularios";
 import { removerFator } from "./actions";
 
 export const metadata: Metadata = { title: "Meu segundo fator · Ambiente Liame" };
@@ -19,7 +20,7 @@ async function Conteudo() {
       <Cabecalho
         contexto="Ambiente Liame"
         titulo="Meu segundo fator"
-        descricao="A conta da equipe precisa de dois autenticadores: o principal e o de contingência. Perdeu um? Entre com o outro, remova o perdido e cadastre um novo."
+        descricao="Um autenticador basta para entrar. Se quiser, cadastre um de reserva (outro aparelho ou um gerenciador de senhas) para não perder o acesso se o celular sumir."
       />
       {!registrado && (
         <p role="alert" className="mb-4 rounded-lg bg-alerta-suave px-4 py-3 text-sm text-alerta" data-testid="registro-mfa-pendente">
@@ -36,27 +37,41 @@ async function Conteudo() {
               </span>
               <span className="flex items-center gap-2">
                 <Selo tom="marca">Ativo</Selo>
-                <ConfirmarAcao
-                  rotulo="Remover"
-                  titulo="Remover autenticador"
-                  alvo={<>Sua conta · {f.nome}</>}
-                  acao={removerFator}
-                  ocultos={{ fator_id: f.id }}
-                  justificativa={false}
-                  consequencias={[
-                    "O código deste autenticador deixa de valer.",
-                    "Em seguida o Liame pede o cadastro de um novo autenticador para continuar.",
-                    "A remoção fica no registro administrativo.",
-                  ]}
-                />
+                {verificados.length > 1 && (
+                  <ConfirmarAcao
+                    rotulo="Remover"
+                    titulo="Remover autenticador"
+                    alvo={<>Sua conta · {f.nome}</>}
+                    acao={removerFator}
+                    ocultos={{ fator_id: f.id }}
+                    justificativa={false}
+                    consequencias={[
+                      "O código deste autenticador deixa de valer.",
+                      "Você continua entrando com o autenticador restante; outro de reserva pode ser cadastrado quando quiser.",
+                      "A remoção fica no registro administrativo.",
+                    ]}
+                  />
+                )}
               </span>
             </li>
           ))}
         </ul>
+        {verificados.length === 1 && (
+          <p className="mt-3 text-xs text-apagado" data-testid="remover-so-com-reserva">
+            Para remover este autenticador, cadastre primeiro um de reserva.
+          </p>
+        )}
         <p className="mt-4 text-xs text-apagado">
-          Perdeu os dois? A recuperação não é feita pela tela: segue o procedimento de identidade do README (painel do Supabase, confirmação por canal combinado).
+          Perdeu o autenticador (ou todos)? A recuperação não é feita pela tela: segue o procedimento de identidade do README (painel do Supabase, confirmação por canal combinado).
         </p>
       </Cartao>
+      {verificados.length === 1 && (
+        <div className="mt-6">
+          <Cartao titulo="Autenticador de reserva (opcional)">
+            <CadastroFator nomeSugerido="Reserva" />
+          </Cartao>
+        </div>
+      )}
     </>
   );
 }

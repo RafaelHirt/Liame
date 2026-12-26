@@ -78,26 +78,32 @@ async function cadastrarFator(page: Page, nome: string) {
   await page.getByRole("button", { name: "Confirmar fator" }).click();
 }
 
-/** Entra como equipe: senha → segundo fator (cadastra os dois na primeira vez) → /liame. */
+/** Entra como equipe: senha → segundo fator (cadastra o autenticador na primeira vez) → /liame. */
 async function entrarEquipe(page: Page) {
   await login(page, EQUIPE);
   await expect(page).toHaveURL(/\/liame\/segundo-fator$/);
-  if (segredos.length === 0) {
+  const primeiraVez = segredos.length === 0;
+  if (primeiraVez) {
     await expect(page.getByRole("heading", { name: "Cadastre o segundo fator" })).toBeVisible();
     await tela(page, "50-liame-segundo-fator");
+    // Um autenticador basta: cadastrou, entra direto no /liame.
     await cadastrarFator(page, "Celular");
-    await expect(page.getByRole("heading", { name: "Cadastre o fator de contingência" })).toBeVisible();
-    await proximoPasso();
-    await cadastrarFator(page, "Contingência");
   } else {
     await expect(page.getByRole("heading", { name: "Digite o código do autenticador" })).toBeVisible();
-    await page.getByRole("radio", { name: "Celular" }).check();
-    await proximoPasso();
+    await proximoPasso(); // um autenticador só: a tela não pede para escolher qual
     await page.getByLabel("Código de 6 números").fill(codigoTotp(segredos[0]!));
     await page.getByRole("button", { name: "Entrar no Ambiente Liame" }).click();
   }
   await expect(page).toHaveURL(/\/liame$/);
   await expect(page.getByRole("heading", { name: "Painel das entidades" })).toBeVisible();
+  if (primeiraVez) {
+    // Um autenticador basta; o de reserva é opcional, em "Meu segundo fator".
+    await page.goto("/liame/seguranca");
+    await expect(page.getByTestId("fatores").getByRole("listitem")).toHaveCount(1);
+    await expect(page.getByRole("heading", { name: "Autenticador de reserva (opcional)" })).toBeVisible();
+    await tela(page, "51-liame-meu-segundo-fator");
+    await page.goto("/liame");
+  }
 }
 
 test("faixa de homologação aparece no login", async ({ page }) => {

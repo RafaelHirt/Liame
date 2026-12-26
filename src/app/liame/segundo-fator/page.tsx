@@ -12,8 +12,8 @@ import { CadastroFator, VerificacaoFator } from "./formularios";
 export const metadata: Metadata = { title: "Segundo fator · Ambiente Liame" };
 
 /**
- * Segundo fator da equipe Liame (D5): cadastra o principal, entra com ele (aal2), cadastra o de
- * contingência. Só com os dois o /liame abre. Quem não é da equipe vê "sem acesso".
+ * Segundo fator da equipe Liame: cadastra o autenticador e entra com ele (aal2). Um basta para o
+ * /liame abrir; o de reserva é opcional, em "Meu segundo fator". Quem não é da equipe vê "sem acesso".
  */
 async function Conteudo({ busca }: { busca: Promise<Record<string, string | string[] | undefined>> }) {
   const supabase = await criarClienteServidor();
@@ -34,28 +34,23 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
   let texto: string;
   let corpo: React.ReactNode;
   if (aal2 && verificados.length >= FATORES_EXIGIDOS) {
-    titulo = "Autenticadores cadastrados";
-    texto = "Os dois autenticadores estão ativos.";
+    titulo = "Autenticador cadastrado";
+    texto = "O autenticador está ativo.";
     corpo = null;
   } else if (verificados.length === 0) {
     titulo = "Cadastre o segundo fator";
-    texto = "O Ambiente Liame exige um código do aplicativo autenticador, além da senha. Comece pelo autenticador principal (o seu celular).";
+    texto = "O Ambiente Liame exige um código do aplicativo autenticador, além da senha. Cadastre o autenticador do seu celular.";
     corpo = <CadastroFator nomeSugerido="Celular" />;
-  } else if (!aal2) {
+  } else {
     titulo = "Digite o código do autenticador";
     texto = "Abra o aplicativo autenticador e digite o código de 6 números.";
     corpo = <VerificacaoFator fatores={verificados} />;
-  } else {
-    titulo = "Cadastre o fator de contingência";
-    texto =
-      "Para não perder o acesso se o celular quebrar ou sumir, cadastre um segundo autenticador: outro aparelho ou um gerenciador de senhas com TOTP.";
-    corpo = <CadastroFator nomeSugerido="Contingência" />;
   }
 
   return (
     <>
       <p className="mb-1 font-mono text-xs uppercase tracking-wider text-apagado">
-        Ambiente Liame · passo {verificados.length === 0 ? 1 : !aal2 ? 2 : 3} de 3
+        Ambiente Liame · passo {verificados.length === 0 ? 1 : 2} de 2
       </p>
       <h1 className="text-2xl font-semibold tracking-tight">{titulo}</h1>
       <p className="mb-6 mt-1 text-apagado">{texto}</p>
