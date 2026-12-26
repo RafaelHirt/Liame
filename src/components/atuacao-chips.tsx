@@ -20,7 +20,7 @@ export function ChipsAtuacao({ itens, atual, rotulo }: { itens: ItemAtuacao[]; a
             if (p.id !== atual) trocarDeArea(p.href);
           }}
           aria-current={p.id === atual ? "true" : undefined}
-          className="rounded-full border border-linha px-3 py-1 font-mono text-xs aria-[current=true]:border-tinta aria-[current=true]:bg-tinta aria-[current=true]:text-white"
+          className="rounded-full border border-linha px-3 py-1 font-mono text-xs aria-[current=true]:border-tinta aria-[current=true]:bg-tinta aria-[current=true]:text-sobre-forte"
           title={p.papel}
           data-perfil-chip={p.id}
         >

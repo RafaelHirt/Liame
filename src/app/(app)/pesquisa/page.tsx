@@ -112,7 +112,7 @@ async function Pesquisa({ busca }: { busca: Promise<BuscaBruta> }) {
               key={f}
               href={link({ filtro: f })}
               aria-current={f === filtro ? "true" : undefined}
-              className="rounded-full border border-linha bg-cartao px-3 py-1.5 text-sm aria-[current=true]:border-tinta aria-[current=true]:bg-tinta aria-[current=true]:text-white"
+              className="rounded-full border border-linha bg-cartao px-3 py-1.5 text-sm aria-[current=true]:border-tinta aria-[current=true]:bg-tinta aria-[current=true]:text-sobre-forte"
             >
               {ROTULO_FILTRO[f]}
             </Link>

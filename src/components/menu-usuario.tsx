@@ -120,7 +120,7 @@ export function MenuUsuario({
           </span>
           <span className="block text-xs text-apagado">{papeis}</span>
         </span>
-        <span className="grid size-9 place-items-center rounded-full bg-marca text-xs font-semibold text-white" aria-hidden="true">
+        <span className="grid size-9 place-items-center rounded-full bg-marca text-xs font-semibold text-sobre-forte" aria-hidden="true">
           {iniciais(nome)}
         </span>
         <span aria-hidden className="text-xs text-apagado">

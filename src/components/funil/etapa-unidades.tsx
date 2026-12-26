@@ -262,7 +262,7 @@ export function EtapaUnidades({
         )}
         <ul className="divide-y divide-linha">
           <li className={`${linhaGrade} bg-papel/60`}>
-            <span className={`${chip} justify-center bg-tinta-2 font-mono text-white`}>CORP</span>
+            <span className={`${chip} justify-center bg-tinta-2 font-mono text-sobre-forte`}>CORP</span>
             <span className={colunaNome}>
               <span className="block text-[15px] font-medium">Corporativo</span>
               <span className="text-xs text-apagado">Nasce com a entidade · Diretoria Executiva</span>

@@ -341,8 +341,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
                 );
               })}
               <p className="pt-1 text-xs text-apagado">
-                Sem área marcada, o processo fica na sua área ({minhaArea}), como no SEI. A diretoria e as áreas que
-                recebem ciência entram para conhecimento.
+                Sem área marcada, fica na sua área ({minhaArea}).
               </p>
             </div>
           )}

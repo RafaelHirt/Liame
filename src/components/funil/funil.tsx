@@ -57,13 +57,13 @@ export function Funil({ dados, etapa, quadro, administradores }: { dados: DadosI
                   href={href(etapaDaAba(x))}
                   scroll={false}
                   aria-current={atual ? "step" : undefined}
-                  className={`flex min-h-12 flex-col items-center justify-center rounded-lg px-3 py-1.5 text-center ${atual ? "bg-marca text-white" : "text-tinta hover:bg-linha-2"}`}
+                  className={`flex min-h-12 flex-col items-center justify-center rounded-lg px-3 py-1.5 text-center ${atual ? "bg-marca text-sobre-forte" : "text-tinta hover:bg-linha-2"}`}
                   data-etapa-link={x.n}
                 >
                   <span className="text-sm font-bold">
                     {x.n}. {x.rotulo}
                   </span>
-                  <span className={`text-xs ${atual ? "text-white/80" : "text-apagado"}`}>{resumos[x.n]}</span>
+                  <span className={`text-xs ${atual ? "text-sobre-forte/80" : "text-apagado"}`}>{resumos[x.n]}</span>
                 </Link>
               </li>
             );
@@ -125,7 +125,7 @@ export function Funil({ dados, etapa, quadro, administradores }: { dados: DadosI
                 <li key={c.etapa} className="flex items-start gap-2 text-sm" data-pendencia={c.etapa} data-ok={c.ok ? "sim" : "nao"}>
                   <span
                     aria-hidden
-                    className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-bold text-white ${c.ok ? "bg-marca" : c.obrigatoria ? "bg-perigo" : "bg-alerta"}`}
+                    className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-bold text-sobre-forte ${c.ok ? "bg-marca" : c.obrigatoria ? "bg-perigo" : "bg-alerta"}`}
                   >
                     {c.ok ? "✓" : "!"}
                   </span>

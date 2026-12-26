@@ -102,7 +102,7 @@ async function Painel({ busca }: { busca: Promise<BuscaBruta> }) {
               key={f.rotulo}
               href={link({ situacao: f.valor, pagina: null })}
               aria-current={situacao === f.valor ? "true" : undefined}
-              className="rounded-full border border-linha bg-cartao px-3.5 py-1.5 text-sm font-semibold aria-[current=true]:border-tinta aria-[current=true]:bg-tinta aria-[current=true]:text-white"
+              className="rounded-full border border-linha bg-cartao px-3.5 py-1.5 text-sm font-semibold aria-[current=true]:border-tinta aria-[current=true]:bg-tinta aria-[current=true]:text-sobre-forte"
             >
               {f.rotulo}{" "}
               <span className="ml-1 font-mono text-xs" data-testid={f.testid}>

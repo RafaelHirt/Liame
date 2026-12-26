@@ -20,6 +20,8 @@
   --color-perigo-suave: #fde7e4;
   --color-info: #1f4e8c;
   --color-info-suave: #e7eef8;
+  /* Texto sobre fundo forte (tinta, perigo, alerta, info): branco no claro, escuro no modo escuro. */
+  --color-sobre-forte: #ffffff;
 
   /* A Manrope vem do next/font (arquivos servidos pelo próprio Liame, sem pedido ao Google no uso). */
   --font-sans: var(--fonte-manrope), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -30,6 +32,33 @@
 
 html {
   color-scheme: light;
+}
+
+/* Modo escuro (Pacote Cliente, item 1.9): os mesmos nomes de cor, com outros valores. A folha
+   do documento continua clara na impressão (regra de @media print abaixo). */
+html[data-tema="escuro"] {
+  color-scheme: dark;
+  --color-tinta: #e6efec;
+  --color-tinta-2: #c3d3ce;
+  --color-apagado: #93aaa3;
+  --color-linha: #2c423c;
+  --color-linha-2: #1d302b;
+  --color-papel: #0f1d1a;
+  --color-cartao: #152723;
+  --color-lateral: #0a1714;
+  --color-marca: #2a9c8b;
+  --color-marca-escura: #7fd8c8;
+  --color-marca-suave: #173c35;
+  --color-alerta: #f2bc6b;
+  --color-alerta-suave: #3a2c12;
+  --color-perigo: #ff8d80;
+  --color-perigo-suave: #3d1a17;
+  --color-info: #9cc0f0;
+  --color-info-suave: #1a2a40;
+  --color-sobre-forte: #0f1d1a;
+}
+html[data-tema="escuro"] .bg-white {
+  background-color: var(--color-cartao);
 }
 
 body {
@@ -47,6 +76,28 @@ body {
 }
 
 @media print {
+  /* Impressão sempre clara, mesmo no modo escuro: todos os nomes de cor voltam ao padrão. */
+  html[data-tema="escuro"] {
+    color-scheme: light;
+    --color-tinta: #172c27;
+    --color-tinta-2: #2f453f;
+    --color-apagado: #4c625b;
+    --color-linha: #d9e3df;
+    --color-linha-2: #f0f5f3;
+    --color-papel: #f5f8f7;
+    --color-cartao: #ffffff;
+    --color-lateral: #102822;
+    --color-marca: #117467;
+    --color-marca-escura: #10584d;
+    --color-marca-suave: #e1f2ed;
+    --color-alerta: #88510b;
+    --color-alerta-suave: #fff0d7;
+    --color-perigo: #b42318;
+    --color-perigo-suave: #fde7e4;
+    --color-info: #1f4e8c;
+    --color-info-suave: #e7eef8;
+    --color-sobre-forte: #ffffff;
+  }
   .nao-imprimir {
     display: none !important;
   }

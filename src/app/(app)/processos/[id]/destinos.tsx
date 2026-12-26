@@ -61,7 +61,7 @@ export function SeletorDestinos({ grupos, selecionados, onChange }: {
                   type="button"
                   onClick={() => marcar(a.id, false)}
                   aria-label={`Remover ${a.caminho}`}
-                  className="rounded-full px-1 leading-none hover:bg-marca hover:text-white"
+                  className="rounded-full px-1 leading-none hover:bg-marca hover:text-sobre-forte"
                 >
                   ×
                 </button>

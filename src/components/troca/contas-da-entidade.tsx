@@ -28,7 +28,7 @@ export function ContasDaEntidade({ entidadeId, contas }: { entidadeId: string; c
                 disabled={pendente}
                 aria-pressed={c.marcada}
                 aria-label={`Conta de teste: ${c.nome}`}
-                className={c.marcada ? "rounded-lg bg-marca px-2.5 py-1 text-xs font-medium text-white" : "rounded-lg border border-linha px-2.5 py-1 text-xs hover:bg-papel"}
+                className={c.marcada ? "rounded-lg bg-marca px-2.5 py-1 text-xs font-medium text-sobre-forte" : "rounded-lg border border-linha px-2.5 py-1 text-xs hover:bg-papel"}
               >
                 {c.marcada ? "Conta de teste ✓" : "Usar nos testes"}
               </button>

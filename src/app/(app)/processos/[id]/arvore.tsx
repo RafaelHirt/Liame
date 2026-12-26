@@ -48,6 +48,8 @@ export function ArvoreProcesso({
   href: (doc: string) => string;
 }) {
   const { pastas, semPastas, total } = montarArvore(documentos, selecionado);
+  const primeiro = documentos[0];
+  const origem = primeiro ? { recebido: primeiro.tipo === "oficio_recebido", caixa: primeiro.autor_caminho } : null;
   // Visual do protótipo do Figma (pacote UX): linhas da árvore, item com título, autor e número.
   const item =
     "flex min-h-12 w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-tinta hover:bg-linha-2 aria-[current=true]:bg-marca-suave aria-[current=true]:font-bold aria-[current=true]:text-marca-escura aria-[current=true]:ring-1 aria-[current=true]:ring-inset aria-[current=true]:ring-[#c8e4dc]";
@@ -90,7 +92,6 @@ export function ArvoreProcesso({
         </span>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
-        <p className="mb-2 px-1 text-sm text-apagado">Mais recentes primeiro</p>
         {semPastas ? (
           pastas[0] && lista(pastas[0].itens)
         ) : (
@@ -126,12 +127,19 @@ export function ArvoreProcesso({
           prefetch={false}
           scroll={false}
           aria-current={selecionado === "raiz" ? "true" : undefined}
-          className="mt-2 flex min-h-11 items-center gap-2.5 rounded-lg bg-linha-2 px-3 font-mono text-sm font-bold hover:bg-marca-suave aria-[current=true]:bg-marca-suave aria-[current=true]:text-marca-escura aria-[current=true]:ring-1 aria-[current=true]:ring-inset aria-[current=true]:ring-[#c8e4dc]"
+          className="mt-2 flex min-h-11 items-center gap-2.5 py-2 rounded-lg bg-linha-2 px-3 font-mono text-sm font-bold hover:bg-marca-suave aria-[current=true]:bg-marca-suave aria-[current=true]:text-marca-escura aria-[current=true]:ring-1 aria-[current=true]:ring-inset aria-[current=true]:ring-[#c8e4dc]"
           data-testid="arvore-raiz"
         >
           <IconePasta />
-          <span>{nup}</span>
-          <span className="ml-auto font-sans text-xs font-medium text-apagado">raiz</span>
+          <span className="min-w-0">
+            <span className="block">{nup}</span>
+            {/* Raiz com a origem (Pacote Cliente, item 1.7): quem iniciou o processo. */}
+            {origem && (
+              <span className="block font-sans text-xs font-medium text-apagado" data-testid="arvore-origem">
+                {origem.recebido ? "Recebido de" : "Gerado em"} <strong className="font-semibold text-tinta-2">{origem.caixa}</strong>
+              </span>
+            )}
+          </span>
         </Link>
         <AbrirAndamento />
       </div>
