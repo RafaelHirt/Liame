@@ -98,4 +98,21 @@ describe("cabeçalho do ofício ao ente", () => {
     expect(corpo).toBe("Processo no órgão: 2026/42\n\nCorpo");
     expect(juntarCabecalho(linhas, `${corpo}Modelo`)).toBe(`${atual}Modelo`);
   });
+
+  it("conferência do PR #28 (I1): processos repetidos antes da área; apagar o 42 e digitar 50 mantém o 43", () => {
+    const texto =
+      "Processo no órgão: incluir no processo nº 42\nProcesso no órgão: incluir no processo nº 43\nÁrea destinatária: SES — JUR\n\nCorpo";
+    let mostrado = lerCabecalho(texto, "SES");
+    expect(mostrado).toEqual({ area: "JUR", destino: "existente", numero: "42" });
+    let atual = texto;
+    // Apaga caractere por caractere e digita de novo, como no campo.
+    for (const numero of ["4", "", "5", "50"]) {
+      const novo = { ...mostrado, numero, destino: "existente" as const };
+      atual = mudarCampo(atual, "SES", "processo", novo, mostrado);
+      mostrado = novo;
+    }
+    expect(atual).toBe(
+      "Processo no órgão: incluir no processo nº 50\nProcesso no órgão: incluir no processo nº 43\nÁrea destinatária: SES — JUR\n\nCorpo",
+    );
+  });
 });

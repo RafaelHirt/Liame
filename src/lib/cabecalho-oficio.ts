@@ -97,9 +97,12 @@ export function mudarCampo(
     if (nova) resultado[pos] = nova;
     else resultado.splice(pos, 1);
   } else if (nova) {
-    // Área vai para o começo; processo, logo depois da primeira linha de área (ou no começo).
+    // Linha nova entra antes da primeira linha do mesmo campo que já existir, para a digitação
+    // seguinte continuar nela (conferência do PR #28, I1). Sem nenhuma: área no começo; processo
+    // logo depois da primeira linha de área (ou no começo).
+    const mesma = linhas.findIndex(campo === "area" ? ehArea : ehProcessoDoSistema);
     const depoisDaArea = linhas.findIndex(ehArea) + 1;
-    resultado.splice(campo === "area" ? 0 : depoisDaArea, 0, nova);
+    resultado.splice(mesma >= 0 ? mesma : campo === "area" ? 0 : depoisDaArea, 0, nova);
   }
   return juntarCabecalho(resultado, corpo);
 }
