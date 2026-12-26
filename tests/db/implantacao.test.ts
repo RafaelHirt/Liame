@@ -554,6 +554,19 @@ describe("Ambiente Liame: lista, indicadores e segundo fator", () => {
       // A conferência não duplica o que o gatilho e os eventos acima já gravaram.
       expect((await um("select public.sincronizar_fatores_mfa() as r")).r).toEqual({ ok: true, cadastrados: 0, removidos: 0 });
 
+      // Recuperação emergencial do único integrante ativo (README): o registro complementar escrito no
+      // SQL Editor, com autor declarado e justificativa, é aceito pelo banco como documentado.
+      await semSessao(
+        `insert into public.registro_administrativo
+           (autor, autor_tipo, operacao, alvo_tabela, alvo_id, justificativa, afetado, origem, autoria)
+         values ($1, 'equipe', 'mfa.recuperacao_emergencial', 'auth.users', $1,
+                 'Único integrante perdeu o único autenticador; identidade pelo painel.', $1, 'recuperacao_administrativa', 'declarada')`,
+        [EQUIPE],
+      );
+      expect(
+        await um("select autor_tipo, origem, autoria from registro_administrativo where operacao = 'mfa.recuperacao_emergencial' and afetado = $1", [EQUIPE]),
+      ).toEqual({ autor_tipo: "equipe", origem: "recuperacao_administrativa", autoria: "declarada" });
+
       // Nunca o segredo.
       expect(JSON.stringify(await q("select * from registro_administrativo where operacao like 'mfa.%'"))).not.toContain("SEGREDO");
       // Quem não é da equipe: o gatilho não registra nada (o Liame não exige fator dos clientes).

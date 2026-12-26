@@ -7,6 +7,7 @@ describe("rotuloOperacao", () => {
     expect(rotuloOperacao("area.alterar")).toBe("Área · alteração");
     expect(rotuloOperacao("unidade.incluir")).toBe("Unidade · inclusão");
     expect(rotuloOperacao("mfa.fator_removido")).toBe("Segundo fator · remoção");
+    expect(rotuloOperacao("mfa.recuperacao_emergencial")).toBe("Segundo fator · recuperação emergencial (único integrante)");
     expect(rotuloOperacao("outra.coisa")).toBe("outra.coisa");
   });
 });

@@ -19,13 +19,14 @@ export async function fatoresTotp(): Promise<FatorTotp[]> {
     .sort((a, b) => a.criadoEm.localeCompare(b.criadoEm) || a.id.localeCompare(b.id));
 }
 
-/** Fatores exigidos por conta da equipe (D5): o principal e o de contingência. */
-export const FATORES_EXIGIDOS = 2;
+/** Fatores exigidos por conta da equipe: um autenticador basta (decisão do Rafael). Um segundo,
+ *  de reserva, é opcional e fica em "Meu segundo fator". */
+export const FATORES_EXIGIDOS = 1;
 
 /**
- * Sessão do Ambiente Liame (Fase 2.5a, I1): só a equipe, com o segundo fator (aal2) e os dois
- * fatores cadastrados. Quem não é da equipe vê "sem acesso"; quem ainda não passou pelo segundo
- * fator (ou não cadastrou os dois) vai para a tela do segundo fator. O banco confere de novo a
+ * Sessão do Ambiente Liame (Fase 2.5a, I1): só a equipe, com o segundo fator (aal2) e um
+ * autenticador cadastrado. Quem não é da equipe vê "sem acesso"; quem ainda não passou pelo segundo
+ * fator (ou não cadastrou nenhum) vai para a tela do segundo fator. O banco confere de novo a
  * cada consulta (privado.e_equipe_liame), então desativar um integrante vale na requisição seguinte.
  */
 export const obterSessaoLiame = cache(async (): Promise<SessaoLiame> => {

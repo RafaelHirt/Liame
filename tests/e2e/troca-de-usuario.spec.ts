@@ -58,17 +58,13 @@ async function cadastrarFator(page: Page, nome: string) {
   await page.getByRole("button", { name: "Confirmar fator" }).click();
 }
 
-/** Equipe: senha → segundo fator (cadastra os dois na primeira vez) → /liame. */
+/** Equipe: senha → segundo fator (cadastra o autenticador na primeira vez) → /liame. */
 async function segundoFator(page: Page) {
   await expect(page).toHaveURL(/\/liame\/segundo-fator$/);
   if (!segredo) {
     await cadastrarFator(page, "Celular");
-    await expect(page.getByRole("heading", { name: "Cadastre o fator de contingência" })).toBeVisible();
-    await proximoPasso();
-    await cadastrarFator(page, "Contingência");
   } else {
-    await page.getByRole("radio", { name: "Celular" }).check();
-    await proximoPasso();
+    await proximoPasso(); // um autenticador só: a tela não pede para escolher qual
     await page.getByLabel("Código de 6 números").fill(codigoTotp(segredo));
     await page.getByRole("button", { name: "Entrar no Ambiente Liame" }).click();
   }
