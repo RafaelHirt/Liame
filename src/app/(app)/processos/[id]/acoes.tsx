@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useState, useTransition, type FormEvent } from "react";
+import { useActionState, useRef, useState, useTransition, type FormEvent } from "react";
+import { aplicarCabecalho, type CabecalhoOficio } from "@/lib/cabecalho-oficio";
 import type { ProximaAcao } from "@/lib/proxima-acao";
 import type { EstadoForm } from "@/components/formulario";
 import { estiloBotao, estiloBotaoSecundario, estiloCampo } from "@/components/ui";
@@ -135,6 +136,8 @@ export function AcoesProcesso(props: {
   // juntos. Se outra pessoa gravar depois (e a página recarregar os dados), os campos ocultos
   // não mudam por baixo do texto digitado: o banco recusa com minuta_alterada.
   const [base, setBase] = useState({ despacho: props.minutaDespacho, resposta: props.minutaResposta });
+  const textoResposta = useRef<HTMLTextAreaElement>(null);
+  const cabecalhoOficio = useRef<CabecalhoOficio>({ area: "", destino: "", numero: "" });
   const alternar = (p: Painel) => {
     setMensagem(null);
     // Ao abrir o encaminhamento, a área a que se deve devolver já vem marcada (só na devolução).
@@ -405,10 +408,21 @@ export function AcoesProcesso(props: {
               processoId={props.processoId}
               perfilId={props.perfilId}
               rotulo="Modelo de ofício de resposta"
+              cabecalho={{
+                corpo: (t) => aplicarCabecalho(t, props.orgao, { area: "", destino: "", numero: "" }),
+                aplicar: (t) => aplicarCabecalho(t, props.orgao, cabecalhoOficio.current),
+              }}
+            />
+            <CamposOficio
+              aoMudar={(c) => {
+                cabecalhoOficio.current = c;
+                if (textoResposta.current) textoResposta.current.value = aplicarCabecalho(textoResposta.current.value, props.orgao, c);
+              }}
             />
             <label className="block">
               <span className="mb-1 block text-xs text-apagado">Ofício de resposta</span>
               <textarea
+                ref={textoResposta}
                 name="texto"
                 rows={10}
                 maxLength={100000}
@@ -454,6 +468,45 @@ export function AcoesProcesso(props: {
           </Travado>
         </form>
       )}
+    </div>
+  );
+}
+
+/**
+ * Ofício ao ente (Pacote Cliente, item 1.11): área destinatária do órgão e processo do ente, os
+ * dois opcionais. Vão para o topo do texto do ofício (o que se vê é o que fica registrado).
+ */
+function CamposOficio({ aoMudar }: { aoMudar: (c: CabecalhoOficio) => void }) {
+  const [c, setC] = useState<CabecalhoOficio>({ area: "", destino: "", numero: "" });
+  const mudar = (m: Partial<CabecalhoOficio>) => {
+    const novo = { ...c, ...m };
+    setC(novo);
+    aoMudar(novo);
+  };
+  return (
+    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" data-testid="campos-oficio">
+      <label className="block">
+        <span className="mb-1 block text-xs text-apagado">Área destinatária no órgão (opcional)</span>
+        <input value={c.area} onChange={(e) => mudar({ area: e.target.value })} maxLength={200} placeholder="Ex.: COFIN · Coordenação Financeira" className={estiloCampo} />
+      </label>
+      <fieldset>
+        <legend className="mb-1 block text-xs text-apagado">Processo no órgão (opcional)</legend>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <label className="inline-flex items-center gap-1.5">
+            <input type="radio" name="destino_processo" checked={c.destino === "existente"} onChange={() => mudar({ destino: "existente" })} /> Incluir no processo nº
+          </label>
+          <input
+            value={c.numero}
+            onChange={(e) => mudar({ numero: e.target.value, destino: "existente" })}
+            maxLength={80}
+            aria-label="Número do processo no órgão"
+            className={`${estiloCampo} w-40`}
+          />
+          <label className="inline-flex items-center gap-1.5">
+            <input type="radio" name="destino_processo" checked={c.destino === "novo"} onChange={() => mudar({ destino: "novo", numero: "" })} /> Novo processo
+          </label>
+        </div>
+      </fieldset>
     </div>
   );
 }

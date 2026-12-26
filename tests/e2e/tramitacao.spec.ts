@@ -80,8 +80,8 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     await expect(page.getByTestId("texto-documento")).toContainText("plano de contingência");
     await expect(page.getByText("Seu acesso a este documento foi registrado.")).toBeVisible();
 
-    // No Controle de Processos da área, aparece entre os gerados, já visualizado.
-    await page.goto("/processos");
+    // No Controle de Processos da área, aparece na aba Gerados, já visualizado.
+    await page.goto("/processos?caixa=gerados");
     const linha = page.getByTestId("gerados").locator(`[data-nup="${nup}"]`);
     await expect(linha).toHaveAttribute("data-recebido", "sim");
     await expect(linha.getByTestId("atribuido")).toContainText("Juliana Costa");
@@ -278,7 +278,7 @@ test("área vê o alerta de prazo e filtra os processos atribuídos a ela", asyn
   const metas = page.getByTestId("recebidos").locator("li", { hasText: "Relatório de metas quantitativas do 3º trimestre" });
   await expect(metas.getByTestId("atribuido")).toContainText("Juliana Costa");
   await tela(page, "10-controle-de-processos");
-  await page.getByRole("link", { name: "Atribuídos a mim" }).click();
+  await page.getByRole("link", { name: /^Atribuídos a mim/ }).click();
   await expect(page.getByTestId("recebidos").locator("li", { hasText: "Relatório de metas quantitativas" })).toBeVisible();
 });
 

@@ -81,10 +81,16 @@ test("U4: copiar o link do processo copia o endereço sem a área de quem copiou
   await page.locator("[data-nup] a").first().click();
   await expect(page.getByTestId("nup")).toBeVisible();
   const id = new URL(page.url()).pathname.split("/").pop();
+  // Pacote Cliente (item 1.8): copiar link e WhatsApp ficam dentro de Compartilhar.
+  await page.getByTestId("compartilhar").click();
   await page.getByTestId("copiar-link").click();
   await expect(page.getByTestId("copiar-link")).toHaveText("Link copiado ✓");
   const copiado = await page.evaluate(() => navigator.clipboard.readText());
   expect(copiado).toBe(`${new URL(page.url()).origin}/processos/${id}`);
+  // WhatsApp: abre wa.me só com o link (nenhum conteúdo do processo).
+  const [aba] = await Promise.all([page.context().waitForEvent("page"), page.getByTestId("whatsapp").click()]);
+  expect(decodeURIComponent(new URL(aba.url()).searchParams.get("text") ?? aba.url())).toContain(`/processos/${id}`);
+  await aba.close();
 
   // Quem recebe o link e não tem acesso (outra entidade) não abre o processo.
   await page.context().clearCookies();

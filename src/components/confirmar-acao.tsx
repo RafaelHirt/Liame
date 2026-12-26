@@ -7,7 +7,7 @@ import { estiloBotao, estiloBotaoSecundario, estiloCampo } from "@/components/ui
 import { Travado } from "@/components/travado";
 
 const TOM_BOTAO = {
-  perigo: "inline-flex items-center justify-center gap-2 rounded-lg bg-perigo px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50",
+  perigo: "inline-flex items-center justify-center gap-2 rounded-lg bg-perigo px-4 py-2 text-sm font-medium text-sobre-forte hover:opacity-90 disabled:opacity-50",
   marca: estiloBotao,
 } as const;
 

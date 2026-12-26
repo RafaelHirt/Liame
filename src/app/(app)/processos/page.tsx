@@ -10,12 +10,12 @@ import { POR_PAGINA } from "@/lib/caixa";
 import { carregarEstrutura } from "@/lib/estrutura";
 import { type Anotacao, contarAnotacoesPrioritarias, listarAnotacoes, listarMarcacoes, listarMarcadores, type Marcacao } from "@/lib/ferramentas";
 import { formatarData } from "@/lib/formato";
+import { ABAS_CAIXA, type AbaCaixa, abaAberta, comQuemEsta, FILTROS_RAPIDOS, type FiltroRapido, lerAba, lerFiltro } from "@/lib/caixa-abas";
 import {
-  type ControleItem,
   contarAlertasArea,
-  FILTROS_PRAZO,
-  type FiltroPrazo,
-  listarControle,
+  contarCaixa,
+  type ItemCaixa,
+  listarCaixa,
   ORDENS_CONTROLE,
   type OrdemControle,
 } from "@/lib/processos";
@@ -29,7 +29,7 @@ type BuscaBruta = Record<string, string | string[] | undefined>;
 const primeiro = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const numeroPagina = (v: string | undefined) => Math.max(1, Math.min(10_000, Number.parseInt(v ?? "1", 10) || 1));
 
-const ROTULO_PRAZO: Record<FiltroPrazo, string> = { vencidos: "Vencidos", vence_hoje: "Vencem hoje", proximos: "Próximos 3 dias" };
+const TESTID_ABA: Record<AbaCaixa, string> = { entrada: "recebidos", gerados: "gerados", encaminhados: "encaminhados", todos: "todos" };
 const ROTULO_ORDEM: Record<OrdemControle, string> = { recebimento: "Recebimento", prazo: "Prazo do órgão", nup: "NUP" };
 const TOM_TEXTO = { perigo: "text-perigo", alerta: "text-alerta", marca: "text-marca", neutro: "text-tinta-2" } as const;
 const diasParado = (desde: string, hoje: string) => diasEntre(hojeISO(new Date(desde)), hoje);
@@ -37,6 +37,8 @@ const LIMIAR_PARADO = 4;
 
 type Contexto = {
   hoje: string;
+  /** Caminho da área em uso: não se repete em "Com quem está". */
+  propria: string;
   marcacoes: Map<string, Marcacao[]>;
   anotacoes: Map<string, Anotacao>;
   nomeDe: (caminho: string) => string | undefined;
@@ -44,7 +46,15 @@ type Contexto = {
 };
 
 /** Prazos da área no cartão: o mais urgente primeiro; o órgão e a devolução nunca se misturam. */
-function Prazos({ p, hoje }: { p: ControleItem; hoje: string }) {
+function Prazos({ p, hoje }: { p: ItemCaixa; hoje: string }) {
+  // Respondido: o prazo do órgão já foi cumprido; nada de vermelho (vermelho só para atraso).
+  if (p.concluido_em) {
+    return (
+      <span className="text-sm text-apagado" data-testid="prazos">
+        Respondido em {formatarDia(p.concluido_em.slice(0, 10))}
+      </span>
+    );
+  }
   const lista = indicadoresDePrazo(p.prazo, p.retorno_data && p.retorno_origem ? { para: p.retorno_origem, data: p.retorno_data } : null, hoje);
   return (
     <span className="flex flex-col gap-0.5" data-testid="prazos">
@@ -57,10 +67,12 @@ function Prazos({ p, hoje }: { p: ControleItem; hoje: string }) {
   );
 }
 
-function Cartao({ p, c }: { p: ControleItem; c: Contexto }) {
-  const novo = !p.recebida_em;
-  const parado = p.papel === "providencias" ? diasParado(p.parado_desde, c.hoje) : 0;
+function Cartao({ p, c, aba }: { p: ItemCaixa; c: Contexto; aba: AbaCaixa }) {
+  const naArea = p.aberta ?? true;
+  const novo = naArea && !p.recebida_em;
+  const parado = naArea && p.papel === "providencias" && p.parado_desde ? diasParado(p.parado_desde, c.hoje) : 0;
   const anotacao = c.anotacoes.get(p.id);
+  const comQuem = comQuemEsta(p.providencias_abertas, c.propria);
   return (
     // Cartão inteiro clicável: o link do NUP se estende sobre o cartão (um só ponto de foco por
     // cartão no teclado). prefetch={false}: abrir registra o recebimento; passar o mouse ou rolar
@@ -81,6 +93,8 @@ function Cartao({ p, c }: { p: ControleItem; c: Contexto }) {
         </Link>
         {novo && <Selo tom="info">Novo na área</Selo>}
         {p.papel === "conhecimento" && <Selo>Conhecimento</Selo>}
+        {aba === "todos" && <Selo>{naArea ? (p.origem === "gerado" ? "Gerado" : "Entrada") : p.encaminhado ? "Encaminhado" : "Concluído na área"}</Selo>}
+        {p.concluido_em && <Selo>Respondido</Selo>}
         {anotacao?.prioridade && (
           <span className="relative z-10" title={anotacao.texto}>
             <Selo tom="alerta">Anotação prioritária</Selo>
@@ -91,21 +105,43 @@ function Cartao({ p, c }: { p: ControleItem; c: Contexto }) {
         ))}
       </div>
       <p className="mt-0.5 font-medium">{p.assunto}</p>
-      <p className="mt-0.5 text-xs text-apagado">{[p.tipo, p.orgao_sigla, p.numero_documento].filter(Boolean).join(" · ")}</p>
+      {/* Só o órgão e o número do documento: a própria área não se repete na linha. */}
+      <p className="mt-0.5 text-xs text-apagado" data-testid="cartao-origem">
+        {[p.orgao_sigla, p.numero_documento].filter(Boolean).join(" · ")}
+      </p>
       <div className="mt-2 flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
         <Prazos p={p} hoje={c.hoje} />
         <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs">
-          <dt className="text-apagado">Com quem está</dt>
-          <dd className="flex flex-wrap gap-1" data-testid="cartao-com-quem-esta">
-            {p.providencias_abertas.length
-              ? p.providencias_abertas.map((cam) => (
+          {p.encaminhado && p.enviado_para && (
+            <>
+              <dt className="text-apagado">Enviado para</dt>
+              <dd className="font-mono" data-testid="enviado-para">
+                {p.enviado_para.join(", ")}
+                {p.enviado_em && <span className="font-sans text-apagado"> · {formatarData(p.enviado_em)}</span>}
+              </dd>
+            </>
+          )}
+          {p.aguardando_data && p.aguardando_de && (
+            <>
+              <dt className="text-apagado">Aguardando</dt>
+              <dd>
+                <span className="font-mono">{p.aguardando_de}</span> até {formatarDia(p.aguardando_data)}
+              </dd>
+            </>
+          )}
+          {comQuem.length > 0 && (
+            <>
+              <dt className="text-apagado">Com quem está</dt>
+              <dd className="flex flex-wrap gap-1" data-testid="cartao-com-quem-esta">
+                {comQuem.map((cam) => (
                   <span key={cam} className="font-mono" title={c.nomeDe(cam)}>
                     {cam}
                   </span>
-                ))
-              : "—"}
-          </dd>
-          {p.papel === "providencias" && (
+                ))}
+              </dd>
+            </>
+          )}
+          {naArea && p.papel === "providencias" && (
             <>
               <dt className="text-apagado">Responsável</dt>
               <dd data-testid="atribuido">{p.atribuida_nome ?? <span className="text-alerta">Sem responsável</span>}</dd>
@@ -143,8 +179,9 @@ function Cab({ o, ordem, linkOrdem, children }: {
   );
 }
 
-function Tabela({ itens, c, ordem, linkOrdem }: { itens: ControleItem[]; c: Contexto; ordem: OrdemControle; linkOrdem: (o: OrdemControle) => string }) {
+function Tabela({ itens, c, ordem, linkOrdem, aba }: { itens: ItemCaixa[]; c: Contexto; ordem: OrdemControle; linkOrdem: (o: OrdemControle) => string; aba: AbaCaixa }) {
   const k = { ordem, linkOrdem };
+  const enviados = aba === "encaminhados";
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
@@ -154,105 +191,71 @@ function Tabela({ itens, c, ordem, linkOrdem }: { itens: ControleItem[]; c: Cont
               Processo
             </Cab>
             <Cab {...k}>Assunto</Cab>
-            <Cab {...k}>Com quem está</Cab>
+            <Cab {...k}>{enviados ? "Enviado para" : "Com quem está"}</Cab>
             <Cab {...k}>Responsável</Cab>
             <Cab o="prazo" {...k}>
               Prazo
             </Cab>
             <Cab o="recebimento" {...k}>
-              Recebido na área
+              {enviados ? "Enviado em" : "Recebido na área"}
             </Cab>
           </tr>
         </thead>
         <tbody className="divide-y divide-linha-2">
-          {itens.map((p) => (
-            <tr key={p.id} className="align-top" data-nup={p.nup} data-recebido={p.recebida_em ? "sim" : "nao"}>
-              <td className="px-4 py-2">
-                <Link href={c.href(p.id)} prefetch={false} className="font-mono text-info hover:underline">
-                  {p.nup}
-                </Link>
-              </td>
-              <td className="px-4 py-2">{p.assunto}</td>
-              <td className="px-4 py-2 font-mono text-xs">{p.providencias_abertas.join(", ") || "—"}</td>
-              <td className="px-4 py-2 text-xs">{p.papel === "providencias" ? (p.atribuida_nome ?? "Sem responsável") : "Conhecimento"}</td>
-              <td className="px-4 py-2">
-                <Prazos p={p} hoje={c.hoje} />
-              </td>
-              <td className="whitespace-nowrap px-4 py-2 text-xs">
-                {p.recebida_em ? formatarData(p.recebida_em) : <Selo tom="info">Novo na área</Selo>}
-              </td>
-            </tr>
-          ))}
+          {itens.map((p) => {
+            const naArea = p.aberta ?? true;
+            return (
+              <tr key={p.id} className="align-top" data-nup={p.nup} data-recebido={!naArea || p.recebida_em ? "sim" : "nao"}>
+                <td className="px-4 py-2">
+                  <Link href={c.href(p.id)} prefetch={false} className="font-mono text-info hover:underline">
+                    {p.nup}
+                  </Link>
+                </td>
+                <td className="px-4 py-2">{p.assunto}</td>
+                <td className="px-4 py-2 font-mono text-xs">
+                  {(enviados ? (p.enviado_para ?? []) : comQuemEsta(p.providencias_abertas, c.propria)).join(", ") || "—"}
+                </td>
+                <td className="px-4 py-2 text-xs">
+                  {!naArea ? "—" : p.papel === "providencias" ? (p.atribuida_nome ?? "Sem responsável") : "Conhecimento"}
+                </td>
+                <td className="px-4 py-2">
+                  <Prazos p={p} hoje={c.hoje} />
+                </td>
+                <td className="whitespace-nowrap px-4 py-2 text-xs">
+                  {enviados ? (
+                    p.enviado_em ? formatarData(p.enviado_em) : "—"
+                  ) : p.recebida_em || !naArea ? (
+                    p.recebida_em ? formatarData(p.recebida_em) : "—"
+                  ) : (
+                    <Selo tom="info">Novo na área</Selo>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
   );
 }
 
-function Grupo({ titulo, descricao, testid, dados, lista, ordem, linkOrdem, link, c, vazio }: {
-  titulo: string;
-  descricao: string;
-  testid: string;
-  dados: { itens: ControleItem[]; total: number; pagina: number };
-  lista: boolean;
-  ordem: OrdemControle;
-  linkOrdem: (o: OrdemControle) => string;
-  link: (pagina: number) => string;
-  c: Contexto;
-  vazio: ReactNode;
-}) {
-  const { itens, total, pagina } = dados;
-  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
-  return (
-    <section className="min-w-0 rounded-cartao border border-linha bg-cartao" aria-labelledby={`${testid}-titulo`} data-testid={testid}>
-      <header className="flex items-baseline justify-between gap-3 border-b border-linha-2 px-5 py-3">
-        <h2 id={`${testid}-titulo`} className="text-[13px] font-semibold uppercase tracking-wide text-tinta-2">
-          {titulo} <span className="font-mono text-apagado">({total})</span>
-        </h2>
-        <p className="text-xs text-apagado">{descricao}</p>
-      </header>
-      {itens.length === 0 ? (
-        vazio
-      ) : lista ? (
-        <Tabela itens={itens} c={c} ordem={ordem} linkOrdem={linkOrdem} />
-      ) : (
-        <ul className="divide-y divide-linha-2">
-          {itens.map((p) => (
-            <Cartao key={p.id} p={p} c={c} />
-          ))}
-        </ul>
-      )}
-      {total > POR_PAGINA && (
-        <nav aria-label={`Páginas de ${titulo}`} className="flex items-center justify-between border-t border-linha-2 px-5 py-3 text-sm">
-          <span className="text-apagado" data-testid="paginacao">
-            {(pagina - 1) * POR_PAGINA + 1}–{Math.min(pagina * POR_PAGINA, total)} de {total}
-          </span>
-          <span className="flex gap-2">
-            {pagina > 1 && <Link href={link(pagina - 1)} className="rounded-md border border-linha px-3 py-1">Anterior</Link>}
-            {pagina < paginas && <Link href={link(pagina + 1)} className="rounded-md border border-linha px-3 py-1">Próxima</Link>}
-          </span>
-        </nav>
-      )}
-    </section>
-  );
-}
-
 const estiloFiltro =
-  "rounded-full border border-linha bg-cartao px-3 py-1.5 text-sm aria-[current=true]:border-tinta aria-[current=true]:bg-tinta aria-[current=true]:text-white";
+  "inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-linha bg-cartao px-3 text-sm font-semibold text-tinta-2 hover:bg-papel aria-[current=true]:border-marca aria-[current=true]:bg-marca-suave aria-[current=true]:text-marca-escura";
+const estiloContagem = "rounded bg-papel px-1.5 font-mono text-xs font-bold text-apagado";
 
 async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
-  const b = await busca;
-  const como = primeiro(b.como);
-  const meus = primeiro(b.ver) === "meus";
-  const marcadorFiltro = primeiro(b.marcador) ?? null;
-  const prazo = FILTROS_PRAZO.find((f) => f === primeiro(b.prazo)) ?? null;
-  const lista = primeiro(b.visao) === "lista";
-  const ordem: OrdemControle = ORDENS_CONTROLE.find((o) => o === primeiro(b.ordem)) ?? "recebimento";
-  const pr = numeroPagina(primeiro(b.pr));
-  const pg = numeroPagina(primeiro(b.pg));
+  const bruta = await busca;
+  const b = Object.fromEntries(Object.entries(bruta).map(([k, v]) => [k, primeiro(v)]));
+  const como = b.como;
+  const aba = lerAba(b);
+  const filtro = lerFiltro(b);
+  const marcadorFiltro = b.marcador ?? null;
+  const lista = b.visao === "lista";
+  const ordem: OrdemControle = ORDENS_CONTROLE.find((o) => o === b.ordem) ?? "recebimento";
+  const pagina = numeroPagina(b.pagina);
   // Fase 2.5a: troca de área pelo menu estando num processo. O Controle mostra o aviso; abrir o
   // processo aqui é decisão da pessoa (clique), e só então registra o recebimento.
-  const trocou = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(primeiro(b.trocou) ?? "") ? primeiro(b.trocou)! : null;
+  const trocou = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.trocou ?? "") ? b.trocou! : null;
   const s = await obterSessao();
   const perfil = perfilEmUso(s, como);
   const atuantes = perfisAtuantes(s);
@@ -262,95 +265,78 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
       <>
         <Cabecalho titulo="Controle de Processos" contexto={s.entidade.sigla} />
         <p className="rounded-lg bg-info-suave px-4 py-3 text-sm text-info" data-testid="sem-area">
-          Você não está em nenhuma área. O Controle de Processos mostra o que está aberto na área em que você está. Para
-          consultar os processos da entidade, use a{" "}
+          Sem área em uso.{" "}
           <Link href={perfil ? `/pesquisa?como=${perfil.id}` : "/pesquisa"} className="underline">
-            Pesquisa
+            Abrir a Pesquisa
           </Link>
-          .
         </p>
       </>
     );
   }
 
   const hoje = hojeISO();
-  const atribuidosA = meus ? s.userId : null;
-  // Marcadores da área (só ela vê) para o filtro; o filtro por marcador, a contagem e a paginação
-  // ficam no banco. Selos e anotações só dos processos da página que está na tela.
-  const marcadores = await listarMarcadores(perfil.id);
-  const filtroValido = marcadores.find((m) => m.id === marcadorFiltro) ? marcadorFiltro : null;
-  const base = { perfilId: perfil.id, areaId: perfil.area_id, atribuidosA, marcadorId: filtroValido, prazo, ordem, hoje };
-  const [aqui, recebidos, gerados, alertas, prioritarias, { areas }] = await Promise.all([
+  // Marcadores são da caixa: o filtro por marcador só vale na Entrada e em Gerados (o que está aberto na área).
+  const marcadores = abaAberta(aba) ? await listarMarcadores(perfil.id) : [];
+  const filtroMarcador = marcadores.find((m) => m.id === marcadorFiltro) ? marcadorFiltro : null;
+  const opcoes = { perfilId: perfil.id, areaId: perfil.area_id, userId: s.userId, aba, filtro, marcadorId: filtroMarcador, hoje };
+  const [aqui, dados, contagem, alertas, prioritarias, { areas }] = await Promise.all([
     trocou
       ? criarClienteServidor(perfil.id).then((c) =>
           c.from("vw_controle").select("id, nup").eq("id", trocou).eq("area_id", perfil.area_id!).limit(1).maybeSingle(),
         )
       : Promise.resolve({ data: null }),
-    listarControle(s.entidade.id, { ...base, origem: "recebido", pagina: pr }),
-    listarControle(s.entidade.id, { ...base, origem: "gerado", pagina: pg }),
+    listarCaixa(s.entidade.id, { ...opcoes, pagina, ordem }),
+    contarCaixa(s.entidade.id, opcoes),
     contarAlertasArea(s.entidade.id, perfil.id, perfil.area_id, hoje),
     contarAnotacoesPrioritarias(perfil.id),
     carregarEstrutura(s.entidade.id),
   ]);
-  const naPagina = [...new Set([...recebidos.itens, ...gerados.itens].map((i) => i.id))];
-  const [marcacoes, anotacoes] = await Promise.all([listarMarcacoes(perfil.id, naPagina), listarAnotacoes(perfil.id, naPagina)]);
+  const naPagina = dados.itens.map((i) => i.id);
+  const [marcacoes, anotacoes] = await Promise.all([
+    abaAberta(aba) ? listarMarcacoes(perfil.id, naPagina) : Promise.resolve([]),
+    listarAnotacoes(perfil.id, naPagina),
+  ]);
   const porProcesso = new Map<string, Marcacao[]>();
   for (const m of marcacoes) porProcesso.set(m.processo_id, [...(porProcesso.get(m.processo_id) ?? []), m]);
   const anotacaoDe = new Map<string, Anotacao>(anotacoes.map((a) => [a.processo_id, a]));
   const caminhoDe = (p: Perfil) => areas.find((a) => a.id === p.area_id)?.caminho ?? s.entidade.sigla;
   const nomePorCaminho = new Map(areas.map((a) => [a.caminho, a.nome]));
-  const contagemPrazo: Record<FiltroPrazo, number> = { vencidos: alertas.vencidos, vence_hoje: alertas.venceHoje, proximos: alertas.proximos };
 
-  type Mudar = {
-    como?: string;
-    meus?: boolean;
-    pr?: number;
-    pg?: number;
-    marcador?: string | null;
-    prazo?: FiltroPrazo | null;
-    lista?: boolean;
-    ordem?: OrdemControle;
-  };
+  type Mudar = { como?: string; aba?: AbaCaixa; filtro?: FiltroRapido | null; marcador?: string | null; lista?: boolean; ordem?: OrdemControle; pagina?: number };
   const link = (mudar: Mudar) => {
     // O perfil resolvido vai sempre no link: navegar não troca a área em que a pessoa está.
-    const final = { como: perfil.id, meus, pr: 1, pg: 1, marcador: filtroValido, prazo, lista, ordem, ...mudar };
+    const f = { como: perfil.id, aba, filtro, marcador: filtroMarcador, lista, ordem, pagina: 1, ...mudar };
     const u = new URLSearchParams();
-    if (final.como) u.set("como", final.como);
-    if (final.meus) u.set("ver", "meus");
-    if (final.marcador) u.set("marcador", final.marcador);
-    if (final.prazo) u.set("prazo", final.prazo);
-    if (final.lista) u.set("visao", "lista");
-    if (final.ordem !== "recebimento") u.set("ordem", final.ordem);
-    if (final.pr > 1) u.set("pr", String(final.pr));
-    if (final.pg > 1) u.set("pg", String(final.pg));
+    if (f.como) u.set("como", f.como);
+    if (f.aba !== "entrada") u.set("caixa", f.aba);
+    if (f.filtro) u.set("filtro", f.filtro);
+    if (f.marcador) u.set("marcador", f.marcador);
+    if (f.lista) u.set("visao", "lista");
+    if (f.ordem !== "recebimento") u.set("ordem", f.ordem);
+    if (f.pagina > 1) u.set("pagina", String(f.pagina));
     const qs = u.toString();
     return qs ? `/processos?${qs}` : "/processos";
   };
-  // Voltar do processo para este mesmo Controle (área, filtros, visão, ordem e páginas).
-  const volta = link({ pr, pg });
+  // Voltar do processo para esta mesma caixa (aba, filtro, visão, ordem e página).
+  const volta = link({ pagina: dados.pagina });
   const contexto: Contexto = {
     hoje,
+    propria: caminhoDe(perfil),
     marcacoes: porProcesso,
     anotacoes: anotacaoDe,
     nomeDe: (c) => nomePorCaminho.get(c),
     href: (id) => `/processos/${id}?${new URLSearchParams({ como: perfil.id, volta })}`,
   };
-  const filtrando = meus || !!filtroValido || !!prazo;
-  const limpar = (
-    <Link href={link({ meus: false, marcador: null, prazo: null })} className="text-marca hover:underline">
-      Limpar filtros
-    </Link>
-  );
+  const filtrando = !!filtro || !!filtroMarcador;
+  const rotuloAba = ABAS_CAIXA.find((a) => a.chave === aba)!.rotulo;
+  const paginas = Math.max(1, Math.ceil(dados.total / POR_PAGINA));
 
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <Cabecalho
-          contexto={caminhoDe(perfil)}
-          titulo="Controle de Processos"
-        />
-        <Link href={`/processos/novo?como=${perfil.id}`} className={estiloBotao}>
-          Iniciar processo
+        <Cabecalho contexto={caminhoDe(perfil)} titulo="Controle de Processos" />
+        <Link href={`/processos/novo?como=${perfil.id}`} className={estiloBotao} data-testid="iniciar-processo">
+          + Iniciar processo
         </Link>
       </div>
       <RegistrarPerfil id={perfil.id} />
@@ -372,128 +358,127 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
       )}
       <SeletorAtuacao perfis={atuantes} atual={perfil} caminhoDe={caminhoDe} href={(id) => link({ como: id, marcador: null })} />
 
-      <nav aria-label="Filtros" className="mb-3 flex flex-wrap items-center gap-2">
-        {[
-          { rotulo: "Todos os processos", ativo: !meus, href: link({ meus: false }) },
-          { rotulo: "Atribuídos a mim", ativo: meus, href: link({ meus: true }) },
-        ].map((f) => (
-          <Link key={f.rotulo} href={f.href} aria-current={f.ativo ? "true" : undefined} className={estiloFiltro}>
-            {f.rotulo}
-          </Link>
-        ))}
-        <span className="ml-2 flex flex-wrap items-center gap-2" data-testid="filtro-prazo">
-          <span className="text-xs text-apagado">Prazo do órgão:</span>
-          {FILTROS_PRAZO.map((f) => (
+      <div className="mb-5 rounded-cartao border border-linha bg-cartao">
+        <nav aria-label="Caixa" className="flex flex-wrap gap-1 border-b border-linha-2 bg-papel/60 p-2" data-testid="abas-caixa">
+          {ABAS_CAIXA.map((a) => (
             <Link
-              key={f}
-              href={link({ prazo: prazo === f ? null : f })}
-              aria-current={prazo === f ? "true" : undefined}
-              className={estiloFiltro}
+              key={a.chave}
+              href={link({ aba: a.chave, marcador: abaAberta(a.chave) ? filtroMarcador : null })}
+              aria-current={a.chave === aba ? "page" : undefined}
+              data-aba={a.chave}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3.5 text-sm font-semibold text-tinta-2 hover:bg-cartao aria-[current=page]:bg-cartao aria-[current=page]:text-tinta aria-[current=page]:shadow-[0_1px_2px_#142c2818] aria-[current=page]:ring-1 aria-[current=page]:ring-linha"
             >
-              {ROTULO_PRAZO[f]}
-              {contagemPrazo[f] > 0 && (
-                <span
-                  className={`ml-1.5 rounded-full px-1.5 text-xs font-bold ${f === "proximos" ? "bg-alerta-suave text-alerta" : "bg-perigo text-white"}`}
-                  data-testid={`contagem-${f}`}
-                >
-                  {contagemPrazo[f]}
-                </span>
-              )}
+              {a.rotulo}
+              <span className={estiloContagem} data-testid={`contagem-aba-${a.chave}`}>
+                {contagem.abas[a.chave]}
+              </span>
             </Link>
           ))}
-        </span>
-        {/* Avisos como contadores, sem faixas de texto (pacote UX: menos frases soltas). */}
-        {alertas.retornosVencidos > 0 && (
-          <Link href={`/retornos?como=${perfil.id}`} className={`${estiloFiltro} border-perigo/30 text-perigo`} data-testid="alerta-retorno">
-            Retornos vencidos <span className="ml-1 rounded-full bg-perigo px-1.5 text-xs font-bold text-white">{alertas.retornosVencidos}</span>
-          </Link>
-        )}
-        {prioritarias > 0 && (
-          <span className="rounded-full bg-alerta-suave px-3 py-1.5 text-sm text-alerta" data-testid="alerta-anotacao" title="Processos da área com anotação prioritária">
-            Anotação prioritária <span className="ml-1 font-bold">{prioritarias}</span>
-          </span>
-        )}
-      </nav>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        {marcadores.length > 0 && (
-          <span className="flex flex-wrap items-center gap-2" data-testid="filtro-marcador">
-            <span className="text-xs text-apagado">Marcador:</span>
-            {marcadores.map((m) => (
+        </nav>
+        <div className="flex flex-wrap items-center gap-2 p-3">
+          <nav aria-label="Filtros" className="flex flex-wrap items-center gap-2" data-testid="filtros-caixa">
+            {FILTROS_RAPIDOS.map((f) => (
               <Link
-                key={m.id}
-                href={link({ marcador: filtroValido === m.id ? null : m.id })}
-                aria-current={filtroValido === m.id ? "true" : undefined}
-                className="rounded-full aria-[current=true]:ring-2 aria-[current=true]:ring-tinta"
+                key={f.chave}
+                href={link({ filtro: filtro === f.chave ? null : f.chave })}
+                aria-current={filtro === f.chave ? "true" : undefined}
+                className={estiloFiltro}
               >
-                <SeloMarcador nome={`${m.nome} (${m.em_uso})`} cor={m.cor} />
+                {f.rotulo}
+                <span
+                  className={`${estiloContagem} ${f.chave === "vencidos" && contagem.filtros.vencidos > 0 ? "bg-perigo-suave text-perigo" : ""}`}
+                  data-testid={`contagem-${f.chave}`}
+                >
+                  {contagem.filtros[f.chave]}
+                </span>
               </Link>
             ))}
-          </span>
-        )}
-        <nav aria-label="Visão" className="ml-auto flex items-center gap-2 text-sm">
-          <Link href={link({ lista: false })} aria-current={!lista ? "true" : undefined} className={estiloFiltro}>
-            Cartões
-          </Link>
-          <Link href={link({ lista: true })} aria-current={lista ? "true" : undefined} className={estiloFiltro}>
-            Lista
-          </Link>
-          {lista && (
-            <span className="ml-2 text-xs text-apagado" data-testid="ordem">
-              Ordem: {ROTULO_ORDEM[ordem]}
+            {/* Avisos como contadores, sem faixas de texto (pacote UX: menos frases soltas). */}
+            {alertas.retornosVencidos > 0 && (
+              <Link href={`/retornos?como=${perfil.id}`} className={`${estiloFiltro} border-perigo/30 text-perigo`} data-testid="alerta-retorno">
+                Retornos vencidos <span className="rounded bg-perigo px-1.5 text-xs font-bold text-sobre-forte">{alertas.retornosVencidos}</span>
+              </Link>
+            )}
+            {prioritarias > 0 && (
+              <span className="rounded-lg bg-alerta-suave px-3 py-1.5 text-sm text-alerta" data-testid="alerta-anotacao" title="Processos da área com anotação prioritária">
+                Anotação prioritária <span className="ml-1 font-bold">{prioritarias}</span>
+              </span>
+            )}
+          </nav>
+          <nav aria-label="Visão" className="ml-auto flex items-center gap-2 text-sm">
+            <Link href={link({ lista: false })} aria-current={!lista ? "true" : undefined} className={estiloFiltro}>
+              Cartões
+            </Link>
+            <Link href={link({ lista: true })} aria-current={lista ? "true" : undefined} className={estiloFiltro}>
+              Lista
+            </Link>
+            {lista && (
+              <span className="ml-2 text-xs text-apagado" data-testid="ordem">
+                Ordem: {ROTULO_ORDEM[ordem]}
+              </span>
+            )}
+          </nav>
+          {marcadores.length > 0 && (
+            <span className="flex w-full flex-wrap items-center gap-2" data-testid="filtro-marcador">
+              <span className="text-xs text-apagado">Marcador:</span>
+              {marcadores.map((m) => (
+                <Link
+                  key={m.id}
+                  href={link({ marcador: filtroMarcador === m.id ? null : m.id })}
+                  aria-current={filtroMarcador === m.id ? "true" : undefined}
+                  className="rounded-full aria-[current=true]:ring-2 aria-[current=true]:ring-tinta"
+                >
+                  <SeloMarcador nome={`${m.nome} (${m.em_uso})`} cor={m.cor} />
+                </Link>
+              ))}
             </span>
           )}
-        </nav>
+        </div>
       </div>
 
-      <div className={`grid gap-6 ${lista ? "" : "xl:grid-cols-2"}`}>
-        <Grupo
-          titulo="Recebidos"
-          descricao="Vieram de outras áreas"
-          testid="recebidos"
-          dados={recebidos}
-          lista={lista}
-          ordem={ordem}
-          linkOrdem={(o) => link({ ordem: o })}
-          c={contexto}
-          link={(n) => link({ pr: n, pg })}
-          vazio={
-            <Vazio testid="vazio-recebidos" acao={filtrando ? limpar : undefined}>
-              {filtrando
-                ? "Nenhum processo recebido neste filtro."
-                : "Nenhum processo recebido de outras áreas está aberto aqui. Quando outra área encaminhar um processo para a sua, ele aparece nesta lista como “Novo na área”."}
-            </Vazio>
-          }
-        />
-        <Grupo
-          titulo="Gerados"
-          descricao="Iniciados pela sua área"
-          testid="gerados"
-          dados={gerados}
-          lista={lista}
-          ordem={ordem}
-          linkOrdem={(o) => link({ ordem: o })}
-          c={contexto}
-          link={(n) => link({ pr, pg: n })}
-          vazio={
-            <Vazio
-              testid="vazio-gerados"
-              acao={
-                filtrando ? (
-                  limpar
-                ) : (
-                  <Link href={`/processos/novo?como=${perfil.id}`} className="text-marca hover:underline">
-                    Iniciar processo
-                  </Link>
-                )
-              }
-            >
-              {filtrando
-                ? "Nenhum processo gerado neste filtro."
-                : "Nenhum processo iniciado pela sua área está aberto aqui. Ao receber um ofício de um órgão, inicie o processo para controlar o prazo."}
-            </Vazio>
-          }
-        />
-      </div>
+      <section className="min-w-0 rounded-cartao border border-linha bg-cartao" aria-labelledby="caixa-titulo" data-testid={TESTID_ABA[aba]}>
+        <header className="flex items-baseline justify-between gap-3 border-b border-linha-2 px-5 py-3">
+          <h2 id="caixa-titulo" className="font-bold">
+            {rotuloAba}
+          </h2>
+          <span className={estiloContagem}>
+            {dados.total} {dados.total === 1 ? "processo" : "processos"}
+          </span>
+        </header>
+        {dados.itens.length === 0 ? (
+          <Vazio
+            testid={`vazio-${TESTID_ABA[aba]}`}
+            acao={
+              filtrando ? (
+                <Link href={link({ filtro: null, marcador: null })} className="text-marca hover:underline">
+                  Limpar filtros
+                </Link>
+              ) : undefined
+            }
+          >
+            {filtrando ? "Nenhum processo neste filtro." : "Nenhum processo."}
+          </Vazio>
+        ) : lista ? (
+          <Tabela itens={dados.itens} c={contexto} ordem={ordem} linkOrdem={(o) => link({ ordem: o })} aba={aba} />
+        ) : (
+          <ul className="divide-y divide-linha-2">
+            {dados.itens.map((p) => (
+              <Cartao key={p.id} p={p} c={contexto} aba={aba} />
+            ))}
+          </ul>
+        )}
+        {dados.total > POR_PAGINA && (
+          <nav aria-label={`Páginas de ${rotuloAba}`} className="flex items-center justify-between border-t border-linha-2 px-5 py-3 text-sm">
+            <span className="text-apagado" data-testid="paginacao">
+              {(dados.pagina - 1) * POR_PAGINA + 1}–{Math.min(dados.pagina * POR_PAGINA, dados.total)} de {dados.total}
+            </span>
+            <span className="flex gap-2">
+              {dados.pagina > 1 && <Link href={link({ pagina: dados.pagina - 1 })} className="rounded-md border border-linha px-3 py-1">Anterior</Link>}
+              {dados.pagina < paginas && <Link href={link({ pagina: dados.pagina + 1 })} className="rounded-md border border-linha px-3 py-1">Próxima</Link>}
+            </span>
+          </nav>
+        )}
+      </section>
     </>
   );
 }

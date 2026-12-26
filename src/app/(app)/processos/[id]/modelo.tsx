@@ -11,11 +11,14 @@ export type OpcaoModelo = { id: string; nome: string; institucional: boolean };
  * com o texto. Minuta vazia recebe o texto direto; com texto, a pessoa insere no cursor, substitui
  * (com confirmação) ou cancela. A versão do modelo usada vai junto, para o documento registrar.
  */
-export function UsarModelo({ modelos, processoId, perfilId, rotulo }: {
+export function UsarModelo({ modelos, processoId, perfilId, rotulo, cabecalho }: {
   modelos: OpcaoModelo[];
   processoId: string;
   perfilId: string;
   rotulo: string;
+  /** Ofício ao ente: o cabeçalho (área destinatária, processo no órgão) fica no topo depois do
+   *  modelo, e um texto só com o cabeçalho conta como vazio. */
+  cabecalho?: { corpo: (texto: string) => string; aplicar: (texto: string) => string };
 }) {
   const raiz = useRef<HTMLDivElement>(null);
   // O texto da minuta é o campo "texto" do mesmo formulário.
@@ -31,7 +34,7 @@ export function UsarModelo({ modelos, processoId, perfilId, rotulo }: {
   const colocar = (texto: string, versaoId: string) => {
     const t = campo();
     if (!t) return;
-    t.value = texto;
+    t.value = cabecalho ? cabecalho.aplicar(texto) : texto;
     t.focus();
     setVersao(versaoId);
     setPronto(null);
@@ -45,6 +48,7 @@ export function UsarModelo({ modelos, processoId, perfilId, rotulo }: {
     t.value = t.value.slice(0, ini) + pronto.texto + t.value.slice(fim);
     t.focus();
     t.setSelectionRange(ini + pronto.texto.length, ini + pronto.texto.length);
+    if (cabecalho) t.value = cabecalho.aplicar(t.value);
     setVersao(pronto.versaoId);
     setPronto(null);
   };
@@ -53,7 +57,8 @@ export function UsarModelo({ modelos, processoId, perfilId, rotulo }: {
     iniciar(async () => {
       const r = await aplicarModelo(perfilId, processoId, escolhido);
       if (!r.ok) return setErro(r.mensagem);
-      if (!campo()?.value.trim()) colocar(r.texto, r.versaoId);
+      const atual = campo()?.value ?? "";
+      if (!(cabecalho ? cabecalho.corpo(atual) : atual).trim()) colocar(r.texto, r.versaoId);
       else setPronto({ versaoId: r.versaoId, texto: r.texto });
     });
   };

@@ -125,7 +125,7 @@ export function Funil({ dados, etapa, quadro, administradores }: { dados: DadosI
                 <li key={c.etapa} className="flex items-start gap-2 text-sm" data-pendencia={c.etapa} data-ok={c.ok ? "sim" : "nao"}>
                   <span
                     aria-hidden
-                    className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-bold text-white ${c.ok ? "bg-marca" : c.obrigatoria ? "bg-perigo" : "bg-alerta"}`}
+                    className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-bold text-sobre-forte ${c.ok ? "bg-marca" : c.obrigatoria ? "bg-perigo" : "bg-alerta"}`}
                   >
                     {c.ok ? "✓" : "!"}
                   </span>

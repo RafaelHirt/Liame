@@ -2,6 +2,7 @@ import "server-only";
 import type { AcaoAndamento } from "@/lib/andamento";
 import type { PrazoTipo } from "@/lib/prazo";
 import { chaveBusca } from "@/lib/busca";
+import { ABAS_CAIXA, type AbaCaixa, abaAberta, type Condicao, condicoesDaAba, condicoesDoFiltro, FILTROS_RAPIDOS, type FiltroRapido } from "@/lib/caixa-abas";
 import { type ContagemPrazos, type FiltroCaixa, POR_PAGINA, somarDias, termoBusca } from "@/lib/caixa";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -334,6 +335,115 @@ export async function listarControle(
   }
   if (r.error) throw new Error("Não foi possível carregar os processos.");
   return { itens: (r.data ?? []) as ControleItem[], total: r.count ?? 0, pagina: n };
+}
+
+/** Linha da caixa da área (Entrada, Gerados, Encaminhados, Todos). Campos de cada fonte são opcionais. */
+export type ItemCaixa = ControleItem & {
+  aberta?: boolean;
+  encaminhado?: boolean;
+  enviado_em?: string | null;
+  enviado_para?: string[] | null;
+  aguardando_data?: string | null;
+  aguardando_de?: string | null;
+  concluido_em?: string | null;
+};
+
+const CAMPOS_CAIXA =
+  "id, papel, origem, recebida_em, atribuida_a, atribuida_nome, nup, tipo, assunto, numero_documento, orgao_sigla, prazo, retorno_data, retorno_origem, providencias_abertas, aberta, aberta_em, encaminhado, enviado_em, enviado_para, aguardando_data, aguardando_de, concluido_em";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- construtor do PostgREST de duas fontes com as mesmas colunas
+function aplicar<Q extends Record<string, any>>(c: Q, condicoes: Condicao[]): Q {
+  let q = c;
+  for (const k of condicoes) {
+    if (k.tipo === "eq") q = q.eq(k.coluna, k.valor);
+    else if (k.tipo === "nulo") q = q.is(k.coluna, null);
+    else if (k.tipo === "naoNulo") q = q.not(k.coluna, "is", null);
+    else if (k.tipo === "ou") q = q.or(k.expressao);
+    else q = q[k.tipo](k.coluna, k.valor);
+  }
+  return q;
+}
+
+type OpcoesCaixa = {
+  perfilId: string;
+  areaId: string;
+  userId: string;
+  aba: AbaCaixa;
+  filtro: FiltroRapido | null;
+  marcadorId?: string | null;
+  hoje: string;
+};
+
+/**
+ * Consulta da aba: Entrada e Gerados no vw_controle (o que está aberto na área; o filtro por
+ * marcador usa public.controle_com_marcador); Encaminhados e Todos no vw_caixa_area (toda a
+ * participação da área). O marcador só vale nas abas abertas (marcadores são da caixa).
+ */
+type Cliente = Awaited<ReturnType<typeof criarClienteServidor>>;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- duas fontes (visão ou função) com as mesmas colunas; o resultado é tipado em listarCaixa
+function consultaCaixa(supabase: Cliente, o: OpcoesCaixa, entidadeId: string, head: boolean, comFiltro = true): any {
+  const aberta = abaAberta(o.aba);
+  const origem = aberta
+    ? o.marcadorId
+      ? supabase.rpc("controle_com_marcador", { p_perfil: o.perfilId, p_marcador: o.marcadorId }, { count: "exact", head }).select(CAMPOS_CONTROLE)
+      : supabase.from("vw_controle").select(CAMPOS_CONTROLE, { count: "exact", head })
+    : supabase.from("vw_caixa_area").select(CAMPOS_CAIXA, { count: "exact", head });
+  const base = origem.eq("entidade_id", entidadeId).eq("area_id", o.areaId);
+  return aplicar(base, [...condicoesDaAba(o.aba), ...(comFiltro ? condicoesDoFiltro(o.aba, o.filtro, o.hoje, o.userId) : [])]);
+}
+
+/** Uma página da aba, com ordenação estável (termina em NUP e id). */
+export async function listarCaixa(
+  entidadeId: string,
+  o: OpcoesCaixa & { pagina: number; ordem?: OrdemControle },
+): Promise<{ itens: ItemCaixa[]; total: number; pagina: number }> {
+  const supabase = await criarClienteServidor(o.perfilId);
+  const pagina = async (n: number) => {
+    const inicio = (n - 1) * POR_PAGINA;
+    let c = consultaCaixa(supabase, o, entidadeId, false);
+    if (o.ordem === "prazo") c = c.order("prazo");
+    else if (o.ordem !== "nup") {
+      if (o.aba === "encaminhados") c = c.order("enviado_em", { ascending: false });
+      else if (o.aba === "todos") c = c.order("aberta", { ascending: false }).order("aberta_em", { ascending: false });
+      else c = c.order("recebida_em", { ascending: false, nullsFirst: true });
+    }
+    return c.order("nup").order("id").range(inicio, inicio + POR_PAGINA - 1);
+  };
+  let n = Math.max(o.pagina, 1);
+  let r: { data: unknown[] | null; error: { code?: string } | null; count: number | null } = await pagina(n);
+  if (r.error?.code === "PGRST103") {
+    const contagem = await consultaCaixa(supabase, o, entidadeId, true);
+    if (contagem.error) throw new Error("Não foi possível carregar os processos.");
+    n = Math.max(1, Math.ceil((contagem.count ?? 0) / POR_PAGINA));
+    r = await pagina(n);
+  }
+  if (r.error) throw new Error("Não foi possível carregar os processos.");
+  return { itens: (r.data ?? []) as unknown as ItemCaixa[], total: r.count ?? 0, pagina: n };
+}
+
+/** Contagens das abas (sem filtro nem marcador) e dos filtros rápidos na aba atual. */
+export async function contarCaixa(
+  entidadeId: string,
+  o: OpcoesCaixa,
+): Promise<{ abas: Record<AbaCaixa, number>; filtros: Record<FiltroRapido, number> }> {
+  const supabase = await criarClienteServidor(o.perfilId);
+  const contar = async (x: OpcoesCaixa, comFiltro: boolean) => {
+    const r = await consultaCaixa(supabase, x, entidadeId, true, comFiltro);
+    if (r.error) throw new Error("Não foi possível contar os processos.");
+    return r.count ?? 0;
+  };
+  const [abas, filtros] = await Promise.all([
+    // Com marcador escolhido, Entrada e Gerados contam só os marcados (o marcador vale nas duas;
+    // assim quem chega de Marcadores vê em qual aba estão). Encaminhados e Todos ignoram o marcador.
+    Promise.all(
+      ABAS_CAIXA.map((a) => contar({ ...o, aba: a.chave, filtro: null, marcadorId: abaAberta(a.chave) ? o.marcadorId : null }, false)),
+    ),
+    Promise.all(FILTROS_RAPIDOS.map((f) => contar({ ...o, filtro: f.chave }, true))),
+  ]);
+  return {
+    abas: Object.fromEntries(ABAS_CAIXA.map((a, i) => [a.chave, abas[i]])) as Record<AbaCaixa, number>,
+    filtros: Object.fromEntries(FILTROS_RAPIDOS.map((f, i) => [f.chave, filtros[i]])) as Record<FiltroRapido, number>,
+  };
 }
 
 /**

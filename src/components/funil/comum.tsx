@@ -50,7 +50,7 @@ export function ProvedorAviso({ children }: { children: ReactNode }) {
           role={aviso.erro ? "alert" : "status"}
           data-testid="aviso-funil"
           className={`fixed bottom-5 left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-xl px-4 py-3 text-sm shadow-lg ${
-            aviso.erro ? "bg-perigo text-white" : "bg-tinta text-white"
+            aviso.erro ? "bg-perigo text-sobre-forte" : "bg-tinta text-sobre-forte"
           }`}
         >
           <span>{aviso.texto}</span>
@@ -70,7 +70,7 @@ export function ProvedorAviso({ children }: { children: ReactNode }) {
               Desfazer
             </button>
           )}
-          <button type="button" aria-label="Fechar aviso" className="px-1 text-white/70 hover:text-white" onClick={() => setAviso(null)}>
+          <button type="button" aria-label="Fechar aviso" className="px-1 text-sobre-forte/70 hover:text-sobre-forte" onClick={() => setAviso(null)}>
             ×
           </button>
         </div>
