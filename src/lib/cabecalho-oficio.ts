@@ -26,14 +26,23 @@ export function linhasCabecalho(orgao: string, c: CabecalhoOficio): string[] {
   return linhas;
 }
 
+const INCLUIR = `${ROTULO_PROCESSO} incluir no processo nº `;
+
 /**
- * Troca o cabeçalho no topo do texto: tira as linhas de cabeçalho que já estavam lá (e a linha em
- * branco que as separa) e põe as novas. O resto do texto nunca muda.
+ * Linha que o sistema lê e sabe escrever de volta. Leitura e troca usam a mesma regra: uma linha
+ * escrita à mão em outro formato (ex.: "Processo no órgão: 2026/42") não é lida e por isso também
+ * não é apagada; fica no texto como a pessoa escreveu (conferência do PR #28, I1).
+ */
+const ehLinhaCabecalho = (l: string) => l.startsWith(ROTULO_AREA) || l === NOVO || l.startsWith(INCLUIR);
+
+/**
+ * Troca o cabeçalho no topo do texto: tira as linhas de cabeçalho reconhecidas que já estavam lá
+ * (e a linha em branco que as separa) e põe as novas. O resto do texto nunca muda.
  */
 export function aplicarCabecalho(texto: string, orgao: string, c: CabecalhoOficio): string {
   const linhas = texto.split("\n");
   let i = 0;
-  while (i < linhas.length && (linhas[i]!.startsWith(ROTULO_AREA) || linhas[i]!.startsWith(ROTULO_PROCESSO))) i++;
+  while (i < linhas.length && ehLinhaCabecalho(linhas[i]!)) i++;
   if (i > 0 && linhas[i] === "") i++;
   const corpo = linhas.slice(i).join("\n");
   const novas = linhasCabecalho(orgao, c);
@@ -41,7 +50,6 @@ export function aplicarCabecalho(texto: string, orgao: string, c: CabecalhoOfici
 }
 
 const VAZIO: CabecalhoOficio = { area: "", destino: "", numero: "" };
-const INCLUIR = `${ROTULO_PROCESSO} incluir no processo nº `;
 
 /**
  * Lê o cabeçalho que já está no topo do texto (minuta salva e reaberta), para os campos começarem
@@ -50,6 +58,7 @@ const INCLUIR = `${ROTULO_PROCESSO} incluir no processo nº `;
 export function lerCabecalho(texto: string, orgao: string): CabecalhoOficio {
   const c = { ...VAZIO };
   for (const linha of texto.split("\n")) {
+    if (!ehLinhaCabecalho(linha)) break;
     if (linha.startsWith(ROTULO_AREA)) {
       const resto = linha.slice(ROTULO_AREA.length).trim();
       const prefixo = `${orgao} — `;
@@ -60,7 +69,7 @@ export function lerCabecalho(texto: string, orgao: string): CabecalhoOficio {
     } else if (linha.startsWith(INCLUIR)) {
       c.destino = "existente";
       c.numero = linha.slice(INCLUIR.length).trim();
-    } else break;
+    }
   }
   return c;
 }
