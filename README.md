@@ -37,7 +37,8 @@ Demais usuários de teste no `AGENTS.md`.
 ### Ambiente Liame (`/liame`)
 
 Área da equipe Liame: cria entidades, monta unidades, áreas e organograma, mantém o catálogo de
-**temas** (antes chamados de especialidades; endereço `/liame/temas`) e consulta o registro administrativo. Conta de teste: `implantacao@liame.test`
+**temas** (antes chamados de especialidades; endereço `/liame/temas`), consulta o registro administrativo e mantém a
+**Caixa de Ideias** (`/liame/ideias`: anota ideias e dá o check; as feitas vão para "Já implementado", o histórico). Conta de teste: `implantacao@liame.test`
 (mesma senha fictícia). Exige **segundo fator** (aplicativo autenticador, TOTP) e **dois fatores
 cadastrados** (o principal e o de contingência); no primeiro acesso a tela pede os dois.
 
