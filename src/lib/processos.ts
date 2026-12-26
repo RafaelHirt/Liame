@@ -440,7 +440,11 @@ export async function contarCaixa(
     Promise.all(
       ABAS_CAIXA.map((a) => contar({ ...o, aba: a.chave, filtro: null, meus: false, marcadorId: abaAberta(a.chave) ? o.marcadorId : null }, false)),
     ),
-    Promise.all(FILTROS_RAPIDOS.map((f) => contar({ ...o, filtro: f.chave }, true))),
+    // Cada número conta o que o botão abre (reauditoria do PR #28, I2): vindo de um endereço
+    // antigo ("abertos", talvez com ?ver=meus), o botão leva à Entrada, sem a restrição antiga.
+    Promise.all(
+      FILTROS_RAPIDOS.map((f) => contar({ ...o, aba: o.aba === "abertos" ? "entrada" : o.aba, meus: false, filtro: f.chave }, true)),
+    ),
   ]);
   return {
     abas: Object.fromEntries(ABAS_CAIXA.map((a, i) => [a.chave, abas[i]])) as Record<AbaCaixa, number>,

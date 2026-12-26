@@ -137,9 +137,11 @@ export function AcoesProcesso(props: {
   // não mudam por baixo do texto digitado: o banco recusa com minuta_alterada.
   const [base, setBase] = useState({ despacho: props.minutaDespacho, resposta: props.minutaResposta });
   const textoResposta = useRef<HTMLTextAreaElement>(null);
-  // Campos do ofício ao ente começam com o cabeçalho que a minuta salva já tem (I1).
-  const cabecalhoInicial = lerCabecalho(base.resposta?.texto ?? props.respostaPadrao, props.orgao);
-  const cabecalhoOficio = useRef<CabecalhoOficio>(cabecalhoInicial);
+  // Ofício ao ente: o texto é a única fonte do cabeçalho. Os campos mostram o que o topo do texto
+  // diz (minuta reaberta, edição direta no texto) e cada mudança parte do texto atual, então uma
+  // edição manual nunca é desfeita por outro campo nem por um modelo (reauditoria do PR #28, I1).
+  const [cabecalho, setCabecalho] = useState<CabecalhoOficio>(() => lerCabecalho(base.resposta?.texto ?? props.respostaPadrao, props.orgao));
+  const cabecalhoDoTexto = () => lerCabecalho(textoResposta.current?.value ?? "", props.orgao);
   const alternar = (p: Painel) => {
     setMensagem(null);
     // Ao abrir o encaminhamento, a área a que se deve devolver já vem marcada (só na devolução).
@@ -149,6 +151,7 @@ export function AcoesProcesso(props: {
       );
     }
     setBase({ despacho: props.minutaDespacho, resposta: props.minutaResposta });
+    setCabecalho(lerCabecalho(props.minutaResposta?.texto ?? props.respostaPadrao, props.orgao));
     setPainel((atual) => (atual === p ? null : p));
   };
   // Botão com formAction de função: o React usa o "name" do botão para si, então a operação
@@ -412,14 +415,17 @@ export function AcoesProcesso(props: {
               rotulo="Modelo de ofício de resposta"
               cabecalho={{
                 corpo: (t) => aplicarCabecalho(t, props.orgao, { area: "", destino: "", numero: "" }),
-                aplicar: (t) => aplicarCabecalho(t, props.orgao, cabecalhoOficio.current),
+                aplicar: (t) => aplicarCabecalho(t, props.orgao, cabecalhoDoTexto()),
               }}
             />
             <CamposOficio
-              inicial={cabecalhoInicial}
-              aoMudar={(c) => {
-                cabecalhoOficio.current = c;
-                if (textoResposta.current) textoResposta.current.value = aplicarCabecalho(textoResposta.current.value, props.orgao, c);
+              valor={cabecalho}
+              aoMudar={(m) => {
+                const t = textoResposta.current;
+                if (!t) return;
+                const novo = { ...cabecalhoDoTexto(), ...m };
+                t.value = aplicarCabecalho(t.value, props.orgao, novo);
+                setCabecalho(novo);
               }}
             />
             <label className="block">
@@ -430,6 +436,7 @@ export function AcoesProcesso(props: {
                 rows={10}
                 maxLength={100000}
                 defaultValue={base.resposta?.texto ?? props.respostaPadrao}
+                onInput={(e) => setCabecalho(lerCabecalho(e.currentTarget.value, props.orgao))}
                 aria-label="Texto do ofício de resposta"
                 className={estiloCampo}
               />
@@ -479,17 +486,12 @@ export function AcoesProcesso(props: {
  * Ofício ao ente (Pacote Cliente, item 1.11): área destinatária do órgão e processo do ente, os
  * dois opcionais. Vão para o topo do texto do ofício (o que se vê é o que fica registrado).
  */
-function CamposOficio({ inicial, aoMudar }: { inicial: CabecalhoOficio; aoMudar: (c: CabecalhoOficio) => void }) {
-  const [c, setC] = useState<CabecalhoOficio>(inicial);
+function CamposOficio({ valor: c, aoMudar }: { valor: CabecalhoOficio; aoMudar: (m: Partial<CabecalhoOficio>) => void }) {
   // Enter num destes campos não envia o formulário (o primeiro botão registra e conclui): B1.
   const semEnviar = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") e.preventDefault();
   };
-  const mudar = (m: Partial<CabecalhoOficio>) => {
-    const novo = { ...c, ...m };
-    setC(novo);
-    aoMudar(novo);
-  };
+  const mudar = aoMudar;
   return (
     <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" data-testid="campos-oficio">
       <label className="block">

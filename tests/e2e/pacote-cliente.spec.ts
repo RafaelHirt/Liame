@@ -93,14 +93,48 @@ test("filtros rápidos: um por vez, com contagem; endereço antigo do Controle c
   await visivel(page, "filtros-caixa").locator("..").getByRole("link", { name: "Lista" }).click();
   await expect(page).toHaveURL(/prazo=vencidos/);
   await expect(page).toHaveURL(/visao=lista/);
-  // Atribuídos a mim junto com o prazo, como no endereço antigo.
+});
+
+test("endereço antigo ?ver=meus&prazo=vencidos: recebidos e gerados da pessoa; cada contador bate com a lista que abre", async ({ page }) => {
+  await entrar(page, "juliana@hmtj.liame.test");
+  // Dois processos gerados pela GEMOD (dados fictícios): um dela, outro passado ao Roberto; os
+  // dois com prazo vencido (ajuste direto no banco local, só para o teste).
+  const criar = async (assunto: string) => {
+    await page.goto("/processos/novo");
+    await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
+    await page.getByLabel("Assunto").fill(assunto);
+    await page.getByLabel("Texto do documento").fill("Texto fictício para o teste dos endereços antigos.");
+    await page.getByLabel("Prazo em dias").fill("10");
+    await page.getByRole("button", { name: "Iniciar processo" }).click();
+    await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
+    return new URL(page.url()).pathname.split("/").pop()!;
+  };
+  const meu = `Gerado meu vencido (teste ${sufixo})`;
+  const dele = `Gerado de outra pessoa (teste ${sufixo})`;
+  const idMeu = await criar(meu);
+  const idDele = await criar(dele);
+  await banco("update processo set recebido_em = (now() at time zone 'America/Sao_Paulo')::date - 12, prazo = (now() at time zone 'America/Sao_Paulo')::date - 2 where id = any($1::uuid[])", [[idMeu, idDele]]);
+  await banco(
+    "update processo_area set atribuida_a = '50000000-0000-4000-8000-000000000004', atribuida_nome = 'Roberto Lima', atribuida_em = now() where processo_id = $1 and aberta",
+    [idDele],
+  );
+
   await page.goto("/processos?ver=meus&prazo=vencidos");
-  await expect(visivel(page, "abertos")).toBeVisible();
-  for (const r of await visivel(page, "abertos").getByTestId("atribuido").allTextContents()) expect(r).toBe("Juliana Costa");
-  // Um filtro novo a partir do endereço antigo leva ao endereço atual.
-  await visivel(page, "filtros-caixa").getByRole("link", { name: /^Até 3 dias/ }).click();
-  await expect(page).toHaveURL(/filtro=ate-3-dias/);
-  await expect(page).not.toHaveURL(/prazo=/);
+  const lista = visivel(page, "abertos");
+  await expect(lista.locator("li", { hasText: "Relatório de metas quantitativas do 3º trimestre" })).toBeVisible(); // recebido dela
+  await expect(lista.locator("li", { hasText: meu })).toBeVisible(); // gerado dela
+  await expect(lista.locator("li", { hasText: dele })).toHaveCount(0); // de outra pessoa
+  for (const r of await lista.getByTestId("atribuido").allTextContents()) expect(r).toBe("Juliana Costa");
+
+  // I2: o número de cada filtro é o total da lista que o clique abre.
+  for (const chave of ["vencidos", "meus", "ate-3-dias", "mais-de-3-dias", "retorno"]) {
+    await page.goto("/processos?ver=meus&prazo=vencidos");
+    const contagem = visivel(page, `contagem-${chave}`);
+    const n = Number(await contagem.textContent());
+    await contagem.click();
+    await expect(page).toHaveURL(/filtro=/);
+    await expect(visivel(page, "recebidos").locator("header span").last()).toHaveText(`${n} ${n === 1 ? "processo" : "processos"}`);
+  }
 });
 
 test("modo escuro: botão no topo, fica guardado no navegador e volta ao claro", async ({ page }) => {
@@ -172,7 +206,35 @@ test("ofício ao ente: área destinatária e processo no órgão vão para o top
   expect(vezes(inserido, "Área destinatária:")).toBe(1);
   expect(vezes(inserido, "Processo no órgão:")).toBe(1);
   expect(inserido.startsWith("Área destinatária: SES/SUPLAN — COFIN · Coordenação Financeira\nProcesso no órgão: novo processo\n\n")).toBe(true);
-  expect(inserido.endsWith(corpoModelo)).toBe(true);
+  // O modelo entrou de fato, no começo do corpo (S2 da reauditoria).
+  expect(inserido).toBe(`Área destinatária: SES/SUPLAN — COFIN · Coordenação Financeira\nProcesso no órgão: novo processo\n\n${corpoModelo}${corpoModelo}`);
+
+  // Reauditoria do PR #28, I1: o texto é a única fonte do cabeçalho.
+  const CAB = (a: string, n: string) => `Área destinatária: SES/SUPLAN — ${a}\nProcesso no órgão: incluir no processo nº ${n}\n\n`;
+  // (a) Mudar a área direto no texto e depois só o número: a edição manual fica.
+  await texto.fill(`${CAB("COFIN", "42")}Corpo fictício.`);
+  await expect(area).toHaveValue("COFIN");
+  await texto.fill(`${CAB("JUR", "42")}Corpo fictício.`);
+  await expect(area).toHaveValue("JUR");
+  await numero.fill("43");
+  expect(await texto.inputValue()).toBe(`${CAB("JUR", "43")}Corpo fictício.`);
+  // (b) Linha do cabeçalho apagada à mão não volta ao mudar outro campo.
+  await texto.fill("Processo no órgão: incluir no processo nº 43\n\nCorpo fictício.");
+  await expect(area).toHaveValue("");
+  await numero.fill("44");
+  expect(await texto.inputValue()).toBe("Processo no órgão: incluir no processo nº 44\n\nCorpo fictício.");
+  // (c) Fechar sem salvar, reabrir e usar um modelo: nada da edição descartada volta.
+  await area.fill("Área descartada");
+  await page.getByRole("button", { name: /^Responder ao órgão/ }).click();
+  await expect(form).toBeHidden();
+  await page.getByRole("button", { name: /^Responder ao órgão/ }).click();
+  await expect(area).toHaveValue("");
+  await modelo.selectOption({ index: 1 });
+  await form.getByRole("button", { name: "Usar modelo" }).click();
+  await form.getByRole("button", { name: "Substituir o texto" }).click();
+  await form.getByRole("button", { name: "Sim, substituir" }).click();
+  expect(await texto.inputValue()).not.toContain("descartada");
+  expect(await texto.inputValue()).not.toContain("Área destinatária:");
 
   // I1: salvar a minuta, reabrir e mudar só o número: a área destinatária continua.
   await texto.fill("Área destinatária: SES/SUPLAN — COFIN · Coordenação Financeira\nProcesso no órgão: incluir no processo nº 42\n\nMinuta fictícia.");
