@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { aplicarCabecalho, lerCabecalho, linhasCabecalho } from "./cabecalho-oficio";
+import { juntarCabecalho, lerCabecalho, linhasCabecalho, mudarCampo, separarCabecalho } from "./cabecalho-oficio";
 
-const TEXTO = "Senhor(a),\n\nEncaminhamos as informações.";
+const TEXTO = "Senhor(a),\n\nEncaminhamos a resposta fictícia.";
+const VAZIO = { area: "", destino: "" as const, numero: "" };
 
 describe("cabeçalho do ofício ao ente", () => {
-  it("monta as linhas só do que foi preenchido", () => {
+  it("monta as linhas do formato do sistema", () => {
     expect(linhasCabecalho("SES", { area: "  COFIN ", destino: "", numero: "" })).toEqual(["Área destinatária: SES — COFIN"]);
     expect(linhasCabecalho("SES", { area: "", destino: "novo", numero: "" })).toEqual(["Processo no órgão: novo processo"]);
     expect(linhasCabecalho("SES", { area: "", destino: "existente", numero: "2026.0042" })).toEqual([
@@ -13,38 +14,67 @@ describe("cabeçalho do ofício ao ente", () => {
     expect(linhasCabecalho("SES", { area: "", destino: "existente", numero: " " })).toEqual([]);
   });
 
-  it("põe no topo e troca sem duplicar; o corpo nunca muda", () => {
-    const um = aplicarCabecalho(TEXTO, "SES", { area: "COFIN", destino: "novo", numero: "" });
-    expect(um).toBe(`Área destinatária: SES — COFIN\nProcesso no órgão: novo processo\n\n${TEXTO}`);
-    const dois = aplicarCabecalho(um, "SES", { area: "SUPLAN", destino: "existente", numero: "77" });
-    expect(dois).toBe(`Área destinatária: SES — SUPLAN\nProcesso no órgão: incluir no processo nº 77\n\n${TEXTO}`);
-    expect(aplicarCabecalho(dois, "SES", { area: "", destino: "", numero: "" })).toBe(TEXTO);
+  it("preencher, trocar e limpar os campos mexe só no topo; o corpo nunca muda", () => {
+    const um = mudarCampo(TEXTO, "SES", "area", { ...VAZIO, area: "COFIN" });
+    expect(um).toBe(`Área destinatária: SES — COFIN\n\n${TEXTO}`);
+    const dois = mudarCampo(um, "SES", "processo", { area: "COFIN", destino: "novo", numero: "" });
+    expect(dois).toBe(`Área destinatária: SES — COFIN\nProcesso no órgão: novo processo\n\n${TEXTO}`);
+    const tres = mudarCampo(dois, "SES", "processo", { area: "COFIN", destino: "existente", numero: "77" });
+    expect(tres).toBe(`Área destinatária: SES — COFIN\nProcesso no órgão: incluir no processo nº 77\n\n${TEXTO}`);
+    const semArea = mudarCampo(tres, "SES", "area", { ...lerCabecalho(tres, "SES"), area: "" });
+    expect(mudarCampo(semArea, "SES", "processo", VAZIO)).toBe(TEXTO);
   });
 
-  it("minuta reaberta: lê o cabeçalho do texto; mudar só o número mantém a área (auditoria do PR #28, I1)", () => {
-    const salvo = aplicarCabecalho(TEXTO, "SES", { area: "COFIN", destino: "existente", numero: "42" });
+  it("I1: minuta reaberta lê o cabeçalho; mudar só o número mantém a área", () => {
+    const salvo = `Área destinatária: SES — COFIN\nProcesso no órgão: incluir no processo nº 42\n\n${TEXTO}`;
     const lido = lerCabecalho(salvo, "SES");
     expect(lido).toEqual({ area: "COFIN", destino: "existente", numero: "42" });
-    expect(aplicarCabecalho(salvo, "SES", { ...lido, numero: "43" })).toBe(
-      `Área destinatária: SES — COFIN\nProcesso no órgão: incluir no processo nº 43\n\n${TEXTO}`,
-    );
-    expect(lerCabecalho(aplicarCabecalho(TEXTO, "SES", { area: "", destino: "novo", numero: "" }), "SES")).toEqual({ area: "", destino: "novo", numero: "" });
-    expect(lerCabecalho(TEXTO, "SES")).toEqual({ area: "", destino: "", numero: "" });
-    // Linha no corpo, fora do topo, não conta.
+    expect(mudarCampo(salvo, "SES", "processo", { ...lido, numero: "43" })).toBe(salvo.replace("nº 42", "nº 43"));
+    expect(lerCabecalho(TEXTO, "SES")).toEqual(VAZIO);
+    // Só o topo conta: uma linha parecida no meio do texto não é cabeçalho.
     expect(lerCabecalho(`Senhor(a),\nProcesso no órgão: novo processo`, "SES").destino).toBe("");
   });
 
-  it("conferência do PR #28 (I1): linha escrita à mão em outro formato nunca some ao mudar um campo", () => {
+  it("número escrito à mão em outro formato fica como está ao mudar a área ou o processo", () => {
     const texto = "Área destinatária: SES — JUR\nProcesso no órgão: 2026/42\n\nCorpo";
     const lido = lerCabecalho(texto, "SES");
     expect(lido).toEqual({ area: "JUR", destino: "", numero: "" });
-    const novo = aplicarCabecalho(texto, "SES", { ...lido, area: "COFIN" });
-    expect(novo).toBe("Área destinatária: SES — COFIN\n\nProcesso no órgão: 2026/42\n\nCorpo");
-    expect(novo).toContain("2026/42");
-    // Escolher depois "Novo processo" acrescenta a linha do sistema e mantém a escrita à mão.
-    const comNovo = aplicarCabecalho(novo, "SES", { ...lerCabecalho(novo, "SES"), destino: "novo" });
-    expect(comNovo).toBe("Área destinatária: SES — COFIN\nProcesso no órgão: novo processo\n\nProcesso no órgão: 2026/42\n\nCorpo");
-    // Tirar a área não leva a linha escrita à mão junto.
-    expect(aplicarCabecalho(texto, "SES", { ...lido, area: "" })).toBe("Processo no órgão: 2026/42\n\nCorpo");
+    expect(mudarCampo(texto, "SES", "area", { ...lido, area: "COFIN" })).toBe("Área destinatária: SES — COFIN\nProcesso no órgão: 2026/42\n\nCorpo");
+    expect(mudarCampo(texto, "SES", "processo", { ...lido, destino: "novo" })).toBe(
+      "Área destinatária: SES — JUR\nProcesso no órgão: novo processo\nProcesso no órgão: 2026/42\n\nCorpo",
+    );
+    expect(mudarCampo(texto, "SES", "area", { ...lido, area: "" })).toBe("Processo no órgão: 2026/42\n\nCorpo");
+  });
+
+  it("conferência do PR #28 (I1): área escrita à mão em outro formato não perde a sigla ao mudar o número", () => {
+    const texto = "Área destinatária: COFIN — Coordenação Financeira\nProcesso no órgão: incluir no processo nº 42\n\nCorpo";
+    const lido = lerCabecalho(texto, "SES");
+    expect(lido.area).toBe("COFIN — Coordenação Financeira");
+    expect(mudarCampo(texto, "SES", "processo", { ...lido, numero: "43" })).toBe(
+      "Área destinatária: COFIN — Coordenação Financeira\nProcesso no órgão: incluir no processo nº 43\n\nCorpo",
+    );
+  });
+
+  it("conferência do PR #28 (I2): linhas repetidas ficam; só a do campo mudado é trocada", () => {
+    const processos = "Processo no órgão: incluir no processo nº 42\nProcesso no órgão: incluir no processo nº 43\n\nCorpo";
+    expect(mudarCampo(processos, "SES", "area", { ...lerCabecalho(processos, "SES"), area: "COFIN" })).toBe(
+      `Área destinatária: SES — COFIN\n${processos}`,
+    );
+    expect(lerCabecalho(processos, "SES").numero).toBe("42");
+    const areas = "Área destinatária: SES — COFIN\nÁrea destinatária: SES — JUR\n\nCorpo";
+    expect(mudarCampo(areas, "SES", "processo", { ...lerCabecalho(areas, "SES"), destino: "existente", numero: "9" })).toBe(
+      "Área destinatária: SES — COFIN\nProcesso no órgão: incluir no processo nº 9\nÁrea destinatária: SES — JUR\n\nCorpo",
+    );
+    expect(mudarCampo(areas, "SES", "area", { ...lerCabecalho(areas, "SES"), area: "SUPLAN" })).toBe(
+      "Área destinatária: SES — SUPLAN\nÁrea destinatária: SES — JUR\n\nCorpo",
+    );
+  });
+
+  it("modelo troca só o corpo: o topo atual fica literalmente igual", () => {
+    const atual = "Área destinatária: COFIN — Coordenação\nProcesso no órgão: 2026/42\n\nTexto antigo";
+    expect(juntarCabecalho(separarCabecalho(atual).linhas, separarCabecalho("Corpo do modelo").corpo)).toBe(
+      "Área destinatária: COFIN — Coordenação\nProcesso no órgão: 2026/42\n\nCorpo do modelo",
+    );
+    expect(separarCabecalho("Área destinatária: SES — X\n\n").corpo).toBe("");
   });
 });

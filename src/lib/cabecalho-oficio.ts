@@ -27,50 +27,70 @@ export function linhasCabecalho(orgao: string, c: CabecalhoOficio): string[] {
 }
 
 const INCLUIR = `${ROTULO_PROCESSO} incluir no processo nº `;
-
-/**
- * Linha que o sistema lê e sabe escrever de volta. Leitura e troca usam a mesma regra: uma linha
- * escrita à mão em outro formato (ex.: "Processo no órgão: 2026/42") não é lida e por isso também
- * não é apagada; fica no texto como a pessoa escreveu (conferência do PR #28, I1).
- */
-const ehLinhaCabecalho = (l: string) => l.startsWith(ROTULO_AREA) || l === NOVO || l.startsWith(INCLUIR);
-
-/**
- * Troca o cabeçalho no topo do texto: tira as linhas de cabeçalho reconhecidas que já estavam lá
- * (e a linha em branco que as separa) e põe as novas. O resto do texto nunca muda.
- */
-export function aplicarCabecalho(texto: string, orgao: string, c: CabecalhoOficio): string {
-  const linhas = texto.split("\n");
-  let i = 0;
-  while (i < linhas.length && ehLinhaCabecalho(linhas[i]!)) i++;
-  if (i > 0 && linhas[i] === "") i++;
-  const corpo = linhas.slice(i).join("\n");
-  const novas = linhasCabecalho(orgao, c);
-  return novas.length ? `${novas.join("\n")}\n\n${corpo}` : corpo;
-}
-
 const VAZIO: CabecalhoOficio = { area: "", destino: "", numero: "" };
 
+const ehArea = (l: string) => l.startsWith(ROTULO_AREA);
+const ehProcessoDoSistema = (l: string) => l === NOVO || l.startsWith(INCLUIR);
+
 /**
- * Lê o cabeçalho que já está no topo do texto (minuta salva e reaberta), para os campos começarem
- * com o que o texto diz e alterar um campo não apagar o outro (auditoria do PR #28, I1).
+ * Separa o topo do texto: as linhas seguidas que começam com "Área destinatária:" ou "Processo no
+ * órgão:" (em qualquer formato, escritas pelo sistema ou à mão) e a linha em branco que as separa
+ * do corpo. Nada é reescrito aqui.
+ */
+export function separarCabecalho(texto: string): { linhas: string[]; corpo: string } {
+  const todas = texto.split("\n");
+  let i = 0;
+  while (i < todas.length && (todas[i]!.startsWith(ROTULO_AREA) || todas[i]!.startsWith(ROTULO_PROCESSO))) i++;
+  const linhas = todas.slice(0, i);
+  if (i > 0 && todas[i] === "") i++;
+  return { linhas, corpo: todas.slice(i).join("\n") };
+}
+
+/** Junta as linhas do topo (literais) e o corpo, com uma linha em branco entre eles. */
+export function juntarCabecalho(linhas: string[], corpo: string): string {
+  return linhas.length ? `${linhas.join("\n")}\n\n${corpo}` : corpo;
+}
+
+/**
+ * Lê o que os campos mostram: a primeira linha de área e a primeira linha de processo no formato do
+ * sistema. Área em outro formato aparece inteira no campo (nada é cortado). Linha de processo
+ * escrita à mão em outro formato não é lida (o campo fica vazio) e também nunca é mexida.
  */
 export function lerCabecalho(texto: string, orgao: string): CabecalhoOficio {
   const c = { ...VAZIO };
-  for (const linha of texto.split("\n")) {
-    if (!ehLinhaCabecalho(linha)) break;
-    if (linha.startsWith(ROTULO_AREA)) {
-      const resto = linha.slice(ROTULO_AREA.length).trim();
-      const prefixo = `${orgao} — `;
-      c.area = resto.startsWith(prefixo) ? resto.slice(prefixo.length) : resto.replace(/^.*? — /, "");
-    } else if (linha === NOVO) {
-      c.destino = "novo";
-      c.numero = "";
-    } else if (linha.startsWith(INCLUIR)) {
-      c.destino = "existente";
-      c.numero = linha.slice(INCLUIR.length).trim();
-    }
+  const { linhas } = separarCabecalho(texto);
+  const area = linhas.find(ehArea);
+  if (area) {
+    const resto = area.slice(ROTULO_AREA.length).trim();
+    const prefixo = `${orgao} — `;
+    c.area = resto.startsWith(prefixo) ? resto.slice(prefixo.length) : resto;
+  }
+  const processo = linhas.find(ehProcessoDoSistema);
+  if (processo === NOVO) c.destino = "novo";
+  else if (processo) {
+    c.destino = "existente";
+    c.numero = processo.slice(INCLUIR.length).trim();
   }
   return c;
 }
 
+/**
+ * Mudar um campo mexe só na linha daquele campo (conferências do PR #28, I1 e I2): troca a
+ * primeira linha correspondente, tira só ela se o campo ficou vazio ou acrescenta uma se não havia.
+ * Todas as outras linhas do topo, repetidas ou escritas à mão, e o corpo ficam literalmente iguais.
+ */
+export function mudarCampo(texto: string, orgao: string, campo: "area" | "processo", c: CabecalhoOficio): string {
+  const { linhas, corpo } = separarCabecalho(texto);
+  const [nova] = linhasCabecalho(orgao, campo === "area" ? { ...VAZIO, area: c.area } : { ...c, area: "" });
+  const pos = linhas.findIndex(campo === "area" ? ehArea : ehProcessoDoSistema);
+  const resultado = [...linhas];
+  if (pos >= 0) {
+    if (nova) resultado[pos] = nova;
+    else resultado.splice(pos, 1);
+  } else if (nova) {
+    // Área vai para o começo; processo, logo depois da primeira linha de área (ou no começo).
+    const depoisDaArea = linhas.findIndex(ehArea) + 1;
+    resultado.splice(campo === "area" ? 0 : depoisDaArea, 0, nova);
+  }
+  return juntarCabecalho(resultado, corpo);
+}

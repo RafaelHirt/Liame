@@ -1,7 +1,7 @@
 "use client";
 
 import { type FormEvent, type KeyboardEvent, useActionState, useRef, useState, useTransition } from "react";
-import { aplicarCabecalho, type CabecalhoOficio, lerCabecalho } from "@/lib/cabecalho-oficio";
+import { type CabecalhoOficio, juntarCabecalho, lerCabecalho, mudarCampo, separarCabecalho } from "@/lib/cabecalho-oficio";
 import type { ProximaAcao } from "@/lib/proxima-acao";
 import type { EstadoForm } from "@/components/formulario";
 import { estiloBotao, estiloBotaoSecundario, estiloCampo } from "@/components/ui";
@@ -414,8 +414,9 @@ export function AcoesProcesso(props: {
               perfilId={props.perfilId}
               rotulo="Modelo de ofício de resposta"
               cabecalho={{
-                corpo: (t) => aplicarCabecalho(t, props.orgao, { area: "", destino: "", numero: "" }),
-                aplicar: (t) => aplicarCabecalho(t, props.orgao, cabecalhoDoTexto()),
+                corpo: (t) => separarCabecalho(t).corpo,
+                // O modelo troca só o corpo; o topo do texto atual fica literalmente igual.
+                aplicar: (t) => juntarCabecalho(separarCabecalho(textoResposta.current?.value ?? "").linhas, separarCabecalho(t).corpo),
               }}
             />
             <CamposOficio
@@ -424,7 +425,7 @@ export function AcoesProcesso(props: {
                 const t = textoResposta.current;
                 if (!t) return;
                 const novo = { ...cabecalhoDoTexto(), ...m };
-                t.value = aplicarCabecalho(t.value, props.orgao, novo);
+                t.value = mudarCampo(t.value, props.orgao, "area" in m ? "area" : "processo", novo);
                 setCabecalho(novo);
               }}
             />
