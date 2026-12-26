@@ -38,8 +38,8 @@ Demais usuários de teste no `AGENTS.md`.
 
 Área da equipe Liame: cria entidades, monta unidades, áreas e organograma, mantém o catálogo de
 **temas** (antes chamados de especialidades; endereço `/liame/temas`) e consulta o registro administrativo. Conta de teste: `implantacao@liame.test`
-(mesma senha fictícia). Exige **segundo fator** (aplicativo autenticador, TOTP) e **dois fatores
-cadastrados** (o principal e o de contingência); no primeiro acesso a tela pede os dois.
+(mesma senha fictícia). Exige **segundo fator** (aplicativo autenticador, TOTP). Um autenticador basta; um segundo, de
+reserva, é opcional e se cadastra em "Meu segundo fator" (`/liame/seguranca`).
 
 - Entrar e sair da equipe é **só por SQL**, pelo Rafael (não há tela que conceda o papel):
   `insert into public.equipe_liame (user_id, nome) values ('<id da conta>', '<nome>');`

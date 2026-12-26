@@ -30,7 +30,12 @@ export async function iniciarCadastro(_: EstadoCadastro, dados: FormData): Promi
   for (const f of lista?.all ?? []) {
     if (f.factor_type === "totp" && f.status !== "verified") await supabase.auth.mfa.unenroll({ factorId: f.id });
   }
-  const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: nome.data });
+  const { data, error } = await supabase.auth.mfa.enroll({
+    factorType: "totp",
+    friendlyName: nome.data,
+    // Nome que aparece no aplicativo autenticador (sem ele, o Supabase usa o endereço do site).
+    issuer: "Liame",
+  });
   if (error || !data) {
     return { etapa: "nome", mensagem: "Não foi possível iniciar o cadastro. Use outro nome para o fator e tente de novo." };
   }
