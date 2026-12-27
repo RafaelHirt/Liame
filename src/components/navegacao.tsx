@@ -18,6 +18,7 @@ const GRUPOS: { titulo?: string; itens: Item[] }[] = [
       // Controle, Iniciar, Retorno programado, Acompanhamento especial e Pesquisa ficam nas abas
       // de Processos (pacote UX).
       { href: "/processos", rotulo: "Processos" },
+      { href: "/assinaturas", rotulo: "Para assinar" },
     ],
   },
   {

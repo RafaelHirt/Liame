@@ -341,8 +341,10 @@ Senha de todos: `LiameDemo2026`.
   `recebe_ciencia`), salvo se já recebe para providências; demais áreas, só com `recebe_ciencia`.
 - Ordem do histórico e dos documentos: `criado_em` e, no empate (mesma transação), `ordem`.
 - Página do processo filtra pela entidade da sessão: endereço de outra entidade = não encontrado.
-- "Responder ao órgão" registra e numera o ofício de resposta e conclui; **não envia nada** para
-  fora do Liame (envio externo precisa de decisão do Rafael).
+- Documentos (docs/PLANO-documentos.md): "Incluir documento" abre o editor
+  (`src/components/editor-minuta.tsx`); minuta só da área até ser assinada (senha de novo, P4) e
+  enviada; o envio numera o documento nos autos e **não envia nada** para fora do Liame (envio
+  externo precisa de decisão do Rafael). Concluir o processo é ato separado do envio.
 - Prazo: calculado na autuação e gravado. Corridos = recebimento + N, empurrado para o próximo
   dia útil; úteis = N dias úteis a partir do dia seguinte; `data_fixa` = data do ofício. Dia útil =
   seg–sex fora de `feriado` ativo (nacional ou da entidade).

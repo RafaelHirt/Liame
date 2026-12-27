@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { Client } from "pg";
+import { mensagemNaEntrada } from "./apoio-documentos";
 import { codigoTotp, proximoPasso } from "./totp";
 
 // Fases 2.5a e 2.5b1 · Implantação (precisa do Supabase local, com TOTP ligado no config). Roda depois de
@@ -579,29 +580,24 @@ test("administradora cadastra o órgão e a funcionária inicia o primeiro proce
   await page.getByLabel("Senha").fill(SENHA_NOVA);
   await page.getByRole("button", { name: "Entrar" }).click();
   await page.waitForURL((url) => url.pathname !== "/login");
+  // Processo interno: começa na caixa de quem cria (a sugestão pelo tema vale no ofício da Entrada,
+  // em caixa-sem-ninguem.spec.ts e nos testes de I3 abaixo).
   await page.goto("/processos/novo");
-  await page.getByLabel("Órgão de origem").selectOption({ label: "SESJ · Secretaria de Saúde da Jornada (fictícia)" });
   await page.getByLabel("Assunto").fill("Solicitação de documentos de contrato (teste da jornada)");
-  await page.getByLabel("Texto do documento").fill("Ofício fictício do teste da jornada de implantação.");
+  await page.getByRole("radio", { name: "Dias corridos" }).check();
   await page.getByLabel("Prazo em dias").fill("10");
-  // O tema sugere a caixa pela mesma regra do Testar.
-  await page.getByLabel("Tema (opcional)").selectOption({ label: TEMA });
-  await expect(page.getByTestId("destino-sugerido")).toContainText("GEFIN");
-  await expect(page.getByRole("checkbox", { name: /Providências: .*GEFIN/ })).toBeChecked();
   await tela(page, "70-primeiro-processo");
   await page.getByRole("button", { name: "Iniciar processo" }).click();
   await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}\?.*novo=1/);
-  // O primeiro processo no banco: entidade, unidade, autora e a caixa sugerida aberta (I7).
+  // O primeiro processo no banco: entidade, unidade e autora.
   const processoId = new URL(page.url()).pathname.split("/").pop()!;
-  const [proc] = await banco<{ entidade_id: string; unidade: string; autora: string; gefin_aberta: boolean }>(
-    `select p.entidade_id, u.sigla as unidade, au.email as autora,
-            exists (select 1 from processo_area pa join area a on a.id = pa.area_id
-                    where pa.processo_id = p.id and a.sigla = 'GEFIN' and pa.aberta) as gefin_aberta
+  const [proc] = await banco<{ entidade_id: string; unidade: string; autora: string }>(
+    `select p.entidade_id, u.sigla as unidade, au.email as autora
        from processo p join unidade u on u.id = p.unidade_id join auth.users au on au.id = p.criado_por
       where p.id = $1`,
     [processoId],
   );
-  expect(proc).toEqual({ entidade_id: entidadeId, unidade: "HJ", autora: ANA.email, gefin_aberta: true });
+  expect(proc).toEqual({ entidade_id: entidadeId, unidade: "HJ", autora: ANA.email });
 });
 
 test("equipe aprova o pedido de especialidade e confere o registro administrativo", async ({ page }) => {
@@ -798,7 +794,7 @@ test.describe("menu no nome e regra de recebimento", () => {
     await menu.click();
     await page.locator('[data-entidade-menu="FAUR"]').click();
     // Sai da tela com 1.200 áreas (pesada no runner): espera maior que o padrão.
-    await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+    await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
     await expect(page.getByTestId("aviso-implantacao")).toHaveCount(0);
   });
 
@@ -843,7 +839,9 @@ test("I3 (2ª auditoria do PR #11): resposta atrasada de outra unidade não troc
   );
   try {
     await login(page, "marta@hmtj.liame.test");
-    await page.goto("/processos/novo?como=60000000-0000-4000-8000-000000000008"); // Marta na DIREX: todas as unidades
+    // Marta na DIREX (todas as unidades), a partir de um ofício fictício da Entrada (sem unidade informada).
+    const mensagem = await mensagemNaEntrada({ assunto: `Destino sugerido sem corrida (teste ${sufixo})`, unidade: null });
+    await page.goto(`/processos/novo?mensagem=${mensagem}&como=60000000-0000-4000-8000-000000000008`);
     // A primeira consulta de rotas (a da HEAL) demora; as outras respondem na hora.
     let atrasada: Promise<void> | null = null;
     await page.route("**/processos/novo**", async (route) => {
@@ -866,10 +864,6 @@ test("I3 (2ª auditoria do PR #11): resposta atrasada de outra unidade não troc
     await expect(hcri).toBeChecked();
     await expect(page.getByTestId("destino-sugerido")).toContainText(cxHcri.sigla);
 
-    const assunto = `Destino sugerido sem corrida (teste ${sufixo})`;
-    await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
-    await page.getByLabel("Assunto").fill(assunto);
-    await page.getByLabel("Texto do documento").fill("Ofício fictício do teste de corrida.");
     await page.getByLabel("Prazo em dias").fill("10");
     await page.getByRole("button", { name: "Iniciar processo" }).click();
     await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}/);
@@ -896,7 +890,8 @@ test("I3 (3ª auditoria do PR #11): escolhas à mão durante o carregamento e na
 
   /** Abre a nova demanda como Marta (DIREX) com a consulta de rotas presa até `soltar()`. */
   async function abrirComRotasPresas() {
-    await page.goto("/processos/novo?como=60000000-0000-4000-8000-000000000008");
+    const mensagem = await mensagemNaEntrada({ assunto: `Escolhas à mão (teste ${sufixo})`, unidade: null });
+    await page.goto(`/processos/novo?mensagem=${mensagem}&como=60000000-0000-4000-8000-000000000008`);
     let soltar!: () => void;
     const portao = new Promise<void>((ok) => (soltar = ok));
     let chegou = false;
@@ -919,9 +914,8 @@ test("I3 (3ª auditoria do PR #11): escolhas à mão durante o carregamento e na
 
   async function iniciar(assunto: string) {
     await page.unrouteAll({ behavior: "ignoreErrors" });
-    await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
     await page.getByLabel("Assunto").fill(assunto);
-    await page.getByLabel("Texto do documento").fill("Ofício fictício do teste de escolhas à mão.");
+    await page.getByRole("radio", { name: "Dias corridos" }).check();
     await page.getByLabel("Prazo em dias").fill("10");
     await page.getByRole("button", { name: "Iniciar processo" }).click();
     await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}/);

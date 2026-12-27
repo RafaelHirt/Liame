@@ -100,31 +100,23 @@ test.describe.serial("ferramentas da área", () => {
     await expect(page.getByTestId("acompanhamento")).toContainText("A área não acompanha este processo.");
   });
 
-  test("modelo na minuta: preenche, e com texto pergunta antes de inserir ou substituir", async ({ page }) => {
+  test("modelo da área no Incluir documento: a folha já vem preenchida com os dados do processo", async ({ page }) => {
     await entrar(page, "juliana@hmtj.liame.test");
     await abrir(page, METAS);
     const nup = (await page.getByTestId("nup").textContent()) ?? "";
-    await page.getByRole("button", { name: /^Elaborar despacho/ }).click();
-    const form = page.getByRole("form", { name: "Elaborar despacho" });
-    const texto = form.getByLabel("Texto do despacho");
-    await texto.fill("");
-    await form.getByLabel("Modelo de despacho").selectOption({ label: "Encaminhamento para providências (da entidade)" });
-    await form.getByRole("button", { name: "Usar modelo" }).click();
-    await expect(texto).toHaveValue(new RegExp(`processo ${nup.replace(".", "\\.")}, a HMTJ/HEAL/GEMOD informa`));
-    await expect(texto).toHaveValue(/Juliana Costa/);
-    await expect(texto).not.toHaveValue(/\{\{/);
-
-    // Com texto na minuta: cancelar não mexe; substituir pede confirmação.
-    await texto.fill("Texto já escrito.");
-    await form.getByRole("button", { name: "Usar modelo" }).click();
-    const escolha = form.getByRole("group", { name: "A minuta já tem texto" });
-    await escolha.getByRole("button", { name: "Cancelar" }).click();
-    await expect(texto).toHaveValue("Texto já escrito.");
-    await form.getByRole("button", { name: "Usar modelo" }).click();
-    await escolha.getByRole("button", { name: "Substituir o texto" }).click();
-    await escolha.getByRole("button", { name: "Sim, substituir" }).click();
-    await expect(texto).toHaveValue(/Em atenção ao/);
+    await page.getByTestId("incluir-documento").filter({ visible: true }).click();
+    const escolha = page.getByRole("dialog", { name: "Incluir documento" });
+    await escolha.getByRole("radio", { name: /^Despacho/ }).check();
+    await escolha.getByLabel("Modelo", { exact: true }).selectOption({ label: "Encaminhamento para providências (da entidade)" });
+    await escolha.getByRole("button", { name: "Abrir editor" }).click();
+    const texto = page.getByTestId("editor-minuta").getByRole("textbox", { name: "Texto: Despacho" });
+    await expect(texto).toContainText(new RegExp(`processo ${nup.replace(".", "\\.")}, a HMTJ/HEAL/GEMOD informa`));
+    await expect(texto).toContainText("Juliana Costa");
+    await expect(texto).not.toContainText("{{");
     await tela(page, "22-modelo-na-minuta");
+    // Esc fecha o editor (salva e sai).
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("editor-minuta")).toBeHidden();
   });
 
   test("diretoria relaciona dois processos e desfaz; fica no andamento dos dois", async ({ page }) => {
@@ -164,10 +156,7 @@ test.describe.serial("ferramentas da área", () => {
     const assunto = `Consulta à direção executiva (teste ${sufixo})`;
     await entrar(page, "juliana@hmtj.liame.test");
     await page.goto("/processos/novo");
-    await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
-    await page.getByLabel("Nº do documento").fill(`Ofício nº ${sufixo}/2026`);
     await page.getByLabel("Assunto").fill(assunto);
-    await page.getByLabel("Texto do documento").fill("Solicitamos manifestação da direção executiva (texto fictício).");
     await page.getByLabel("Dias úteis").check();
     await page.getByLabel("Prazo em dias").fill("10");
     await page.getByRole("button", { name: "Iniciar processo" }).click();

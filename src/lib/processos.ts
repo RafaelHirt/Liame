@@ -1,4 +1,5 @@
 import "server-only";
+import type { SituacaoMinuta } from "@/lib/situacao-minuta";
 import type { ConteudoDocumento } from "@/lib/documento-formatado";
 import type { AcaoAndamento } from "@/lib/andamento";
 import type { PrazoTipo } from "@/lib/prazo";
@@ -37,7 +38,7 @@ export type ProcessoResumo = {
 
 export type DocumentoItem = {
   id: string;
-  tipo: "oficio_recebido" | "despacho" | "oficio_resposta";
+  tipo: "oficio_recebido" | "despacho" | "oficio_resposta" | "oficio";
   titulo: string;
   autor_caminho: string;
   autor_nome: string | null;
@@ -104,19 +105,31 @@ export type RetornoItem = {
 /** Minuta da área em que se está (public.minutas). `versao` avisa de gravação concorrente. */
 export type RascunhoItem = {
   id: string;
-  tipo: "despacho" | "oficio_resposta";
+  tipo: "despacho" | "oficio_resposta" | "oficio";
   texto: string;
   autor_nome: string;
   atualizado_em: string;
   versao: number;
   /** Formatação do editor (nula: minuta só com texto). */
   conteudo: ConteudoDocumento | null;
+  assunto: string | null;
+  para_setor_id: string | null;
+  /** "SIGLA · Nome" do setor do ente (ofício). */
+  para_setor: string | null;
+  /** Áreas do Para (despacho). */
+  para_areas: string[] | null;
+  situacao: SituacaoMinuta;
+  assinaturas: { perfil_id: string; nome: string; rotulo: string; assinada_em: string | null }[];
+  criado_em: string;
 };
+
+export type { SituacaoMinuta } from "@/lib/situacao-minuta";
 
 export const ROTULO_DOCUMENTO: Record<DocumentoItem["tipo"], string> = {
   oficio_recebido: "Documento recebido",
   despacho: "Despacho",
   oficio_resposta: "Ofício de resposta",
+  oficio: "Ofício",
 };
 
 const CAMPOS =

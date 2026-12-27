@@ -213,7 +213,9 @@ alter table public.rascunho
   add column assunto text check (assunto is null or char_length(btrim(assunto)) between 1 and 200),
   add column para_setor_id uuid references public.ente_setor (id),
   add column para_areas uuid[] check (para_areas is null or cardinality(para_areas) between 1 and 20),
-  add column situacao text not null default 'minuta' check (situacao in ('minuta', 'aguardando_assinatura', 'assinado'));
+  add column situacao text not null default 'minuta' check (situacao in ('minuta', 'aguardando_assinatura', 'assinado')),
+  -- Desempate da ordem de criação (mesma transação = mesmo criado_em), como em documento/andamento.
+  add column ordem bigint generated always as identity;
 create index rascunho_processo_area on public.rascunho (processo_id, area_id);
 comment on column public.rascunho.situacao is
   'Minuta (edita), Aguardando assinatura ou Assinado (não edita; cancelar a assinatura volta a Minuta). Enviada, vira documento.';
@@ -489,7 +491,7 @@ begin
     join public.processo p on p.id = r.processo_id
     where r.processo_id = p_processo and r.area_id = v_perfil.area_id
       and privado.perfil_ve_processo(v_perfil.id, p.entidade_id, p.unidade_id, p.id)
-    order by r.criado_em, r.id;
+    order by r.criado_em, r.ordem;
 end $$;
 revoke all on function public.minutas(uuid, uuid) from public, anon;
 grant execute on function public.minutas(uuid, uuid) to authenticated;
@@ -640,11 +642,13 @@ revoke all on function public.assinar_minuta(uuid, uuid, integer) from public, a
 grant execute on function public.assinar_minuta(uuid, uuid, integer) to authenticated;
 
 -- Cancelar o pedido ou a assinatura para editar: volta a Minuta; as assinaturas ficam guardadas.
-create function public.cancelar_assinatura(p_perfil uuid, p_rascunho uuid, p_versao integer) returns void
+-- Devolve a versão nova, para o editor continuar na mesma minuta sem recarregar.
+create function public.cancelar_assinatura(p_perfil uuid, p_rascunho uuid, p_versao integer) returns integer
 language plpgsql security definer set search_path = '' as $$
 declare
   v_perfil public.perfil;
   v public.rascunho;
+  v_versao integer;
 begin
   v_perfil := privado.perfil_atuante(p_perfil);
   v := privado.minuta_da_area(v_perfil, p_rascunho, p_versao);
@@ -652,8 +656,9 @@ begin
     raise exception 'A minuta não está em assinatura' using errcode = 'check_violation', hint = 'minuta_alterada';
   end if;
   update public.assinatura set cancelada_em = now() where rascunho_id = v.id and cancelada_em is null;
-  update public.rascunho set situacao = 'minuta', versao = versao + 1 where id = v.id;
+  update public.rascunho set situacao = 'minuta', versao = versao + 1 where id = v.id returning versao into v_versao;
   perform privado.registrar_andamento(v_perfil, v.processo_id, 'assinatura_cancelada', jsonb_build_object('tipo', v.tipo));
+  return v_versao;
 end $$;
 revoke all on function public.cancelar_assinatura(uuid, uuid, integer) from public, anon;
 grant execute on function public.cancelar_assinatura(uuid, uuid, integer) to authenticated;

@@ -2,6 +2,11 @@ import { formatarDia, type PrazoTipo, rotuloPrazo } from "@/lib/prazo";
 
 export type AcaoAndamento =
   | "autuado"
+  | "assinatura_pedida"
+  | "minuta_assinada"
+  | "assinatura_cancelada"
+  | "oficio_enviado"
+  | "processo_concluido"
   | "encaminhado"
   | "tramitado"
   | "despacho"
@@ -59,12 +64,31 @@ export function juntar(itens: string[]): string {
 }
 
 /** Frase do histórico a partir da ação e do retrato gravado no andamento. */
+function rotuloTipo(tipo: unknown, inicial = false): string {
+  const t = tipo === "despacho" ? "despacho" : tipo === "oficio_resposta" ? "ofício de resposta" : "ofício";
+  return inicial ? t[0]!.toUpperCase() + t.slice(1) : t;
+}
+
 export function textoAndamento(acao: AcaoAndamento, detalhe: Detalhe = {}): string {
   switch (acao) {
     case "oficio_juntado": {
       const orgao = texto(detalhe.orgao);
       return `${texto(detalhe.documento) ?? "Ofício"}${orgao ? ` de ${orgao}` : ""} juntado ao processo.`;
     }
+    case "assinatura_pedida": {
+      const pessoas = Array.isArray(detalhe.pessoas) ? detalhe.pessoas.filter((x): x is string => typeof x === "string") : [];
+      return `Assinatura de ${rotuloTipo(detalhe.tipo)} pedida a ${pessoas.length ? pessoas.join(", ") : "outra pessoa"}.`;
+    }
+    case "minuta_assinada":
+      return `${rotuloTipo(detalhe.tipo, true)} assinado.`;
+    case "assinatura_cancelada":
+      return `Assinatura de ${rotuloTipo(detalhe.tipo)} cancelada para edição. O que foi assinado fica guardado.`;
+    case "oficio_enviado": {
+      const para = [texto(detalhe.setor), texto(detalhe.ente)].filter(Boolean).join(" · ");
+      return `Ofício enviado${para ? ` para ${para}` : ""}.`;
+    }
+    case "processo_concluido":
+      return "Processo concluído.";
     case "numero_ente_definido":
       return `Número do processo no ente: ${texto(detalhe.numero) ?? "?"}. O número do Liame continua ${texto(detalhe.nup) ?? "o mesmo"}.`;
     case "autuado": {
@@ -186,7 +210,7 @@ export function textoAndamento(acao: AcaoAndamento, detalhe: Detalhe = {}): stri
       return `Conclusão excepcional pela diretoria, com justificativa nos autos. Pendências encerradas: ${partes.join(" e ")}.`;
     }
     case "rascunho_excluido":
-      return detalhe.tipo === "oficio_resposta" ? "Minuta de ofício de resposta excluída." : "Minuta de despacho excluída.";
+      return detalhe.tipo === "despacho" ? "Minuta de despacho excluída." : detalhe.tipo === "oficio" ? "Minuta de ofício excluída." : "Minuta de ofício de resposta excluída.";
     case "relacionado":
       return `Relacionado ao processo ${texto(detalhe.nup) ?? "?"}.`;
     case "relacionamento_desfeito":

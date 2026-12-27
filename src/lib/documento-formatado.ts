@@ -1,6 +1,7 @@
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import type { JSONContent } from "@tiptap/core";
 import { OrderedList } from "@tiptap/extension-list";
+import TextAlign from "@tiptap/extension-text-align";
 import StarterKit from "@tiptap/starter-kit";
 
 // O atributo "type" de <ol> não diferencia "a" de "A" no CSS: o formato vai também em
@@ -20,7 +21,8 @@ const ListaNumerada = OrderedList.extend({
 
 // Editor de documentos (Figma etapa 2). A formatação gravada é o JSON do editor, com só estes
 // tipos (o banco confere a mesma lista em privado.conteudo_valido): parágrafos, seções (títulos),
-// listas numeradas (1., a), I), marcadores, subitens e tabelas. Sem links, imagens ou HTML.
+// listas numeradas (1., 1.1., a), I), marcadores, subitens, tabelas e alinhamento de parágrafo.
+// Sem links, imagens ou HTML.
 export const EXTENSOES = [
   StarterKit.configure({
     heading: { levels: [2, 3] },
@@ -33,6 +35,7 @@ export const EXTENSOES = [
     orderedList: false,
   }),
   ListaNumerada,
+  TextAlign.configure({ types: ["heading", "paragraph"], alignments: ["left", "center", "right", "justify"] }),
   Table.configure({ resizable: false }),
   TableRow,
   TableHeader,
@@ -61,6 +64,8 @@ const FILHOS: Record<string, string[]> = {
 const CHAVES = new Set(["type", "content", "marks", "attrs", "text"]);
 const MARCAS = new Set(["bold", "italic", "underline"]);
 const FORMATOS = new Set(["1", "a", "A", "i", "I"]);
+const ALINHAMENTOS = new Set(["left", "center", "right", "justify"]);
+const alinhamentoValido = (a: Record<string, unknown>) => !("textAlign" in a) || a.textAlign === null || (typeof a.textAlign === "string" && ALINHAMENTOS.has(a.textAlign));
 const objeto = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const inteiro = (v: unknown, re: RegExp) => typeof v === "number" && Number.isInteger(v) && re.test(String(v));
 
@@ -83,7 +88,9 @@ function noValido(n: unknown, pai: string, profundidade: number): boolean {
   if (!objeto(attrs)) return false;
   const chaves = Object.keys(attrs);
   if (tipo === "heading") {
-    if (chaves.some((k) => k !== "level") || (attrs.level !== 2 && attrs.level !== 3)) return false;
+    if (chaves.some((k) => k !== "level" && k !== "textAlign") || (attrs.level !== 2 && attrs.level !== 3) || !alinhamentoValido(attrs)) return false;
+  } else if (tipo === "paragraph") {
+    if (chaves.some((k) => k !== "textAlign") || !alinhamentoValido(attrs)) return false;
   } else if (tipo === "orderedList") {
     if (chaves.some((k) => k !== "start" && k !== "type")) return false;
     if (attrs.start != null && !(inteiro(attrs.start, /^[0-9]{1,6}$/) && (attrs.start as number) >= 1)) return false;
@@ -157,7 +164,8 @@ export function textoDe(c: ConteudoDocumento): string {
   const linhas: string[] = [];
   const inline = (n: JSONContent): string =>
     n.type === "text" ? (n.text ?? "") : n.type === "hardBreak" ? "\n" : (n.content ?? []).map(inline).join("");
-  const bloco = (n: JSONContent, prefixo = "") => {
+  // numeracao: número do item pai quando a lista numerada (1.) está dentro de outra (1.1., 1.1.1.).
+  const bloco = (n: JSONContent, prefixo = "", numeracao = "") => {
     switch (n.type) {
       case "paragraph":
       case "heading":
@@ -166,8 +174,11 @@ export function textoDe(c: ConteudoDocumento): string {
       case "bulletList":
       case "orderedList":
         (n.content ?? []).forEach((item, i) => {
-          const marca = n.type === "bulletList" ? "•" : marcador(String(n.attrs?.type ?? "1"), Number(n.attrs?.start ?? 1) + i);
-          (item.content ?? []).forEach((filho, j) => bloco(filho, j === 0 ? `${prefixo}${marca} ` : `${prefixo}   `));
+          const tipo = String(n.attrs?.type ?? "1");
+          const decimal = n.type === "orderedList" && tipo === "1";
+          const numero = decimal ? `${numeracao}${Number(n.attrs?.start ?? 1) + i}.` : "";
+          const marca = n.type === "bulletList" ? "•" : decimal ? numero : marcador(tipo, Number(n.attrs?.start ?? 1) + i);
+          (item.content ?? []).forEach((filho, j) => bloco(filho, j === 0 ? `${prefixo}${marca} ` : `${prefixo}   `, numero));
         });
         break;
       case "table":

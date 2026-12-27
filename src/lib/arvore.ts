@@ -55,12 +55,13 @@ export function montarArvore<T extends { id: string; criado_em: string }>(docume
 
 // Nome na árvore, como no SEI ("Despacho …", "Ofício …"): o título quando já começa pelo tipo.
 // Comparação só visual (S2 da auditoria do PR #24): sem diferença de maiúsculas, acentos e espaços.
-const TIPO_CURTO: Record<DocumentoItem["tipo"], string> = { oficio_recebido: "Ofício", despacho: "Despacho", oficio_resposta: "Ofício" };
+const TIPO_CURTO: Record<DocumentoItem["tipo"], string> = { oficio_recebido: "Ofício", despacho: "Despacho", oficio_resposta: "Ofício", oficio: "Ofício" };
 // Tipo por extenso para leitor de tela (S1): "Ofício" sozinho não diz se foi recebido ou enviado.
 export const TIPO_COMPLETO: Record<DocumentoItem["tipo"], string> = {
   oficio_recebido: "Ofício recebido",
   despacho: "Despacho",
   oficio_resposta: "Ofício de resposta",
+  oficio: "Ofício",
 };
 const normal = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").trim().toLocaleLowerCase("pt-BR");
 export function nomeNaArvore(doc: Pick<DocumentoItem, "tipo" | "titulo">): string {

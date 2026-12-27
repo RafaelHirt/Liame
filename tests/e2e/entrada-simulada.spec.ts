@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { Client } from "pg";
+import { documentoAssinadoEEnviado } from "./apoio-documentos";
 
 // Entrada simulada (docs/PLANO-entrada-simulada.md v2): a administração faz o papel do órgão, a
 // mensagem cai na Entrada do protocolo central (padrão: Diretoria Executiva), o protocolo inicia o
@@ -133,10 +134,11 @@ test.describe.serial("entrada simulada", () => {
     // Preenchido com a mensagem: unidade do "para", órgão, número, assunto; texto e data travados.
     await expect(page.locator('select[name="unidade_id"]').filter({ visible: true })).toHaveValue(HEAL);
     await expect(page.getByLabel("Assunto").filter({ visible: true })).toHaveValue(assunto);
-    await expect(page.getByLabel("Nº do documento").filter({ visible: true })).toHaveValue("Ofício nº 77/2026");
-    await expect(page.getByLabel("Texto do documento").filter({ visible: true })).toHaveValue(texto);
-    await expect(page.getByLabel("Texto do documento").filter({ visible: true })).toHaveAttribute("readonly", "");
-    await expect(page.getByLabel("Recebido em").filter({ visible: true })).toHaveAttribute("readonly", "");
+    // Número, remetente e data vêm da mensagem e não se editam; o texto abre em "Ver o texto do ofício".
+    await expect(page.getByTestId("origem-mensagem").filter({ visible: true })).toContainText("Ofício nº 77/2026");
+    await expect(page.getByTestId("origem-mensagem").filter({ visible: true })).toContainText("Recebido em");
+    await page.getByText("Ver o texto do ofício").filter({ visible: true }).click();
+    await expect(page.getByRole("main").getByText(texto).filter({ visible: true })).toBeVisible();
     await page.getByRole("checkbox", { name: "Providências: HMTJ/HEAL/GEMOD" }).filter({ visible: true }).check();
     await page.getByLabel("Prazo em dias").filter({ visible: true }).fill("10");
     // mensagem_id adulterado: recusa, sem criar processo sem vínculo (I5).
@@ -176,28 +178,22 @@ test.describe.serial("entrada simulada", () => {
     await page.goto(urlProcesso);
     // A área técnica não confere a Entrada: não vê a mensagem de origem.
     await expect(page.getByTestId("origem-processo")).toHaveCount(0);
-    await page.getByRole("button", { name: "Elaborar despacho", exact: true }).click();
-    await page.getByLabel("Texto do despacho").fill("Relatório levantado (fictício).");
-    await page.getByRole("button", { name: "Salvar minuta" }).click();
-    await expect(page.getByRole("status")).toHaveText("Minuta salva. Só a sua área vê.");
-    await page.getByRole("button", { name: "Elaborar despacho (minuta salva)" }).click();
-    await page.getByRole("button", { name: "Finalizar despacho" }).click();
-    await expect(page.getByRole("status")).toHaveText("Despacho finalizado e incluído no processo.");
-
-    await page.getByRole("button", { name: "Encaminhar para outra área" }).click();
-    const form = page.getByRole("form", { name: "Encaminhar para outra área" });
-    await form.getByLabel(`Enviar para ${dirHeal}`).check();
-    await form.getByRole("button", { name: /^Encaminhar para \d+ áreas?$/ }).click();
-    await expect(page.getByRole("status")).toHaveText(/^Processo enviado para /);
+    // Despacho assinado e enviado para a diretoria: o envio encaminha o processo para o Para.
+    await documentoAssinadoEEnviado(page, { tipo: "Despacho", texto: "Relatório levantado (fictício).", assunto: "Relatório", para: dirHeal });
+    await expect(page.getByTestId("fora-da-area")).toBeVisible();
 
     await entrar(page, "carlos@hmtj.liame.test");
     await page.goto(urlProcesso);
-    await page.getByRole("button", { name: "Responder ao órgão" }).click();
-    const resposta = page.getByRole("form", { name: "Responder ao órgão" });
-    await resposta.getByLabel("Texto do ofício de resposta").fill("Encaminhamos o relatório solicitado (fictício).");
-    await resposta.getByRole("button", { name: "Registrar resposta e concluir" }).click();
-    await expect(page.getByTestId("resumo-processo")).toContainText("Processo concluído.");
-    await expect(andamento(page)).toContainText("Resposta registrada para SES/COFIN.");
+    await documentoAssinadoEEnviado(page, {
+      tipo: "Ofício",
+      texto: "Encaminhamos o relatório solicitado (fictício).",
+      assunto: "Relatório solicitado",
+      para: "COFIN · Coordenação de Finanças",
+    });
+    await page.getByTestId("concluir-processo").filter({ visible: true }).click();
+    await page.getByRole("form", { name: "Concluir processo" }).getByRole("button", { name: "Concluir processo" }).click();
+    await expect(page.getByTestId("resumo-processo")).toContainText("Processo concluído em");
+    await expect(andamento(page)).toContainText("Ofício enviado para COFIN · SESF.");
     await tela(page, "entrada-03-concluido");
   });
 

@@ -7,7 +7,7 @@ async function situacaoDaResposta(processoId: string) {
   await c.connect();
   try {
     const r = await c.query(
-      `select (select count(*)::int from documento where processo_id = $1 and tipo = 'oficio_resposta') as respostas,
+      `select (select count(*)::int from documento where processo_id = $1 and tipo in ('oficio', 'oficio_resposta')) as respostas,
               (select concluido_em is not null from processo where id = $1) as concluido`,
       [processoId],
     );
@@ -54,13 +54,8 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     await page.getByRole("main").getByRole("link", { name: "Iniciar processo" }).first().click();
     await expect(page.getByRole("heading", { name: "Iniciar processo" })).toBeVisible();
 
-    await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
-    await page.getByLabel("Nº do documento").fill("Ofício nº 3.402/2026");
     await expect(page.getByTestId("orientacao-dados-pessoais")).toContainText("Não escreva neles nome, CPF");
     await page.getByLabel("Assunto").fill(assunto);
-    await page.getByLabel("Texto do documento").fill(
-      "Solicitamos o plano de contingência da unidade para o período de festas, no prazo de 5 dias úteis.",
-    );
     await page.getByLabel("Dias úteis").check();
     await page.getByLabel("Prazo em dias").fill("5");
     await tela(page, "06-iniciar-processo");
@@ -73,12 +68,9 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     await expect(page.getByTestId("prazo-orgao")).toContainText("5 dias úteis");
     await expect(page.getByTestId("providencias")).toContainText("HMTJ/HEAL/GEMOD");
     await expect(page.getByTestId("atribuido").filter({ visible: true })).toHaveText("Juliana Costa");
-    // Atribuído a quem iniciou: a próxima ação em destaque é elaborar despacho.
+    // Atribuído a quem iniciou: a próxima ação em destaque é incluir documento.
     await expect(page.getByTestId("barra-acoes")).toHaveAttribute("data-proxima-acao", "despacho");
-    await expect(andamento(page)).toContainText("Processo autuado a partir do documento de SES/COFIN.");
-    await expect(andamento(page)).toContainText("Encaminhado para HMTJ/HEAL/GEMOD (providências)");
-    await expect(page.getByTestId("texto-documento")).toContainText("plano de contingência");
-    await expect(page.getByText("Seu acesso a este documento foi registrado.")).toBeVisible();
+    await expect(andamento(page)).toContainText("Processo interno iniciado na área.");
 
     // No Controle de Processos da área, aparece na aba Gerados, já visualizado.
     await page.goto("/processos?caixa=gerados");
@@ -87,7 +79,7 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     await expect(linha.getByTestId("atribuido")).toContainText("Juliana Costa");
   });
 
-  test("envia para duas áreas com retorno programado, mantendo aberto, e finaliza um despacho a partir da minuta", async ({ page }) => {
+  test("envia para duas áreas com retorno programado, mantendo aberto; a minuta de despacho fica fora dos autos", async ({ page }) => {
     await entrar(page, "juliana@hmtj.liame.test");
     await page.goto(urlProcesso);
     await page.getByRole("button", { name: "Encaminhar para outra área" }).click();
@@ -111,19 +103,27 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     await expect(page.getByTestId("retornos")).toContainText("HMTJ/HEAL/GEPES");
     await expect(page.getByTestId("retornos")).toContainText("HMTJ/HCRI/GEMOD");
 
-    // Minuta: editável, só da área, fora dos autos até ser finalizada.
-    await page.getByRole("button", { name: "Elaborar despacho", exact: true }).click();
-    await page.getByLabel("Texto do despacho").fill("Planilhas de faturamento anexadas.");
-    await page.getByRole("button", { name: "Salvar minuta" }).click();
-    await expect(page.getByRole("status")).toHaveText("Minuta salva. Só a sua área vê.");
+    // Minuta: editável, só da área, fora dos autos até ser assinada e enviada.
+    await page.getByTestId("incluir-documento").filter({ visible: true }).click();
+    const escolha = page.getByRole("dialog", { name: "Incluir documento" });
+    await escolha.getByRole("radio", { name: /^Despacho/ }).check();
+    await escolha.getByRole("button", { name: "Abrir editor" }).click();
+    const editor = page.getByTestId("editor-minuta");
+    await editor.getByRole("textbox", { name: "Texto: Despacho" }).pressSequentially("Planilhas de faturamento anexadas.");
+    await editor.getByLabel("Assunto").fill("Faturamento");
+    await editor.getByRole("button", { name: "Salvar e sair" }).click();
+    await expect(editor).toBeHidden();
+    const minuta = page.getByTestId("minuta").filter({ visible: true });
+    await expect(minuta).toContainText("Minuta");
     await expect(andamento(page)).not.toContainText("Despacho registrado.");
-    await page.getByRole("button", { name: "Elaborar despacho (minuta salva)" }).click();
-    await expect(page.getByLabel("Texto do despacho")).toHaveValue("Planilhas de faturamento anexadas.");
-    await page.getByRole("button", { name: "Finalizar despacho" }).click();
-    await expect(page.getByRole("status")).toHaveText("Despacho finalizado e incluído no processo.");
-    // O andamento não copia o texto: o conteúdo só aparece abrindo o documento (acesso registrado).
-    await expect(andamento(page)).toContainText("Despacho registrado.");
+    await minuta.getByRole("button", { name: "Continuar editando" }).click();
+    await expect(editor.getByRole("textbox", { name: "Texto: Despacho" })).toContainText("Planilhas de faturamento anexadas.");
+    await editor.getByRole("button", { name: "Salvar e sair" }).click();
+    // O andamento não copia o texto da minuta.
     await expect(andamento(page)).not.toContainText("Planilhas de faturamento anexadas.");
+    page.once("dialog", (d) => d.accept());
+    await minuta.getByRole("button", { name: "Excluir" }).click();
+    await expect(page.getByTestId("aviso-documentos").filter({ visible: true })).toContainText("Minuta excluída.");
   });
 
   test("quem deu o retorno programado prorroga um e cancela o outro", async ({ page }) => {
@@ -175,7 +175,7 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     await tela(page, "08-processo-enviado");
   });
 
-  test("diretoria recebe (deixa de ser novo na área), atribui e responde ao órgão a partir da minuta", async ({ page }) => {
+  test("diretoria recebe (deixa de ser novo na área), atribui, envia o ofício assinado e conclui com justificativa", async ({ page }) => {
     await entrar(page, "carlos@hmtj.liame.test");
     await page.goto("/processos");
     const linha = page.getByTestId("recebidos").locator(`[data-nup="${nup}"]`);
@@ -203,49 +203,49 @@ test.describe.serial("tramitação ponta a ponta, com a lógica do SEI", () => {
     // Diretoria com outras providências e retorno pendente: não é a ação principal responder.
     await expect(page.getByTestId("barra-acoes")).not.toHaveAttribute("data-proxima-acao", "responder");
 
-    await page.getByRole("button", { name: "Responder ao órgão" }).click();
-    let form = page.getByRole("form", { name: "Responder ao órgão" });
-    await expect(form.getByLabel("Texto do ofício de resposta")).toHaveValue(/Em atenção ao Ofício nº 3\.402\/2026/);
-    await expect(form).toContainText("nada sai do Liame automaticamente");
-    await form.getByRole("button", { name: "Salvar minuta" }).click();
-    await expect(page.getByRole("status")).toHaveText("Minuta salva. Só a sua área vê.");
-    // I7 da 2ª auditoria do PR #23: salvar e excluir a minuta de resposta (escolha por data-minuta)
-    // não registram o ofício nem concluem o processo.
+    // Ofício ao ente, escrito e assinado pela diretoria (P2), com a senha (P4).
     const processoId = urlProcesso.split("/").pop()!;
+    await page.getByTestId("incluir-documento").filter({ visible: true }).click();
+    const escolha = page.getByRole("dialog", { name: "Incluir documento" });
+    await escolha.getByRole("radio", { name: /^Ofício/ }).check();
+    await escolha.getByRole("button", { name: "Abrir editor" }).click();
+    const editor = page.getByTestId("editor-minuta");
+    await editor.getByRole("textbox", { name: "Texto: Ofício" }).pressSequentially("Seguem os dados solicitados (texto fictício).");
+    await editor.getByLabel("Para").selectOption({ label: "COFIN · Coordenação de Finanças" });
+    await editor.getByLabel("Assunto").fill("Plano de contingência");
+    await editor.getByRole("button", { name: "Assinar" }).click();
+    const quem = page.getByRole("dialog", { name: "Quem vai assinar?" });
+    await quem.getByLabel("Sua senha", { exact: true }).fill(SENHA);
+    await quem.getByRole("button", { name: "Assinar" }).click();
+    await expect(editor.getByTestId("situacao-minuta")).toHaveText("Assinado");
     expect(await situacaoDaResposta(processoId)).toEqual({ respostas: 0, concluido: false });
-    await page.getByRole("button", { name: "Responder ao órgão (minuta salva)" }).click();
-    form = page.getByRole("form", { name: "Responder ao órgão" });
-    await form.getByRole("button", { name: "Excluir minuta" }).click();
-    await expect(page.getByRole("status")).toContainText("Minuta excluída.");
-    expect(await situacaoDaResposta(processoId)).toEqual({ respostas: 0, concluido: false });
-    await page.getByRole("button", { name: "Responder ao órgão", exact: true }).click();
-    form = page.getByRole("form", { name: "Responder ao órgão" });
-    await form.getByLabel("Texto do ofício de resposta").fill("Em atenção ao Ofício nº 3.402/2026, seguem os dados solicitados (texto fictício).");
-    await form.getByRole("button", { name: "Salvar minuta" }).click();
-    await expect(page.getByRole("status")).toHaveText("Minuta salva. Só a sua área vê.");
-    expect(await situacaoDaResposta(processoId)).toEqual({ respostas: 0, concluido: false });
+    await editor.getByRole("button", { name: "Enviar" }).click();
+    await expect(editor).toBeHidden();
+    // Enviar o ofício não conclui o processo: concluir é outro ato.
+    expect(await situacaoDaResposta(processoId)).toEqual({ respostas: 1, concluido: false });
+    await expect(andamento(page)).toContainText("Ofício enviado para COFIN · SESF.");
 
-    await page.getByRole("button", { name: "Responder ao órgão (minuta salva)" }).click();
-    form = page.getByRole("form", { name: "Responder ao órgão" });
     // GEPES e HCRI/GEMOD ainda têm providências (e a GEPES deve um retorno): sem justificativa, não conclui.
+    await page.getByTestId("concluir-processo").filter({ visible: true }).click();
+    const form = page.getByRole("form", { name: "Concluir processo" });
     await expect(form.getByTestId("pendencias")).toContainText("Providências abertas em HMTJ/HEAL/GEPES");
     await expect(form.getByTestId("pendencias")).toContainText("Retorno de HMTJ/HEAL/GEPES para HMTJ/HEAL/GEMOD");
-    await form.getByRole("button", { name: "Registrar resposta e concluir" }).click();
+    await form.getByRole("button", { name: "Concluir processo" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "justifique a conclusão excepcional" })).toBeVisible();
-    await form.getByLabel("Justificativa da conclusão excepcional").fill("O órgão aceitou a resposta só com os dados da GEMOD (fictício).");
-    await form.getByRole("button", { name: "Registrar resposta e concluir" }).click();
-    await expect(page.getByTestId("resumo-processo")).toContainText("Processo concluído.");
+    await form.getByLabel("Justificativa da conclusão").fill("O órgão aceitou a resposta só com os dados da GEMOD (fictício).");
+    await form.getByRole("button", { name: "Concluir processo" }).click();
+    await expect(page.getByTestId("resumo-processo")).toContainText("Processo concluído em");
     await expect(page.getByText("Respondido no prazo")).toBeVisible();
-    await expect(andamento(page)).toContainText("Resposta registrada para SES/COFIN. Processo concluído dentro do prazo.");
+    await expect(andamento(page)).toContainText("Processo concluído.");
     await expect(andamento(page)).toContainText("Conclusão excepcional pela diretoria, com justificativa nos autos.");
     // Árvore (pacote D): o ofício de resposta é o último documento, em cima; o despacho da diretoria está nela.
     const arvore = page.getByTestId("arvore");
-    await expect(arvore.locator("li[data-doc-tipo]").first()).toHaveAttribute("data-doc-tipo", "oficio_resposta");
+    await expect(arvore.locator('li[data-doc-tipo="oficio"]').first()).toBeVisible();
     // Autoria preservada (antes vinha no quadro de documentos): o despacho da diretoria (DRnn) está na
     // árvore, com a área autora no título do item; e o tipo por extenso para leitor de tela.
     await expect(arvore.locator('li[data-doc-tipo="despacho"] a[title*="DR"]').first()).toHaveAttribute("title", /DR\d+/);
-    await expect(arvore.getByRole("link").filter({ hasText: "Ofício de resposta" })).toBeVisible();
-    await expect(page.getByRole("button", { name: /Responder ao órgão/ })).toHaveCount(0);
+    await expect(arvore.getByRole("link").filter({ hasText: /Ofício nº \d+\/\d{4} · Plano de contingência/ })).toBeVisible();
+    await expect(page.getByTestId("concluir-processo")).toHaveCount(0);
     await tela(page, "09-processo-respondido");
 
     // Respondido, o processo sai do Controle de Processos da área.
@@ -316,7 +316,7 @@ test("monitora consulta pela pesquisa, sem área: vê os dados mas não o conte�
   await expect(page.getByTestId("conteudo-restrito")).toBeVisible();
   await expect(page.getByTestId("texto-documento")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Despacho/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Responder ao órgão/ })).toHaveCount(0);
+  await expect(page.getByTestId("incluir-documento")).toHaveCount(0);
 });
 
 test("admin cadastra e desativa um feriado da entidade", async ({ page }) => {

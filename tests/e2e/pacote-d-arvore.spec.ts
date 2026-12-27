@@ -4,7 +4,7 @@ import { Client } from "pg";
 // Pacote D, etapa 1: árvore do processo no estilo do SEI, invertida (último documento em cima, a
 // raiz com o número do processo embaixo), e a raiz mostra em que áreas o processo está aberto.
 // Pacote UX: pastas por mês (regras e bordas nos testes de unidade, src/lib/arvore.test.ts);
-// aqui, 41 documentos reais em três meses. Todo processo nasce com um documento: não há processo sem documentos.
+// aqui, 41 documentos reais em três meses. O processo interno nasce sem documento (mega pacote).
 test.skip(!process.env.E2E_SUPABASE, "requer Supabase local em execução (npx supabase start)");
 
 const SENHA = "LiameDemo2026"; // senha FICTÍCIA do seed local
@@ -148,6 +148,17 @@ test("pacote UX: abas de Processos, menu curto, documento ampliado e Imprimir / 
   await expect(page.locator("body")).not.toHaveAttribute("data-imprimir", /.+/);
 });
 
+/** Processo interno nasce sem documento: o primeiro despacho fictício entra direto no banco. */
+async function primeiroDocumento(processoId: string, texto: string) {
+  await banco(
+    `insert into documento (entidade_id, processo_id, tipo, titulo, autor_area_id, autor_caminho, autor_nome, texto)
+     select p.entidade_id, p.id, 'despacho', 'Despacho fictício 1', a.id, 'HMTJ/HEAL/GEMOD', 'Juliana Costa', $2
+       from processo p join area a on a.unidade_id = p.unidade_id and a.sigla = 'GEMOD'
+      where p.id = $1`,
+    [processoId, texto],
+  );
+}
+
 // I2 (auditoria do PR #25): o PDF de verdade, gerado pelo Chromium com as regras de impressão.
 // Documento longo (várias páginas), impresso normal e ampliado: todas as linhas aparecem, da
 // primeira à última, e nada da tela (menu, árvore, andamento, ações) entra.
@@ -157,12 +168,13 @@ test("Imprimir / PDF de documento longo: várias páginas, sem cortes e só a fo
   const assunto = `Documento longo ${Date.now() % 100000} (fictício)`;
   const linhas = Array.from({ length: 140 }, (_, i) => `Parágrafo fictício número ${String(i + 1).padStart(3, "0")} do documento longo de teste.`);
   await page.goto(`/processos/novo?como=${GEMOD_JULIANA}`);
-  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
   await page.getByLabel("Assunto").fill(assunto);
-  await page.getByLabel("Texto do documento").fill(linhas.join("\n"));
+  await page.getByRole("radio", { name: "Dias corridos" }).check();
   await page.getByLabel("Prazo em dias").fill("5");
   await page.getByRole("button", { name: "Iniciar processo" }).click();
   await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
+  await primeiroDocumento(new URL(page.url()).pathname.split("/").pop()!, linhas.join("\n"));
+  await page.reload();
   await expect(page.getByTestId("texto-documento")).toContainText("número 140");
 
   const { getDocumentProxy, extractText } = await import("unpdf");
@@ -199,14 +211,14 @@ test("auditoria do PR #24: 41 documentos reais em pastas, navegação, pasta fec
   await entrar(page, "juliana@hmtj.liame.test");
   const assunto = `Árvore com pastas ${Date.now() % 100000} (fictício)`;
   await page.goto("/processos/novo");
-  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
   await page.getByLabel("Assunto").fill(assunto);
-  await page.getByLabel("Texto do documento").fill("Texto fictício do documento que abre o processo da árvore.");
+  await page.getByRole("radio", { name: "Dias corridos" }).check();
   await page.getByLabel("Prazo em dias").fill("5");
   await page.getByRole("button", { name: "Iniciar processo" }).click();
   await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
   const id = new URL(page.url()).pathname.split("/").pop()!;
   const como = new URL(page.url()).searchParams.get("como");
+  await primeiroDocumento(id, "Texto fictício do despacho 1");
 
   // +40 despachos fictícios, um com título longo. Pastas por mês (pacote UX): 1 a 20 neste mês,
   // 21 a 40 no mês seguinte e o 41 dois meses à frente (datas fictícias, só para formar três meses).

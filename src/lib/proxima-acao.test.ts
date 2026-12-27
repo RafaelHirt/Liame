@@ -40,10 +40,10 @@ describe("próxima ação: cada linha da tabela", () => {
     expect(rotuloProximaAcao(proximaAcao(com({ devolverPara: ["HMTJ/HEAL"] })))).toBe("Devolver para HMTJ/HEAL");
   });
   it("6. diretoria sozinha, sem retornos: responder", () => {
-    expect(rotuloProximaAcao(proximaAcao(com({ diretoriaCompetente: true })))).toBe("Responder ao órgão");
+    expect(rotuloProximaAcao(proximaAcao(com({ diretoriaCompetente: true })))).toBe("Enviar o ofício e concluir");
   });
   it("7. atribuído a mim: elaborar despacho", () => {
-    expect(rotuloProximaAcao(proximaAcao(base))).toBe("Elaborar despacho");
+    expect(rotuloProximaAcao(proximaAcao(base))).toBe("Incluir documento");
   });
   it("8. atribuído a outra pessoa: nenhuma principal, mostra o responsável", () => {
     const a = proximaAcao(com({}, { atribuida_a: OUTRA, atribuida_nome: "Roberto" }));
