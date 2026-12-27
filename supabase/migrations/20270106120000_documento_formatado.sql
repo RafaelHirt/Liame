@@ -232,6 +232,10 @@ revoke all on function privado.texto_do_conteudo(jsonb) from public;
 
 alter table public.rascunho add column conteudo jsonb check (privado.conteudo_valido(conteudo));
 alter table public.documento add column conteudo jsonb check (privado.conteudo_valido(conteudo));
+-- Código da última gravação feita pelo editor (reauditoria, I2/I3): o editor gera um código por
+-- tentativa e, depois de uma queda de conexão, manda os códigos das tentativas sem resposta. Some
+-- em qualquer outra gravação da minuta (trigger abaixo).
+alter table public.rascunho add column operacao uuid;
 -- Um documento, um conteúdo (B1): com formatação, o texto simples é exatamente o derivado dela.
 -- Vale para qualquer caminho de gravação, inclusive chamadas diretas ao banco.
 alter table public.rascunho add constraint rascunho_texto_da_formatacao
@@ -249,6 +253,9 @@ comment on column public.documento.conteudo is
 create function privado.rascunho_formatacao_coerente() returns trigger
 language plpgsql set search_path = '' as $$
 begin
+  if new.versao is distinct from old.versao and new.operacao is not distinct from old.operacao then
+    new.operacao := null;
+  end if;
   if new.conteudo is not null then
     if replace(new.texto, E'\r\n', E'\n') = privado.texto_do_conteudo(new.conteudo) then
       new.texto := privado.texto_do_conteudo(new.conteudo);
@@ -291,15 +298,15 @@ create trigger herda_formatacao before insert on public.documento
 -- aqui (B1): quem chama não manda texto. Devolve id, versão e o texto gravado.
 -- Conexão que caiu depois de gravar (I5): repetir a mesma gravação, da mesma pessoa e com a mesma
 -- formatação que já está na minuta, devolve a minuta como está, sem acusar alteração de outra
--- pessoa. Se a pessoa continuou escrevendo antes de tentar de novo (reauditoria, S2), o editor
--- manda também p_conteudo_anterior (o que ele tentou gravar sem saber se gravou): quando a minuta
--- é exatamente isso, gravado pela mesma pessoa, a gravação perdida vira a base e a edição mais
--- recente é gravada por cima dela. Qualquer outra diferença de versão continua recusada
--- (minuta_alterada): nunca por cima do trabalho de outra pessoa.
+-- pessoa. Se a pessoa continuou escrevendo antes de tentar de novo (uma ou mais quedas), o editor
+-- manda os códigos das tentativas sem resposta (p_pendentes): quando a última gravação da minuta
+-- foi uma delas, da mesma pessoa, ela vira a base e a edição mais recente é gravada por cima.
+-- Qualquer outra diferença de versão continua recusada (minuta_alterada): nunca por cima do
+-- trabalho de outra pessoa nem de outra aba.
 create function public.salvar_minuta_formatada(
   p_perfil uuid, p_processo uuid, p_tipo public.documento_tipo, p_conteudo jsonb,
   p_rascunho uuid default null, p_versao integer default null, p_modelo_versao uuid default null,
-  p_conteudo_anterior jsonb default null
+  p_operacao uuid default null, p_pendentes uuid[] default null
 ) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -331,17 +338,17 @@ begin
     return jsonb_build_object('id', v_atual.id, 'versao', v_atual.versao, 'texto', v_atual.texto);
   end if;
   if v_atual.id is not null and (v_atual.id is distinct from p_rascunho or v_atual.versao is distinct from p_versao)
-     and p_conteudo_anterior is not null and v_atual.conteudo = p_conteudo_anterior
-     and v_atual.atualizado_por = v_perfil.user_id then
+     and v_atual.operacao is not null and coalesce(cardinality(p_pendentes), 0) between 1 and 100
+     and v_atual.operacao = any(p_pendentes) and v_atual.atualizado_por = v_perfil.user_id then
     v_rascunho := v_atual.id;
     v_versao := v_atual.versao;
   end if;
   v_r := public.salvar_rascunho(p_perfil, p_processo, p_tipo, v_texto, v_rascunho, v_versao, p_modelo_versao);
-  update public.rascunho set conteudo = p_conteudo, texto = v_texto where id = (v_r ->> 'id')::uuid;
+  update public.rascunho set conteudo = p_conteudo, texto = v_texto, operacao = p_operacao where id = (v_r ->> 'id')::uuid;
   return v_r || jsonb_build_object('texto', v_texto);
 end $$;
-revoke all on function public.salvar_minuta_formatada(uuid, uuid, public.documento_tipo, jsonb, uuid, integer, uuid, jsonb) from public, anon;
-grant execute on function public.salvar_minuta_formatada(uuid, uuid, public.documento_tipo, jsonb, uuid, integer, uuid, jsonb) to authenticated;
+revoke all on function public.salvar_minuta_formatada(uuid, uuid, public.documento_tipo, jsonb, uuid, integer, uuid, uuid, uuid[]) from public, anon;
+grant execute on function public.salvar_minuta_formatada(uuid, uuid, public.documento_tipo, jsonb, uuid, integer, uuid, uuid, uuid[]) to authenticated;
 
 -- public.minutas devolve também a formatação (mesma regra de acesso: só a área em que se está).
 drop function public.minutas(uuid, uuid);

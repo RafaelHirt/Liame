@@ -106,4 +106,46 @@ describe("reauditoria do PR #33", () => {
     expect(t2.content![0]).toEqual({ type: "paragraph", content: [{ type: "text", text: "Área destinatária: SES — COFIN", marks: b }] });
     expect(t2.content![1]).toEqual(proc("42"));
   });
+
+  it("cabeçalho escrito com Shift+Enter: só a linha do campo muda; marcas, quebras e o corpo ficam (I1 da reauditoria)", () => {
+    const b = [{ type: "bold" }];
+    const tabela = { type: "table", content: [{ type: "tableRow", content: [{ type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "Deferido" }] }] }] }] };
+    const rot = ["Área destinatária:", "Processo no órgão:"];
+    const topo = (n: string) => ({
+      type: "paragraph",
+      content: [
+        { type: "text", text: "Área destinatária: SES — JUR", marks: b },
+        { type: "hardBreak", marks: b },
+        { type: "text", text: `Processo no órgão: incluir no processo nº ${n}`, marks: b },
+      ],
+    });
+    const c = { type: "doc", content: [topo("42"), { type: "paragraph" }, tabela] };
+    expect(textoDe(c)).toBe("Área destinatária: SES — JUR\nProcesso no órgão: incluir no processo nº 42\n\nDeferido");
+    const t = trocarTopo(c, rot, ["Área destinatária: SES — JUR", "Processo no órgão: incluir no processo nº 43"])!;
+    expect(t).toEqual({ type: "doc", content: [topo("43"), { type: "paragraph" }, tabela] });
+    expect(conteudoValido(t)).toBe(true);
+    // Cabeçalho e corpo no mesmo parágrafo (só Shift+Enter): o corpo continua igual depois do cabeçalho.
+    const junto = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Área destinatária: SES — JUR" },
+            { type: "hardBreak" },
+            { type: "text", text: "Processo no órgão: incluir no processo nº 42" },
+            { type: "hardBreak" },
+            { type: "hardBreak" },
+            { type: "text", text: "Corpo em itálico", marks: [{ type: "italic" }] },
+          ],
+        },
+        tabela,
+      ],
+    };
+    const t2 = trocarTopo(junto, rot, ["Área destinatária: SES — JUR", "Processo no órgão: incluir no processo nº 44"])!;
+    expect(textoDe(t2)).toBe("Área destinatária: SES — JUR\nProcesso no órgão: incluir no processo nº 44\n\nCorpo em itálico\nDeferido");
+    expect(t2.content![0]!.content![5]).toEqual({ type: "text", text: "Corpo em itálico", marks: [{ type: "italic" }] });
+    expect(t2.content![1]).toEqual(tabela);
+    expect(conteudoValido(t2)).toBe(true);
+  });
 });

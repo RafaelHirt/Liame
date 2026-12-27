@@ -30,8 +30,8 @@ export function EditorDocumento({
   timbre: Timbre;
   inicial: ConteudoDocumento;
   dados: { rotulo: string; valor: string }[];
-  /** anterior: o que uma tentativa anterior tentou gravar quando a conexão caiu (pode ter gravado). */
-  aoSalvar: (conteudo: ConteudoDocumento, anterior: ConteudoDocumento | null) => Promise<ResultadoSalvar>;
+  /** operacao: código desta tentativa; pendentes: códigos das tentativas cuja resposta se perdeu. */
+  aoSalvar: (conteudo: ConteudoDocumento, operacao: string, pendentes: string[]) => Promise<ResultadoSalvar>;
   aoFechar: () => void;
 }) {
   // Documento como está salvo, na estrutura do editor: comparar a estrutura (e não o JSON em
@@ -45,9 +45,10 @@ export function EditorDocumento({
   const [busca, setBusca] = useState("");
   const folha = useRef<HTMLDivElement>(null);
   const janela = useRef<HTMLDivElement>(null);
-  // Tentativa cuja resposta se perdeu (conexão caiu): o banco pode ter gravado. Vai junto na
-  // próxima, para o banco reconhecer a própria gravação e não acusar alteração de outra pessoa.
-  const incerta = useRef<ConteudoDocumento | null>(null);
+  // Tentativas cuja resposta se perdeu (conexão caiu): o banco pode ter gravado qualquer uma. Os
+  // códigos vão junto na próxima, para o banco reconhecer a própria gravação, mesmo depois de
+  // várias quedas, e não acusar alteração de outra pessoa.
+  const pendentes = useRef<string[]>([]);
 
   const editor = useEditor({
     extensions: EXTENSOES,
@@ -95,14 +96,15 @@ export function EditorDocumento({
     const instantaneo = editor.state.doc;
     setSituacao({ tipo: "salvando", texto: "Salvando…" });
     let r: ResultadoSalvar;
+    const operacao = crypto.randomUUID();
     try {
-      r = await aoSalvar(json, incerta.current);
+      r = await aoSalvar(json, operacao, pendentes.current);
     } catch {
-      incerta.current ??= json;
+      pendentes.current = [...pendentes.current, operacao].slice(-100);
       r = { ok: false, mensagem: "Não foi possível salvar agora." };
     }
     if (r.ok) {
-      incerta.current = null;
+      pendentes.current = [];
       setSalvo(instantaneo);
       setSituacao({ tipo: "ok", texto: "Salvo." });
     } else {

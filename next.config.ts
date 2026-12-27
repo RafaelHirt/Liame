@@ -4,6 +4,9 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  // Editor de documentos: a formatação pode ter até 1 MB e vai como texto (com escapes) junto com o
+  // texto simples; o padrão de 1 MB por ação cortaria um documento grande válido (reauditoria, I3).
+  experimental: { serverActions: { bodySizeLimit: "3mb" } },
   // Fase 2.1: "Demandas" virou Controle de Processos (como no SEI). Endereços antigos continuam valendo.
   async redirects() {
     return [

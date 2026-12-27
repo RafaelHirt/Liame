@@ -169,7 +169,7 @@ export function AcoesProcesso(props: {
     // A formatação vale enquanto o texto na caixa é o dela; se a pessoa mudou o texto, parte dele.
     return formatacaoPara(qual, digitado) ?? conteudoDeTexto(digitado);
   };
-  const salvarNaFolha = (qual: "despacho" | "resposta") => async (conteudo: ConteudoDocumento, anterior: ConteudoDocumento | null) => {
+  const salvarNaFolha = (qual: "despacho" | "resposta") => async (conteudo: ConteudoDocumento, operacao: string, pendentes: string[]) => {
     const m = base[qual];
     const r = await salvarMinutaFormatada({
       perfil_id: props.perfilId,
@@ -178,7 +178,8 @@ export function AcoesProcesso(props: {
       rascunho_id: m?.id ?? null,
       versao: m?.versao ?? null,
       conteudo: JSON.stringify(conteudo),
-      anterior: anterior ? JSON.stringify(anterior) : null,
+      operacao,
+      pendentes,
     });
     if (!r.ok) return r;
     // A caixa de texto e a minuta aberta passam a ser as que acabaram de ser gravadas.

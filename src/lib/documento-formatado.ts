@@ -78,7 +78,8 @@ function noValido(n: unknown, pai: string, profundidade: number): boolean {
   }
   if (tipo === "text") return typeof n.text === "string" && n.text !== "" && !("content" in n) && !("attrs" in n);
   if ("text" in n) return false;
-  const attrs = n.attrs ?? {};
+  // Propriedade presente com valor nulo é recusada, como no banco (S1 da reauditoria).
+  const attrs = "attrs" in n ? n.attrs : {};
   if (!objeto(attrs)) return false;
   const chaves = Object.keys(attrs);
   if (tipo === "heading") {
@@ -95,7 +96,7 @@ function noValido(n: unknown, pai: string, profundidade: number): boolean {
   } else if (chaves.length) {
     return false;
   }
-  const filhos = n.content ?? [];
+  const filhos = "content" in n ? n.content : [];
   if (!Array.isArray(filhos)) return false;
   if ((tipo === "hardBreak" || tipo === "horizontalRule") && filhos.length) return false;
   if (COM_FILHOS.has(tipo) && !filhos.length) return false;
@@ -103,10 +104,30 @@ function noValido(n: unknown, pai: string, profundidade: number): boolean {
   return filhos.every((f) => noValido(f, tipo, profundidade + 1));
 }
 
+/**
+ * Tamanho do conteúdo como o banco mede (octet_length(conteudo::text)): o Postgres escreve o JSON
+ * com um espaço depois de cada ":" e de cada ",". Medir igual evita aceitar aqui o que o banco recusa.
+ */
+export function tamanhoNoBanco(c: unknown): number {
+  let separadores = 0;
+  const contar = (v: unknown) => {
+    if (Array.isArray(v)) {
+      separadores += Math.max(0, v.length - 1);
+      v.forEach(contar);
+    } else if (objeto(v)) {
+      const valores = Object.values(v).filter((x) => x !== undefined);
+      separadores += valores.length + Math.max(0, valores.length - 1);
+      valores.forEach(contar);
+    }
+  };
+  contar(c);
+  return new TextEncoder().encode(JSON.stringify(c)).length + separadores;
+}
+
 /** Mesma regra do banco: só a estrutura que o editor do Liame produz. Nunca lança erro. */
 export function conteudoValido(c: unknown): c is ConteudoDocumento {
   try {
-    if (new TextEncoder().encode(JSON.stringify(c)).length > 1_000_000) return false;
+    if (tamanhoNoBanco(c) > 1_000_000) return false;
     return noValido(c, "", 0);
   } catch {
     return false;
@@ -203,34 +224,70 @@ export const MAXIMO_TEXTO = 100000;
  * Devolve null se o topo não for só parágrafos de texto (aí não dá para trocar com segurança).
  */
 export function trocarTopo(c: ConteudoDocumento, rotulos: string[], novas: string[]): ConteudoDocumento | null {
+  // Cada "linha" é um trecho de texto: um parágrafo inteiro (Enter) ou um pedaço entre quebras de
+  // linha (Shift+Enter). As linhas do topo são reconhecidas pelo texto, com ou sem marcas (I2 e I1 da
+  // reauditoria); a forma de escrever da pessoa é mantida.
+  type Linha = { nos: JSONContent[]; quebra?: JSONContent };
   const blocos = c.content ?? [];
-  const textoDoParagrafo = (n: JSONContent) =>
-    n.type === "paragraph" && (n.content ?? []).every((t) => t.type === "text") ? (n.content ?? []).map((t) => t.text ?? "").join("") : null;
+  const linhasDe = (n: JSONContent): Linha[] | null => {
+    if (n.type !== "paragraph") return null;
+    const ls: Linha[] = [{ nos: [] }];
+    for (const f of n.content ?? []) {
+      if (f.type === "text") ls[ls.length - 1]!.nos.push(f);
+      else if (f.type === "hardBreak") {
+        ls[ls.length - 1]!.quebra = f;
+        ls.push({ nos: [] });
+      } else return null;
+    }
+    return ls;
+  };
+  const textoLinha = (l: Linha) => l.nos.map((t) => t.text ?? "").join("");
+  const paragrafo = (ls: Linha[]): JSONContent => {
+    const content = ls.flatMap((l, k) => (k < ls.length - 1 ? [...l.nos, l.quebra ?? { type: "hardBreak" }] : l.nos));
+    return content.length ? { type: "paragraph", content } : { type: "paragraph" };
+  };
+  const antigas: Linha[] = [];
+  let juntas = false;
+  let resto: Linha[] | null = null;
   let i = 0;
   while (i < blocos.length) {
-    const t = textoDoParagrafo(blocos[i]!);
-    if (t === null || !rotulos.some((r) => t.startsWith(r))) break;
+    const ls = linhasDe(blocos[i]!);
+    if (!ls) break;
+    let k = 0;
+    while (k < ls.length && rotulos.some((r) => textoLinha(ls[k]!).startsWith(r))) k++;
+    if (k === 0) break;
+    if (ls.length > 1) juntas = true;
+    antigas.push(...ls.slice(0, k));
     i++;
+    if (k < ls.length) {
+      resto = ls.slice(k);
+      break;
+    }
   }
-  const antigas = blocos.slice(0, i);
-  const separador = i > 0 && blocos[i] && textoDoParagrafo(blocos[i]!) === "" ? blocos[i]! : null;
+  const proximo = !resto && i > 0 && blocos[i] ? linhasDe(blocos[i]!) : null;
+  const separador = proximo && proximo.length === 1 && textoLinha(proximo[0]!) === "" ? blocos[i]! : null;
   if (separador) i++;
-  const marcasDe = (n: JSONContent | undefined) => {
-    const ts = n?.content ?? [];
+  const marcasDe = (l: Linha | undefined) => {
+    const ts = l?.nos ?? [];
     const m = JSON.stringify(ts[0]?.marks ?? []);
     return ts.length && ts.every((t) => JSON.stringify(t.marks ?? []) === m) ? ts[0]!.marks : undefined;
   };
   const usadas = new Set<number>();
-  const linha = (t: string, pos: number): JSONContent => {
-    const igual = antigas.findIndex((n, k) => !usadas.has(k) && textoDoParagrafo(n) === t);
+  const linha = (t: string, pos: number): Linha => {
+    const igual = antigas.findIndex((l, k) => !usadas.has(k) && textoLinha(l) === t);
+    const quebra = antigas[pos]?.quebra;
     if (igual >= 0) {
       usadas.add(igual);
-      return antigas[igual]!;
+      return { nos: antigas[igual]!.nos, quebra: quebra ?? antigas[igual]!.quebra };
     }
     const marcas = marcasDe(antigas[pos]);
-    return { type: "paragraph", content: [{ type: "text", text: t, ...(marcas?.length ? { marks: marcas } : {}) }] };
+    return { nos: t ? [{ type: "text", text: t, ...(marcas?.length ? { marks: marcas } : {}) }] : [], quebra };
   };
-  const topo = novas.length ? [...novas.map(linha), separador ?? { type: "paragraph" }] : [];
+  const linhas = novas.map(linha);
+  let topo: JSONContent[];
+  if (!linhas.length) topo = resto ? [paragrafo(resto)] : [];
+  else if (juntas) topo = resto ? [paragrafo([...linhas, ...resto])] : [paragrafo(linhas), separador ?? { type: "paragraph" }];
+  else topo = [...linhas.map((l) => paragrafo([l])), separador ?? { type: "paragraph" }];
   const content = [...topo, ...blocos.slice(i)];
   return { ...c, content: content.length ? content : [{ type: "paragraph" }] };
 }

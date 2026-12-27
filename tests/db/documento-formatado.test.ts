@@ -1,6 +1,6 @@
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { conteudoValido, textoDe } from "../../src/lib/documento-formatado";
+import { conteudoValido, tamanhoNoBanco, textoDe } from "../../src/lib/documento-formatado";
 import casos from "../fixtures/documento-formatado-casos.json";
 import { ID, PERFIL_PADRAO, conectar, emUso } from "./helpers";
 
@@ -69,7 +69,7 @@ const SALVAR_F = "select public.salvar_minuta_formatada($1, $2, 'despacho', $3, 
 const SALVAR = "select public.salvar_rascunho($1, $2, 'despacho', $3, $4, $5) as r";
 const FINALIZAR = "select public.finalizar_despacho($1, $2, $3, $4, $5) as id";
 const minuta = async () =>
-  (await c.query("select r.texto, r.conteudo from public.minutas($1, $2) r where r.tipo = 'despacho'", [PF.roberto, P.MANUTENCAO])).rows[0];
+  (await c.query("select r.id, r.versao, r.texto, r.conteudo from public.minutas($1, $2) r where r.tipo = 'despacho'", [PF.roberto, P.MANUTENCAO])).rows[0];
 
 describe("documento formatado", () => {
   it("salva a minuta com a formatação, devolve a versão e a lista de minutas traz a formatação", async () => {
@@ -78,7 +78,7 @@ describe("documento formatado", () => {
       const r = (await c.query(SALVAR_F, [PF.roberto, P.MANUTENCAO, doc("Notas fiscais"), null, null])).rows[0].r;
       expect(r.versao).toBe(1);
       expect(r.texto).toBe("Seção\nNotas fiscais");
-      expect(await minuta()).toEqual({ texto: "Seção\nNotas fiscais", conteudo: doc("Notas fiscais") });
+      expect(await minuta()).toMatchObject({ texto: "Seção\nNotas fiscais", conteudo: doc("Notas fiscais") });
       // Mesma conferência de versão da minuta simples.
       await recusa(SALVAR_F, [PF.roberto, P.MANUTENCAO, doc("Outro"), r.id, 7], "minuta_alterada");
     });
@@ -224,6 +224,10 @@ describe("documento formatado", () => {
       expect(conteudoValido(v.doc), v.nome).toBe(true);
       expect((await c.query("select privado.texto_do_conteudo($1) as t", [v.doc])).rows[0].t, v.nome).toBe(textoDe(v.doc as never));
     }
+    // O tamanho é medido do mesmo jeito (o banco escreve o JSON com espaços): limite igual nos dois.
+    for (const v of casos.validos) {
+      expect((await c.query("select octet_length($1::jsonb::text) as n", [v.doc])).rows[0].n, v.nome).toBe(tamanhoNoBanco(v.doc));
+    }
     for (const x of casos.invalidos) {
       expect((await c.query("select privado.conteudo_valido($1) as ok", [x.doc])).rows[0].ok, x.nome).toBe(false);
       expect(conteudoValido(x.doc), x.nome).toBe(false);
@@ -253,26 +257,36 @@ describe("documento formatado", () => {
     });
   });
 
-  it("conexão caiu, a pessoa continuou escrevendo e salvou de novo: a edição mais recente fica; nunca por cima de outra pessoa (S2)", async () => {
-    const SALVAR_A = "select public.salvar_minuta_formatada($1, $2, 'despacho', $3, $4, $5, null, $6) as r";
+  it("conexão caiu uma ou mais vezes e a pessoa continuou escrevendo: a edição mais recente fica; nunca por cima de outra aba ou pessoa (I2 da reauditoria)", async () => {
+    const SALVAR_O = "select public.salvar_minuta_formatada($1, $2, 'despacho', $3, $4, $5, null, $6, $7) as r";
+    const op = (n: number) => `00000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
     await cenario(async (quem) => {
       await quem(U.roberto);
-      const r1 = (await c.query(SALVAR_F, [PF.roberto, P.MANUTENCAO, doc("Primeira"), null, null])).rows[0].r;
-      // Gravou "Segunda", mas a resposta se perdeu: a tela continua com a versão de r1.
-      const perdida = (await c.query(SALVAR_F, [PF.roberto, P.MANUTENCAO, doc("Segunda"), r1.id, r1.versao])).rows[0].r;
-      // A pessoa escreveu mais e salva com a versão antiga, dizendo o que tentou gravar antes.
-      const r3 = (await c.query(SALVAR_A, [PF.roberto, P.MANUTENCAO, doc("Segunda e mais"), r1.id, r1.versao, doc("Segunda")])).rows[0].r;
-      expect(r3).toEqual({ id: r1.id, versao: perdida.versao + 1, texto: "Seção\nSegunda e mais" });
-      expect((await minuta()).conteudo).toEqual(doc("Segunda e mais"));
-      // "Anterior" que não é o que está gravado (outra mudança no meio): recusa.
-      await recusa(SALVAR_A, [PF.roberto, P.MANUTENCAO, doc("Outra"), r1.id, r1.versao, doc("Segunda")], "minuta_alterada");
-      // Gravação perdida, mas outra pessoa da área gravou por cima: recusa, nada é sobrescrito.
+      const r1 = (await c.query(SALVAR_O, [PF.roberto, P.MANUTENCAO, doc("A"), null, null, op(1), null])).rows[0].r;
+      // 1ª queda: o banco gravou "A B", a resposta se perdeu (a tela segue com a versão de r1).
+      await c.query(SALVAR_O, [PF.roberto, P.MANUTENCAO, doc("A B"), r1.id, r1.versao, op(2), null]);
+      // 2ª queda: a tela tenta "A B C" com a versão antiga e o código pendente; o banco grava, a resposta se perde.
+      const p2 = (await c.query(SALVAR_O, [PF.roberto, P.MANUTENCAO, doc("A B C"), r1.id, r1.versao, op(3), [op(2)]])).rows[0].r;
+      // Conexão volta: "A B C D" com os dois códigos pendentes grava por cima da própria gravação perdida.
+      const r4 = (await c.query(SALVAR_O, [PF.roberto, P.MANUTENCAO, doc("A B C D"), r1.id, r1.versao, op(4), [op(2), op(3)]])).rows[0].r;
+      expect(r4).toEqual({ id: r1.id, versao: p2.versao + 1, texto: "Seção\nA B C D" });
+      expect((await minuta()).conteudo).toEqual(doc("A B C D"));
+      // Outra aba da mesma pessoa gravou (código que esta tela não conhece): recusa.
+      await c.query(SALVAR_O, [PF.roberto, P.MANUTENCAO, doc("Outra aba"), r4.id, r4.versao, op(5), null]);
+      await recusa(SALVAR_O, [PF.roberto, P.MANUTENCAO, doc("Minha"), r4.id, r4.versao, op(6), [op(4)]], "minuta_alterada");
+      // Gravação sem o editor (caixa de texto) apaga o código: o pendente não vale mais.
+      const m = await minuta();
+      await c.query("select public.salvar_rascunho($1, $2, 'despacho', $3, $4, $5)", [PF.roberto, P.MANUTENCAO, "Pela caixa de texto", m.id, m.versao]);
+      await recusa(SALVAR_O, [PF.roberto, P.MANUTENCAO, doc("Minha"), m.id, m.versao, op(7), [op(5)]], "minuta_alterada");
+      // Gravação perdida, mas outra pessoa da área gravou por último: recusa, nada é sobrescrito.
+      const m2 = await minuta();
+      await c.query(SALVAR_O, [PF.roberto, P.MANUTENCAO, doc("Perdida"), m2.id, m2.versao, op(8), null]);
       await c.query("reset role");
-      await c.query("update rascunho set atualizado_por = $2 where id = $1", [r1.id, U.juliana]);
+      await c.query("update rascunho set atualizado_por = $2 where id = $1", [m2.id, U.juliana]);
       await c.query("set local role authenticated");
       await quem(U.roberto);
-      await recusa(SALVAR_A, [PF.roberto, P.MANUTENCAO, doc("Minha"), r1.id, r3.versao - 1, doc("Segunda e mais")], "minuta_alterada");
-      expect((await minuta()).conteudo).toEqual(doc("Segunda e mais"));
+      await recusa(SALVAR_O, [PF.roberto, P.MANUTENCAO, doc("Minha"), m2.id, m2.versao, op(9), [op(8)]], "minuta_alterada");
+      expect((await minuta()).conteudo).toEqual(doc("Perdida"));
     });
   });
 });

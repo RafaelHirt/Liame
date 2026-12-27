@@ -1,690 +1,714 @@
 {
- "_": "Casos de formatação (fictícios) usados pelos testes do banco e do aplicativo: a regra precisa dar o mesmo resultado nos dois.",
- "validos": [
-  {
-   "nome": "negrito, itálico e sublinhado passando por quebras de linha",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "paragraph",
-      "content": [
-       {
-        "type": "text",
-        "text": "Primeira linha",
-        "marks": [
-         {
-          "type": "bold"
-         },
-         {
-          "type": "italic"
-         },
-         {
-          "type": "underline"
-         }
-        ]
-       },
-       {
-        "type": "hardBreak",
-        "marks": [
-         {
-          "type": "bold"
-         },
-         {
-          "type": "italic"
-         },
-         {
-          "type": "underline"
-         }
-        ]
-       },
-       {
-        "type": "text",
-        "text": "Segunda linha",
-        "marks": [
-         {
-          "type": "bold"
-         },
-         {
-          "type": "italic"
-         },
-         {
-          "type": "underline"
-         }
-        ]
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "lista com numeração padrão",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "orderedList",
-      "attrs": {
-       "start": 1,
-       "type": null
-      },
-      "content": [
-       {
-        "type": "listItem",
+  "_": "Casos de formatação (fictícios) usados pelos testes do banco e do aplicativo: a regra precisa dar o mesmo resultado nos dois.",
+  "validos": [
+    {
+      "nome": "negrito, itálico e sublinhado passando por quebras de linha",
+      "doc": {
+        "type": "doc",
         "content": [
-         {
-          "type": "paragraph",
-          "content": [
-           {
-            "type": "text",
-            "text": "um"
-           }
-          ]
-         }
-        ]
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "lista sem atributos",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "bulletList",
-      "content": [
-       {
-        "type": "listItem",
-        "content": [
-         {
-          "type": "paragraph",
-          "content": [
-           {
-            "type": "text",
-            "text": "um"
-           }
-          ]
-         },
-         {
-          "type": "bulletList",
-          "content": [
-           {
-            "type": "listItem",
+          {
+            "type": "paragraph",
             "content": [
-             {
-              "type": "paragraph",
-              "content": [
-               {
+              {
                 "type": "text",
-                "text": "dois"
-               }
-              ]
-             }
+                "text": "Primeira linha",
+                "marks": [
+                  {
+                    "type": "bold"
+                  },
+                  {
+                    "type": "italic"
+                  },
+                  {
+                    "type": "underline"
+                  }
+                ]
+              },
+              {
+                "type": "hardBreak",
+                "marks": [
+                  {
+                    "type": "bold"
+                  },
+                  {
+                    "type": "italic"
+                  },
+                  {
+                    "type": "underline"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "Segunda linha",
+                "marks": [
+                  {
+                    "type": "bold"
+                  },
+                  {
+                    "type": "italic"
+                  },
+                  {
+                    "type": "underline"
+                  }
+                ]
+              }
             ]
-           }
-          ]
-         }
+          }
         ]
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "tabela com cabeçalho",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "table",
-      "content": [
-       {
-        "type": "tableRow",
+      }
+    },
+    {
+      "nome": "lista com numeração padrão",
+      "doc": {
+        "type": "doc",
         "content": [
-         {
-          "type": "tableHeader",
-          "attrs": {
-           "colspan": 1,
-           "rowspan": 1,
-           "colwidth": null,
-           "align": null
-          },
-          "content": [
-           {
-            "type": "paragraph",
+          {
+            "type": "orderedList",
+            "attrs": {
+              "start": 1,
+              "type": null
+            },
             "content": [
-             {
-              "type": "text",
-              "text": "x"
-             }
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "um"
+                      }
+                    ]
+                  }
+                ]
+              }
             ]
-           }
-          ]
-         },
-         {
-          "type": "tableCell",
-          "attrs": {
-           "colspan": 1,
-           "rowspan": 1,
-           "colwidth": null,
-           "align": null
-          },
-          "content": [
-           {
-            "type": "paragraph",
-            "content": [
-             {
-              "type": "text",
-              "text": "x"
-             }
-            ]
-           }
-          ]
-         }
+          }
         ]
-       },
-       {
-        "type": "tableRow",
+      }
+    },
+    {
+      "nome": "lista sem atributos",
+      "doc": {
+        "type": "doc",
         "content": [
-         {
-          "type": "tableCell",
-          "attrs": {
-           "colspan": 1,
-           "rowspan": 1,
-           "colwidth": null,
-           "align": null
-          },
-          "content": [
-           {
-            "type": "paragraph",
+          {
+            "type": "bulletList",
             "content": [
-             {
-              "type": "text",
-              "text": "x"
-             }
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "um"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "bulletList",
+                    "content": [
+                      {
+                        "type": "listItem",
+                        "content": [
+                          {
+                            "type": "paragraph",
+                            "content": [
+                              {
+                                "type": "text",
+                                "text": "dois"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
             ]
-           }
-          ]
-         },
-         {
-          "type": "tableCell",
-          "content": [
-           {
+          }
+        ]
+      }
+    },
+    {
+      "nome": "tabela com cabeçalho",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "table",
+            "content": [
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableHeader",
+                    "attrs": {
+                      "colspan": 1,
+                      "rowspan": 1,
+                      "colwidth": null,
+                      "align": null
+                    },
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "x"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableCell",
+                    "attrs": {
+                      "colspan": 1,
+                      "rowspan": 1,
+                      "colwidth": null,
+                      "align": null
+                    },
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "x"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableCell",
+                    "attrs": {
+                      "colspan": 1,
+                      "rowspan": 1,
+                      "colwidth": null,
+                      "align": null
+                    },
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "x"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "nome": "parágrafo vazio e linha horizontal",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
             "type": "paragraph"
-           }
-          ]
-         }
-        ]
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "parágrafo vazio e linha horizontal",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "paragraph"
-     },
-     {
-      "type": "horizontalRule"
-     },
-     {
-      "type": "heading",
-      "attrs": {
-       "level": 3
-      },
-      "content": [
-       {
-        "type": "text",
-        "text": "Subseção"
-       }
-      ]
-     }
-    ]
-   }
-  }
- ],
- "invalidos": [
-  {
-   "nome": "conteúdo como objeto",
-   "doc": {
-    "type": "doc",
-    "content": {
-     "type": "paragraph"
-    }
-   }
-  },
-  {
-   "nome": "elemento sem tipo",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "content": []
-     }
-    ]
-   }
-  },
-  {
-   "nome": "texto sem texto",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "paragraph",
-      "content": [
-       {
-        "type": "text"
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "texto vazio",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "paragraph",
-      "content": [
-       {
-        "type": "text",
-        "text": ""
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "título sem nível",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "heading",
-      "content": [
-       {
-        "type": "text",
-        "text": "x"
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "título de nível 1",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "heading",
-      "attrs": {
-       "level": 1
-      },
-      "content": [
-       {
-        "type": "text",
-        "text": "x"
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "tabela sem linhas",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "table",
-      "content": []
-     }
-    ]
-   }
-  },
-  {
-   "nome": "tabela sem conteúdo",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "table"
-     }
-    ]
-   }
-  },
-  {
-   "nome": "linha sem células",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "table",
-      "content": [
-       {
-        "type": "tableRow",
-        "content": []
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "célula vazia sem parágrafo",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "table",
-      "content": [
-       {
-        "type": "tableRow",
-        "content": [
-         {
-          "type": "tableCell",
-          "content": []
-         }
-        ]
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "lista sem itens",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "bulletList",
-      "content": []
-     }
-    ]
-   }
-  },
-  {
-   "nome": "item de lista sem parágrafo no começo",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "bulletList",
-      "content": [
-       {
-        "type": "listItem",
-        "content": [
-         {
-          "type": "bulletList",
-          "content": [
-           {
-            "type": "listItem",
+          },
+          {
+            "type": "horizontalRule"
+          },
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 3
+            },
             "content": [
-             {
-              "type": "paragraph",
-              "content": [
-               {
+              {
+                "type": "text",
+                "text": "Subseção"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "invalidos": [
+    {
+      "nome": "conteúdo como objeto",
+      "doc": {
+        "type": "doc",
+        "content": {
+          "type": "paragraph"
+        }
+      }
+    },
+    {
+      "nome": "elemento sem tipo",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "content": []
+          }
+        ]
+      }
+    },
+    {
+      "nome": "texto sem texto",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "nome": "texto vazio",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": ""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "nome": "título sem nível",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "content": [
+              {
                 "type": "text",
                 "text": "x"
-               }
-              ]
-             }
+              }
             ]
-           }
-          ]
-         }
-        ]
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "documento vazio",
-   "doc": {
-    "type": "doc",
-    "content": []
-   }
-  },
-  {
-   "nome": "parágrafo dentro de parágrafo",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "paragraph",
-      "content": [
-       {
-        "type": "paragraph"
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "texto solto no documento",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "text",
-      "text": "solto"
-     }
-    ]
-   }
-  },
-  {
-   "nome": "atributo de estilo",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "paragraph",
-      "attrs": {
-       "style": "color:red"
-      }
-     }
-    ]
-   }
-  },
-  {
-   "nome": "formato de lista desconhecido",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "orderedList",
-      "attrs": {
-       "type": "disc"
-      },
-      "content": [
-       {
-        "type": "listItem",
-        "content": [
-         {
-          "type": "paragraph",
-          "content": [
-           {
-            "type": "text",
-            "text": "x"
-           }
-          ]
-         }
-        ]
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "lista com parágrafo direto",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "bulletList",
-      "content": [
-       {
-        "type": "paragraph"
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "texto com filhos",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "paragraph",
-      "content": [
-       {
-        "type": "text",
-        "text": "x",
-        "content": []
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "chave desconhecida",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "paragraph",
-      "onclick": "x"
-     }
-    ]
-   }
-  },
-  {
-   "nome": "colspan em texto",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "table",
-      "content": [
-       {
-        "type": "tableRow",
-        "content": [
-         {
-          "type": "tableCell",
-          "attrs": {
-           "colspan": "2"
-          },
-          "content": [
-           {
-            "type": "paragraph"
-           }
-          ]
-         }
-        ]
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "marca em parágrafo",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "paragraph",
-      "marks": [
-       {
-        "type": "bold"
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "link",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "paragraph",
-      "content": [
-       {
-        "type": "text",
-        "text": "x",
-        "marks": [
-         {
-          "type": "link",
-          "attrs": {
-           "href": "javascript:alert(1)"
           }
-         }
         ]
-       }
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "nome": "imagem",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "image",
-      "attrs": {
-       "src": "https://exemplo.invalido/x.png"
       }
-     }
-    ]
-   }
-  },
-  {
-   "nome": "marca na quebra com atributo",
-   "doc": {
-    "type": "doc",
-    "content": [
-     {
-      "type": "paragraph",
-      "content": [
-       {
-        "type": "hardBreak",
-        "marks": [
-         {
-          "type": "bold",
-          "attrs": {}
-         }
+    },
+    {
+      "nome": "título de nível 1",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 1
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "x"
+              }
+            ]
+          }
         ]
-       }
-      ]
-     }
-    ]
-   }
-  }
- ]
+      }
+    },
+    {
+      "nome": "tabela sem linhas",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "table",
+            "content": []
+          }
+        ]
+      }
+    },
+    {
+      "nome": "tabela sem conteúdo",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "table"
+          }
+        ]
+      }
+    },
+    {
+      "nome": "linha sem células",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "table",
+            "content": [
+              {
+                "type": "tableRow",
+                "content": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "nome": "célula vazia sem parágrafo",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "table",
+            "content": [
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableCell",
+                    "content": []
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "nome": "lista sem itens",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "bulletList",
+            "content": []
+          }
+        ]
+      }
+    },
+    {
+      "nome": "item de lista sem parágrafo no começo",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "bulletList",
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "bulletList",
+                    "content": [
+                      {
+                        "type": "listItem",
+                        "content": [
+                          {
+                            "type": "paragraph",
+                            "content": [
+                              {
+                                "type": "text",
+                                "text": "x"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "nome": "documento vazio",
+      "doc": {
+        "type": "doc",
+        "content": []
+      }
+    },
+    {
+      "nome": "parágrafo dentro de parágrafo",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "paragraph"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "nome": "texto solto no documento",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "text",
+            "text": "solto"
+          }
+        ]
+      }
+    },
+    {
+      "nome": "atributo de estilo",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "style": "color:red"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "nome": "formato de lista desconhecido",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "orderedList",
+            "attrs": {
+              "type": "disc"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "x"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "nome": "lista com parágrafo direto",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "bulletList",
+            "content": [
+              {
+                "type": "paragraph"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "nome": "texto com filhos",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "x",
+                "content": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "nome": "chave desconhecida",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "onclick": "x"
+          }
+        ]
+      }
+    },
+    {
+      "nome": "colspan em texto",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "table",
+            "content": [
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableCell",
+                    "attrs": {
+                      "colspan": "2"
+                    },
+                    "content": [
+                      {
+                        "type": "paragraph"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "nome": "marca em parágrafo",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "marks": [
+              {
+                "type": "bold"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "nome": "link",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "x",
+                "marks": [
+                  {
+                    "type": "link",
+                    "attrs": {
+                      "href": "javascript:alert(1)"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "nome": "imagem",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "image",
+            "attrs": {
+              "src": "https://exemplo.invalido/x.png"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "nome": "marca na quebra com atributo",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "hardBreak",
+                "marks": [
+                  {
+                    "type": "bold",
+                    "attrs": {}
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "nome": "parágrafo com content nulo",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": null
+          }
+        ]
+      }
+    },
+    {
+      "nome": "parágrafo com attrs nulo",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "attrs": null
+          }
+        ]
+      }
+    }
+  ]
 }

@@ -246,8 +246,9 @@ export async function salvarMinutaFormatada(entrada: {
   versao: number | null;
   /** JSON do editor, em texto (chega ao servidor como dado puro, sem objetos do navegador). */
   conteudo: string;
-  /** Tentativa anterior cuja resposta se perdeu (conexão), em texto; nula quando não houve. */
-  anterior?: string | null;
+  /** Código desta tentativa e das tentativas cuja resposta se perdeu (conexão). */
+  operacao?: string;
+  pendentes?: string[];
 }): Promise<{ ok: true; id: string; versao: number; texto: string } | { ok: false; mensagem: string }> {
   const dados = new FormData();
   dados.set("perfil_id", entrada.perfil_id);
@@ -262,13 +263,10 @@ export async function salvarMinutaFormatada(entrada: {
     })
     .safeParse(entrada);
   if (!r.success) return { ok: false, mensagem: "Pedido inválido." };
-  let anterior: unknown = null;
-  try {
-    anterior = typeof entrada.anterior === "string" && entrada.anterior.length <= 1_000_000 ? JSON.parse(entrada.anterior) : null;
-  } catch {
-    anterior = null;
-  }
-  const g = await gravarFormatada(supabase, ids, r.data.tipo, entrada.conteudo, r.data.rascunho_id, r.data.versao, null, conteudoValido(anterior) ? anterior : null);
+  const uuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
+  const operacao = uuid(entrada.operacao) ? entrada.operacao : null;
+  const pendentes = Array.isArray(entrada.pendentes) ? entrada.pendentes.filter(uuid).slice(-100) : [];
+  const g = await gravarFormatada(supabase, ids, r.data.tipo, entrada.conteudo, r.data.rascunho_id, r.data.versao, null, operacao, pendentes);
   if (!g.ok) return g;
   refresh();
   return g;
@@ -280,6 +278,8 @@ type Cliente = NonNullable<Awaited<ReturnType<typeof preparar>>["supabase"]>;
  * Grava a minuta com a formatação. O texto simples é derivado no banco (auditoria do PR #33, B1):
  * nada é cortado; documento grande demais é recusado com o texto intacto na tela.
  */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function gravarFormatada(
   supabase: Cliente,
   ids: { perfil_id: string; processo_id: string },
@@ -288,7 +288,8 @@ async function gravarFormatada(
   rascunho: string | null,
   versao: number | null,
   modelo: string | null,
-  anterior: unknown = null,
+  operacao: string | null = null,
+  pendentes: string[] = [],
 ): Promise<{ ok: true; id: string; versao: number; texto: string } | { ok: false; mensagem: string }> {
   let conteudo: unknown = null;
   try {
@@ -310,7 +311,8 @@ async function gravarFormatada(
     p_rascunho: rascunho,
     p_versao: rascunho ? versao : null,
     p_modelo_versao: modelo,
-    p_conteudo_anterior: anterior,
+    p_operacao: operacao,
+    p_pendentes: pendentes.length ? pendentes : null,
   });
   if (error) return { ok: false, mensagem: mensagemDeErro(error) };
   const salvo = data as { id: string; versao: number; texto: string };
