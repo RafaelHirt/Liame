@@ -7,6 +7,7 @@ const ITENS = [
   { href: "/liame", rotulo: "Painel e entidades" },
   { href: "/liame/temas", rotulo: "Temas" },
   { href: "/liame/registro", rotulo: "Registro administrativo" },
+  { href: "/liame/ideias", rotulo: "Caixa de Ideias" },
   { href: "/liame/seguranca", rotulo: "Meu segundo fator" },
 ] as const;
 

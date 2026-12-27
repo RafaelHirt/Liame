@@ -788,9 +788,9 @@ describe("teste de catálogo (proteção complementar dos testes funcionais)", (
       select table_name || ' ' || string_agg(privilege_type, ',' order by privilege_type) as p
       from information_schema.role_table_grants
       where table_schema = 'public' and grantee = 'authenticated'
-        and table_name in ('equipe_liame', 'registro_administrativo', 'especialidade', 'pedido_especialidade')
+        and table_name in ('equipe_liame', 'registro_administrativo', 'especialidade', 'pedido_especialidade', 'ideia')
       group by table_name order by 1`);
-    expect(plataforma.map((r) => r.p)).toEqual(["especialidade SELECT", "pedido_especialidade SELECT", "registro_administrativo SELECT"]);
+    expect(plataforma.map((r) => r.p)).toEqual(["especialidade SELECT", "ideia SELECT", "pedido_especialidade SELECT", "registro_administrativo SELECT"]);
     const funcoesAnon = await q(`
       select p.oid::regprocedure::text as f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute') order by 1`);
