@@ -508,7 +508,9 @@ describe("revisão: nenhum prazo fica sem quem o cumpra ou cobre", () => {
       await salvar(PF.roberto, P.MANUTENCAO, "despacho", "Versão 2", id, 1);
       // Alguém com a tela aberta na versão 1 (ou sem saber que já existe) não sobrescreve.
       await recusa(SALVAR, [PF.roberto, P.MANUTENCAO, "despacho", "Antiga", id, 1], "minuta_alterada");
-      await recusa(SALVAR, [PF.roberto, P.MANUTENCAO, "despacho", "Nova", null, null], "minuta_alterada");
+      // Sem id, nasce outra minuta (a área tem várias minutas, cada uma com seus destinos).
+      const outra = await salvar(PF.roberto, P.MANUTENCAO, "despacho", "Nova");
+      expect(outra.id).not.toBe(id);
       await recusa("select public.excluir_rascunho($1, $2, 1)", [PF.roberto, id], "minuta_alterada");
       await recusa(FINALIZAR, [PF.roberto, P.MANUTENCAO, "Antiga", id, 1], "minuta_alterada");
       await c.query("select public.excluir_rascunho($1, $2, 2)", [PF.roberto, id]);
@@ -626,9 +628,8 @@ describe("terceira revisão do PR #3", () => {
       await quem(U.juliana);
       const docsAntes = (await c.query("select count(*)::int as n from documento where processo_id = $1", [P.MANUTENCAO])).rows[0].n;
       await recusa(FINALIZAR, [PF.juliana, P.MANUTENCAO, "Texto da Juliana, versão final", aberta.id, 1], "minuta_alterada");
-      // Versão obrigatória para a minuta existente; e sem minuta aberta não se ignora a que existe.
+      // Versão obrigatória para a minuta existente.
       await recusa(FINALIZAR, [PF.juliana, P.MANUTENCAO, "Texto da Juliana, versão final", aberta.id, null], "minuta_alterada");
-      await recusa(FINALIZAR, [PF.juliana, P.MANUTENCAO, "Texto da Juliana, versão final", null, null], "minuta_alterada");
       await recusa("select public.excluir_rascunho($1, $2, null)", [PF.juliana, aberta.id], "minuta_alterada");
       expect((await c.query("select count(*)::int as n from documento where processo_id = $1", [P.MANUTENCAO])).rows[0].n).toBe(docsAntes);
       expect((await c.query("select texto, versao from public.minutas($1, $2)", [PF.juliana, P.MANUTENCAO])).rows).toEqual([
@@ -649,8 +650,6 @@ describe("terceira revisão do PR #3", () => {
       await quem(U.carlos);
       const r = await salvar(PF.carlos, P.INVENTARIO, "oficio_resposta", "Senhores, segue o inventário.");
       await recusa("select public.responder($1, $2, 'Senhores, segue o inventário.', $3, null)", [PF.carlos, P.INVENTARIO, r.id], "minuta_alterada");
-      // Responder sem citar a minuta existente deixaria o texto dela esquecido: recusa também.
-      await recusa("select public.responder($1, $2, 'Senhores, segue o inventário.')", [PF.carlos, P.INVENTARIO], "minuta_alterada");
       await c.query("select public.responder($1, $2, 'Senhores, segue o inventário.', $3, 1)", [PF.carlos, P.INVENTARIO, r.id]);
     });
   });
