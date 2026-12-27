@@ -168,6 +168,22 @@ describe("origem da sessão (checagem central)", () => {
     });
   });
 
+  it("organograma: a equipe vê as contas de teste marcadas na caixa em que estão; mais ninguém", async () => {
+    await cenario(async () => {
+      const ler = (t: Token) => com<{ user_id: string; nome: string; area_id: string }>(t, "select * from public.contas_de_teste_nas_caixas($1)", [HMTJ]);
+      expect(await ler(equipe(randomUUID()))).toEqual([]);
+      await marcar(CARLOS);
+      const linhas = await ler(equipe(randomUUID()));
+      expect(linhas.map((l) => l.user_id)).toContain(CARLOS);
+      expect(linhas.every((l) => l.area_id)).toBe(true);
+      const [areaCarlos] = await dono("select area_id from public.perfil where user_id = $1 and entidade_id = $2 and ativo and area_id is not null order by criado_em limit 1", [CARLOS, HMTJ]);
+      expect(linhas.find((l) => l.user_id === CARLOS)?.area_id).toBe(areaCarlos.area_id);
+      // Sem segundo fator, ou fora da equipe: nada.
+      expect(await ler({ sub: EQUIPE, sessao: randomUUID(), aal: "aal1" })).toEqual([]);
+      expect(await ler({ sub: CARLOS, sessao: randomUUID(), aal: "aal1" })).toEqual([]);
+    });
+  });
+
   it("começar: sessão da equipe recusada para sempre; a assumida passa; registro com a equipe como autora", async () => {
     await cenario(async () => {
       await marcar(CARLOS);

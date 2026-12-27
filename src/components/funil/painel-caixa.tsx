@@ -186,7 +186,21 @@ export function PainelCaixa({ ctx, caixa, aoEditar, aoNovaAbaixo, aoPessoa, aoDe
             </span>
           </div>
         ))}
-        {!gente.length && <p className={dica}>Ninguém nesta caixa ainda.</p>}
+        {(dados.contasTeste ?? [])
+          .filter((t) => t.area_id === caixa.id)
+          .map((t) => (
+            <div key={t.user_id} className="flex items-center gap-2.5 rounded-xl border border-dashed border-linha p-2.5" data-conta-teste={t.nome}>
+              <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-linha-2 text-xs font-bold text-tinta-2">{iniciais(t.nome)}</span>
+              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-sm">
+                <b className="truncate">{t.nome}</b>
+                <Selo tom="neutro">teste</Selo>
+              </span>
+            </div>
+          ))}
+        {(dados.contasTeste ?? []).some((t) => t.area_id === caixa.id) && (
+          <p className={dica}>Conta de teste: entra pelo &ldquo;Entrar como…&rdquo;. Não é pessoa da implantação.</p>
+        )}
+        {!gente.length && !(dados.contasTeste ?? []).some((t) => t.area_id === caixa.id) && <p className={dica}>Ninguém nesta caixa ainda.</p>}
       </div>
     </section>
   );

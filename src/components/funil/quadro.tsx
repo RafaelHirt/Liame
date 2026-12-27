@@ -418,6 +418,7 @@ export function Quadro({
                   {a.sigla}
                 </span>
                 <span className="text-[13px] font-semibold">{a.nome}</span>
+                <SeloTeste quantos={(dados.contasTeste ?? []).filter((t) => t.area_id === a.id)} />
               </button>
             ))}
             {!soltas.length && (
@@ -514,6 +515,7 @@ export function Quadro({
               {desenho.posicoes.map((pos) => {
                 const a = porId.get(pos.id)!;
                 const gente = pessoasDa(a.id);
+                const testes = (dados.contasTeste ?? []).filter((t) => t.area_id === a.id);
                 const topo = a.e_diretoria || a.e_diretoria_executiva;
                 const temas = etapa === 5 ? temasDaCaixa(a.id) : [];
                 const foraDaUnidade =
@@ -599,8 +601,11 @@ export function Quadro({
                               ? gente.length > 4
                                 ? `+${gente.length - 4}`
                                 : ""
-                              : "ninguém"}
+                              : testes.length
+                                ? ""
+                                : "ninguém"}
                           </span>
+                          <SeloTeste quantos={testes} />
                         </span>
                       )}
                     </button>
@@ -743,5 +748,19 @@ export function Quadro({
         />
       </Janela>
     </div>
+  );
+}
+
+/** Contas de teste da caixa: não são pessoas do funil; aparecem com o selo, sem contar como pessoa. */
+function SeloTeste({ quantos }: { quantos: { nome: string }[] }) {
+  if (!quantos.length) return null;
+  return (
+    <span
+      className="w-fit rounded-full border border-dashed border-current px-1.5 text-[0.6875rem] font-semibold"
+      title={quantos.map((t) => t.nome).join(", ")}
+      data-testid="selo-teste"
+    >
+      {quantos.length === 1 ? "1 conta de teste" : `${quantos.length} contas de teste`}
+    </span>
   );
 }
