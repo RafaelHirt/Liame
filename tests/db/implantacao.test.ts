@@ -176,6 +176,7 @@ describe("estados da entidade: regra central em cada operação", () => {
       // Exceções: o primeiro argumento não é o perfil de quem age, ou a função não decide acesso.
       const EXCECOES: Record<string, string> = {
         controle_com_marcador: "security invoker: recusa ou devolve vazio conforme o plano; conferido abaixo",
+        contagens_caixa: "security invoker, só contagens: recusa ou devolve zeros (RLS); conferido abaixo",
         desativar_admin_emergencia: "p_perfil é o administrador-alvo; a função é da equipe Liame",
       };
       const fora: string[] = [];
@@ -198,6 +199,11 @@ describe("estados da entidade: regra central em cada operação", () => {
         (e: { hint?: string }) => e.hint,
       );
       expect([[], "entidade_indisponivel"]).toContainEqual(viaMarcador);
+      const contagens = await tenta("select public.contagens_caixa($1, $2, $3, 'todos', current_date) as r", [PF.juliana, HMTJ, A.HEAL_GEFIN]).then(
+        (r) => Object.values(r.rows[0].r as Record<string, Record<string, number>>).every((g) => Object.values(g).every((n) => n === 0)),
+        (e: { hint?: string }) => e.hint === "entidade_indisponivel",
+      );
+      expect(contagens).toBe(true);
       // ler_documento recebe o perfil no 3º argumento: documento de quem estava logado também é recusado.
       await recusa("select public.ler_documento($1, null, $2)", [P.METAS, PF.juliana], "entidade_indisponivel");
     });

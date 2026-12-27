@@ -12,7 +12,6 @@ import { type Anotacao, contarAnotacoesPrioritarias, listarAnotacoes, listarMarc
 import { formatarData } from "@/lib/formato";
 import { ABAS_CAIXA, type AbaConsulta, abaAberta, comQuemEsta, enderecoAntigo, FILTROS_RAPIDOS, type FiltroConsulta, lerConsulta } from "@/lib/caixa-abas";
 import {
-  contarAlertasArea,
   contarCaixa,
   type ItemCaixa,
   listarCaixa,
@@ -281,7 +280,7 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
   const marcadores = abaAberta(aba) ? await listarMarcadores(perfil.id) : [];
   const filtroMarcador = marcadores.find((m) => m.id === marcadorFiltro) ? marcadorFiltro : null;
   const opcoes = { perfilId: perfil.id, areaId: perfil.area_id, userId: s.userId, aba, filtro, meus, marcadorId: filtroMarcador, hoje };
-  const [aqui, dados, contagem, alertas, prioritarias, { areas }] = await Promise.all([
+  const [aqui, dados, { alertas, ...contagem }, prioritarias, { areas }] = await Promise.all([
     trocou
       ? criarClienteServidor(perfil.id).then((c) =>
           c.from("vw_controle").select("id, nup").eq("id", trocou).eq("area_id", perfil.area_id!).limit(1).maybeSingle(),
@@ -289,7 +288,6 @@ async function Controle({ busca }: { busca: Promise<BuscaBruta> }) {
       : Promise.resolve({ data: null }),
     listarCaixa(s.entidade.id, { ...opcoes, pagina, ordem }),
     contarCaixa(s.entidade.id, opcoes),
-    contarAlertasArea(s.entidade.id, perfil.id, perfil.area_id, hoje),
     contarAnotacoesPrioritarias(perfil.id),
     carregarEstrutura(s.entidade.id),
   ]);

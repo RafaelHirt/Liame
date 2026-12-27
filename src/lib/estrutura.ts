@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { todasAsLinhas } from "@/lib/paginacao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -18,7 +19,7 @@ export type Area = {
 export type Orgao = { id: string; sigla: string; nome: string; ativo: boolean };
 
 /** Estrutura da entidade (unidades, áreas com caminho e órgãos externos). O RLS filtra o que o usuário pode ver. */
-export async function carregarEstrutura(entidadeId: string) {
+export const carregarEstrutura = cache(async (entidadeId: string) => {
   const supabase = await criarClienteServidor();
   // Listas inteiras (uma entidade grande passa de 1.000 áreas): página a página, com ordem estável.
   const [unidades, areas, orgaos] = await Promise.all([
@@ -46,4 +47,4 @@ export async function carregarEstrutura(entidadeId: string) {
     areas,
     orgaos,
   };
-}
+});

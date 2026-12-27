@@ -3,7 +3,7 @@ import type { ConteudoDocumento } from "@/lib/documento-formatado";
 import type { AcaoAndamento } from "@/lib/andamento";
 import type { PrazoTipo } from "@/lib/prazo";
 import { chaveBusca } from "@/lib/busca";
-import { ABAS_CAIXA, type AbaCaixa, type AbaConsulta, abaAberta, type Condicao, condicoesDaAba, condicoesDoFiltro, type FiltroConsulta, FILTROS_RAPIDOS, type FiltroRapido } from "@/lib/caixa-abas";
+import { type AbaCaixa, type AbaConsulta, abaAberta, type Condicao, condicoesDaAba, condicoesDoFiltro, type FiltroConsulta, type FiltroRapido } from "@/lib/caixa-abas";
 import { type ContagemPrazos, type FiltroCaixa, POR_PAGINA, somarDias, termoBusca } from "@/lib/caixa";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -427,57 +427,32 @@ export async function listarCaixa(
   return { itens: (r.data ?? []) as unknown as ItemCaixa[], total: r.count ?? 0, pagina: n };
 }
 
-/** Contagens das abas (sem filtro nem marcador) e dos filtros rápidos na aba atual. */
+/**
+ * Números da caixa numa ida só ao banco (public.contagens_caixa, mega pacote · desempenho): abas
+ * (sem filtro; com marcador, Entrada e Gerados contam só os marcados), filtros rápidos da aba atual
+ * (endereço antigo "abertos" conta como a Entrada) e alertas de prazo e retorno da área. Mesmas
+ * regras das consultas separadas de antes (condicoesDaAba e condicoesDoFiltro); o teste de banco
+ * compara os dois.
+ */
 export async function contarCaixa(
   entidadeId: string,
   o: OpcoesCaixa,
-): Promise<{ abas: Record<AbaCaixa, number>; filtros: Record<FiltroRapido, number> }> {
+): Promise<{
+  abas: Record<AbaCaixa, number>;
+  filtros: Record<FiltroRapido, number>;
+  alertas: ContagemPrazos & { retornosVencidos: number };
+}> {
   const supabase = await criarClienteServidor(o.perfilId);
-  const contar = async (x: OpcoesCaixa, comFiltro: boolean) => {
-    const r = await consultaCaixa(supabase, x, entidadeId, true, comFiltro);
-    if (r.error) throw new Error("Não foi possível contar os processos.");
-    return r.count ?? 0;
-  };
-  const [abas, filtros] = await Promise.all([
-    // Com marcador escolhido, Entrada e Gerados contam só os marcados (o marcador vale nas duas;
-    // assim quem chega de Marcadores vê em qual aba estão). Encaminhados e Todos ignoram o marcador.
-    Promise.all(
-      ABAS_CAIXA.map((a) => contar({ ...o, aba: a.chave, filtro: null, meus: false, marcadorId: abaAberta(a.chave) ? o.marcadorId : null }, false)),
-    ),
-    // Cada número conta o que o botão abre (reauditoria do PR #28, I2): vindo de um endereço
-    // antigo ("abertos", talvez com ?ver=meus), o botão leva à Entrada, sem a restrição antiga.
-    Promise.all(
-      FILTROS_RAPIDOS.map((f) => contar({ ...o, aba: o.aba === "abertos" ? "entrada" : o.aba, meus: false, filtro: f.chave }, true)),
-    ),
-  ]);
-  return {
-    abas: Object.fromEntries(ABAS_CAIXA.map((a, i) => [a.chave, abas[i]])) as Record<AbaCaixa, number>,
-    filtros: Object.fromEntries(FILTROS_RAPIDOS.map((f, i) => [f.chave, filtros[i]])) as Record<FiltroRapido, number>,
-  };
-}
-
-/**
- * Alertas da área: prazo do órgão das providências abertas (vencidos, vencem hoje, próximos 3
- * dias, como os contadores do Início) e retornos programados vencidos que a área deve.
- */
-export async function contarAlertasArea(
-  entidadeId: string,
-  perfilId: string,
-  areaId: string,
-  hoje: string,
-): Promise<ContagemPrazos & { retornosVencidos: number }> {
-  const supabase = await criarClienteServidor(perfilId);
-  const daArea = () =>
-    supabase.from("vw_controle").select("id", { count: "exact", head: true }).eq("entidade_id", entidadeId).eq("area_id", areaId);
-  const prov = () => daArea().eq("papel", "providencias");
-  const [v, h, r, rv] = await Promise.all([
-    prov().lt("prazo", hoje),
-    prov().eq("prazo", hoje),
-    prov().gt("prazo", hoje).lte("prazo", somarDias(hoje, 3)),
-    daArea().lt("retorno_data", hoje),
-  ]);
-  if (v.error || h.error || r.error || rv.error) throw new Error("Não foi possível carregar os alertas de prazo.");
-  return { vencidos: v.count ?? 0, venceHoje: h.count ?? 0, proximos: r.count ?? 0, retornosVencidos: rv.count ?? 0 };
+  const { data, error } = await supabase.rpc("contagens_caixa", {
+    p_perfil: o.perfilId,
+    p_entidade: entidadeId,
+    p_area: o.areaId,
+    p_aba: o.aba,
+    p_hoje: o.hoje,
+    p_marcador: o.marcadorId ?? null,
+  });
+  if (error || !data) throw new Error("Não foi possível contar os processos.");
+  return data as { abas: Record<AbaCaixa, number>; filtros: Record<FiltroRapido, number>; alertas: ContagemPrazos & { retornosVencidos: number } };
 }
 
 export const FILTROS_PENDENCIA = [
