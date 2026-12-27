@@ -216,6 +216,27 @@ test("aparência: outra aba acompanha, a impressão volta ao padrão e o painel 
     expect(caixa.x).toBeGreaterThanOrEqual(0);
     expect(caixa.x + caixa.width).toBeLessThanOrEqual(largura);
     expect(caixa.y + caixa.height).toBeLessThanOrEqual(700);
+    // Cada opção cabe no próprio botão, e tocar no fim do nome escolhe aquela opção (I1 da reauditoria).
+    const opcoes = dialogo.locator("label:has(input[type=radio])");
+    const n = await opcoes.count();
+    const caixas = [];
+    for (let i = 0; i < n; i++) {
+      const o = opcoes.nth(i);
+      expect(await o.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      caixas.push((await o.boundingBox())!);
+    }
+    for (let i = 0; i < caixas.length; i++)
+      for (let j = i + 1; j < caixas.length; j++) {
+        const [a, b] = [caixas[i], caixas[j]];
+        const sobrepoe = a.x < b.x + b.width - 1 && b.x < a.x + a.width - 1 && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1;
+        expect(sobrepoe).toBe(false);
+      }
+    for (const nome of ["Branco", "Cinza escuro", "Automático", "Roxo"]) {
+      const alvo = dialogo.getByText(nome, { exact: true });
+      const r = (await alvo.boundingBox())!;
+      await page.mouse.click(r.x + r.width - 2, r.y + r.height / 2);
+      await expect(dialogo.locator("label", { hasText: nome }).locator("input")).toBeChecked();
+    }
     await page.keyboard.press("Escape");
   }
   await page.setViewportSize({ width: 1280, height: 800 });

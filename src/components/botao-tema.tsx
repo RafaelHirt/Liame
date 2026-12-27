@@ -78,6 +78,8 @@ export function BotaoTema() {
     guardarAparencia(nova);
     window.dispatchEvent(new Event(EVENTO));
   };
+  // Foco pelo teclado visível na opção (os botões de rádio ficam escondidos; S2 da reauditoria).
+  const foco = " has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-marca";
   const opcao = "inline-flex min-h-9 items-center justify-center rounded-md px-2.5 text-sm font-semibold";
 
   return (
@@ -109,9 +111,10 @@ export function BotaoTema() {
         >
           <fieldset>
             <legend className="mb-1.5 text-xs font-bold uppercase tracking-wider text-apagado">Modo</legend>
-            <div className="grid grid-cols-3 gap-1 rounded-lg bg-linha-2 p-1">
+            {/* As colunas se ajustam à largura (no celular com 125%, quebram em vez de sobrepor). */}
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))] gap-1 rounded-lg bg-linha-2 p-1">
               {MODOS.map((m) => (
-                <label key={m.id} className={`${opcao} cursor-pointer has-checked:bg-cartao has-checked:text-marca-escura has-checked:shadow-sm`}>
+                <label key={m.id} className={`${opcao} min-w-0 cursor-pointer text-center has-checked:bg-cartao has-checked:text-marca-escura has-checked:shadow-sm${foco}`}>
                   <input type="radio" name="modo" value={m.id} checked={atual.modo === m.id} onChange={() => mudar({ modo: m.id })} className="sr-only" />
                   {m.rotulo}
                 </label>
@@ -120,15 +123,15 @@ export function BotaoTema() {
           </fieldset>
           <fieldset>
             <legend className="mb-1.5 text-xs font-bold uppercase tracking-wider text-apagado">Paleta</legend>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))] gap-1.5">
               {PALETAS.map((p) => (
                 <label
                   key={p.id}
-                  className="flex cursor-pointer items-center gap-2 rounded-md border border-linha px-2 py-1.5 text-xs font-semibold has-checked:border-marca has-checked:ring-1 has-checked:ring-marca"
+                  className={`flex min-w-0 cursor-pointer items-center gap-2 rounded-md border border-linha px-2 py-1.5 text-xs font-semibold has-checked:border-marca has-checked:ring-1 has-checked:ring-marca${foco}`}
                 >
                   <input type="radio" name="paleta" value={p.id} checked={atual.paleta === p.id} onChange={() => mudar({ paleta: p.id })} className="sr-only" />
                   <span aria-hidden="true" className="size-4 shrink-0 rounded-full border border-linha" style={{ background: p.amostra }} />
-                  {p.rotulo}
+                  <span className="min-w-0 break-words">{p.rotulo}</span>
                 </label>
               ))}
             </div>
