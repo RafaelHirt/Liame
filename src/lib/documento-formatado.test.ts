@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conteudoDeTexto, conteudoValido, secoes, textoDe } from "./documento-formatado";
+import { conteudoDeTexto, conteudoValido, secoes, textoDe, trocarTopo } from "./documento-formatado";
 
 const doc = {
   type: "doc",
@@ -56,5 +56,29 @@ describe("documento formatado", () => {
     const c = conteudoDeTexto("a\r\n\r\nb");
     expect(c.content).toHaveLength(3);
     expect(textoDe(c)).toBe("a\n\nb");
+  });
+});
+
+describe("auditoria do PR #33", () => {
+  it("estrutura estranha é inválida sem lançar erro; lista com numeração padrão é válida (I1, I3)", () => {
+    expect(conteudoValido({ type: "doc", content: { type: "paragraph" } })).toBe(false);
+    expect(conteudoValido({ type: "doc", content: [{ type: "paragraph", content: [{ type: "paragraph" }] }] })).toBe(false);
+    expect(conteudoValido({ type: "doc", content: [{ type: "paragraph", attrs: { style: "x" } }] })).toBe(false);
+    expect(conteudoValido(null)).toBe(false);
+    expect(conteudoValido("doc")).toBe(false);
+    const lista = { type: "doc", content: [{ type: "orderedList", attrs: { start: 1, type: null }, content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "um" }] }] }] }] };
+    expect(conteudoValido(lista)).toBe(true);
+    expect(textoDe(lista)).toBe("1. um");
+  });
+
+  it("trocar o cabeçalho mantém o resto da formatação (I2)", () => {
+    const p = (t: string) => ({ type: "paragraph", content: [{ type: "text", text: t }] });
+    const tabela = { type: "table", content: [{ type: "tableRow", content: [{ type: "tableCell", content: [p("Enviado")] }] }] };
+    const c = { type: "doc", content: [p("Área destinatária: X — Y"), p("Processo no órgão: incluir no processo nº 42"), { type: "paragraph" }, { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Corpo" }] }, tabela] };
+    const t = trocarTopo(c, ["Área destinatária:", "Processo no órgão:"], ["Área destinatária: X — Y", "Processo no órgão: incluir no processo nº 43"])!;
+    expect(textoDe(t)).toBe("Área destinatária: X — Y\nProcesso no órgão: incluir no processo nº 43\n\nCorpo\nEnviado");
+    expect(t.content!.slice(3)).toEqual(c.content.slice(3));
+    // Sem cabeçalho: tira o topo e o parágrafo vazio.
+    expect(textoDe(trocarTopo(c, ["Área destinatária:", "Processo no órgão:"], [])!)).toBe("Corpo\nEnviado");
   });
 });

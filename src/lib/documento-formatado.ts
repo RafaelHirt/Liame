@@ -41,23 +41,76 @@ export const EXTENSOES = [
 
 export type ConteudoDocumento = JSONContent;
 
-const TIPOS = new Set([
-  "doc", "paragraph", "text", "heading", "hardBreak", "horizontalRule",
-  "bulletList", "orderedList", "listItem", "table", "tableRow", "tableCell", "tableHeader",
-]);
+// Mesma regra de privado.no_valido no banco (auditoria do PR #33, I3): tipos, chaves, atributos e
+// filhos conferidos nó a nó. Qualquer estrutura estranha dá "inválido" (nunca erro na tela).
+const INLINE = ["text", "hardBreak"];
+const BLOCOS = ["paragraph", "heading", "bulletList", "orderedList", "table", "horizontalRule"];
+const FILHOS: Record<string, string[]> = {
+  "": ["doc"],
+  doc: BLOCOS,
+  paragraph: INLINE,
+  heading: INLINE,
+  bulletList: ["listItem"],
+  orderedList: ["listItem"],
+  listItem: BLOCOS,
+  table: ["tableRow"],
+  tableRow: ["tableCell", "tableHeader"],
+  tableCell: BLOCOS,
+  tableHeader: BLOCOS,
+};
+const CHAVES = new Set(["type", "content", "marks", "attrs", "text"]);
 const MARCAS = new Set(["bold", "italic", "underline"]);
 const FORMATOS = new Set(["1", "a", "A", "i", "I"]);
+const objeto = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const inteiro = (v: unknown, re: RegExp) => typeof v === "number" && Number.isInteger(v) && re.test(String(v));
 
-/** Mesma regra do banco: só os tipos que o editor produz. */
+function noValido(n: unknown, pai: string, profundidade: number): boolean {
+  if (profundidade > 40 || !objeto(n) || typeof n.type !== "string") return false;
+  const tipo = n.type;
+  if (Object.keys(n).some((k) => !CHAVES.has(k))) return false;
+  if (!(FILHOS[pai] ?? []).includes(tipo)) return false;
+  if (tipo === "text") {
+    if (typeof n.text !== "string" || n.text === "" || "content" in n || "attrs" in n) return false;
+    if ("marks" in n) {
+      if (!Array.isArray(n.marks)) return false;
+      return n.marks.every((m) => objeto(m) && typeof m.type === "string" && MARCAS.has(m.type) && Object.keys(m).every((k) => k === "type"));
+    }
+    return true;
+  }
+  if ("text" in n || "marks" in n) return false;
+  const attrs = n.attrs ?? {};
+  if (!objeto(attrs)) return false;
+  const chaves = Object.keys(attrs);
+  if (tipo === "heading") {
+    if (chaves.some((k) => k !== "level") || (attrs.level !== 2 && attrs.level !== 3)) return false;
+  } else if (tipo === "orderedList") {
+    if (chaves.some((k) => k !== "start" && k !== "type")) return false;
+    if (attrs.start != null && !(inteiro(attrs.start, /^[0-9]{1,6}$/) && (attrs.start as number) >= 1)) return false;
+    if (attrs.type != null && !(typeof attrs.type === "string" && FORMATOS.has(attrs.type))) return false;
+  } else if (tipo === "tableCell" || tipo === "tableHeader") {
+    if (chaves.some((k) => !["colspan", "rowspan", "colwidth", "align"].includes(k))) return false;
+    if (attrs.align != null && !["left", "center", "right"].includes(attrs.align as string)) return false;
+    for (const k of ["colspan", "rowspan"]) if (k in attrs && !inteiro(attrs[k], /^[1-9][0-9]?$/)) return false;
+    if (attrs.colwidth != null && !(Array.isArray(attrs.colwidth) && attrs.colwidth.every((w) => inteiro(w, /^[0-9]{1,4}$/)))) return false;
+  } else if (chaves.length) {
+    return false;
+  }
+  if ("content" in n) {
+    if (!Array.isArray(n.content)) return false;
+    if ((tipo === "hardBreak" || tipo === "horizontalRule") && n.content.length) return false;
+    return n.content.every((f) => noValido(f, tipo, profundidade + 1));
+  }
+  return true;
+}
+
+/** Mesma regra do banco: só a estrutura que o editor do Liame produz. Nunca lança erro. */
 export function conteudoValido(c: unknown): c is ConteudoDocumento {
-  if (!c || typeof c !== "object" || (c as JSONContent).type !== "doc") return false;
-  if (JSON.stringify(c).length > 1_000_000) return false;
-  const ok = (n: JSONContent): boolean =>
-    TIPOS.has(n.type ?? "") &&
-    (n.marks ?? []).every((m) => MARCAS.has(m.type)) &&
-    (n.type !== "orderedList" || n.attrs?.type == null || FORMATOS.has(String(n.attrs.type))) &&
-    (n.content ?? []).every(ok);
-  return ok(c as JSONContent);
+  try {
+    if (new TextEncoder().encode(JSON.stringify(c)).length > 1_000_000) return false;
+    return noValido(c, "", 0);
+  } catch {
+    return false;
+  }
 }
 
 /** Seções (títulos) do documento, para o sumário. */
@@ -72,7 +125,13 @@ export function secoes(c: ConteudoDocumento | null | undefined): { nivel: number
   return r;
 }
 
-/** Texto simples a partir do JSON (para busca e documentos sem formatação). */
+// Espaços nas pontas: a mesma lista de privado.aparar (espaço, tab, \n, \r, \f, \v).
+const aparar = (t: string) => t.replace(/^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g, "");
+
+/**
+ * Texto simples a partir do JSON. O banco deriva o mesmo texto (privado.texto_do_conteudo) e é o
+ * dele que fica gravado; aqui serve para a tela mostrar o tamanho e o texto antes de salvar.
+ */
 export function textoDe(c: ConteudoDocumento): string {
   const linhas: string[] = [];
   const inline = (n: JSONContent): string =>
@@ -92,7 +151,7 @@ export function textoDe(c: ConteudoDocumento): string {
         break;
       case "table":
         (n.content ?? []).forEach((linha) => {
-          const celulas = (linha.content ?? []).map((cel) => (cel.content ?? []).map(inline).join(" ").trim());
+          const celulas = (linha.content ?? []).map((cel) => aparar((cel.content ?? []).map(inline).join(" ")));
           if (celulas.some(Boolean)) linhas.push(prefixo + celulas.join(" | "));
         });
         break;
@@ -104,7 +163,7 @@ export function textoDe(c: ConteudoDocumento): string {
     }
   };
   (c.content ?? []).forEach((n) => bloco(n));
-  return linhas.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return aparar(linhas.join("\n").replace(/\n{3,}/g, "\n\n"));
 }
 
 function marcador(tipo: string, n: number): string {
@@ -130,4 +189,33 @@ export function conteudoDeTexto(texto: string): ConteudoDocumento {
     type: "doc",
     content: paragrafos.map((p) => (p ? { type: "paragraph", content: [{ type: "text", text: p }] } : { type: "paragraph" })),
   };
+}
+
+/** Tamanho máximo do texto de um documento (o mesmo do banco). */
+export const MAXIMO_TEXTO = 100000;
+
+/**
+ * Troca as linhas do topo (cabeçalho do ofício: "Área destinatária:", "Processo no órgão:") na
+ * formatação, sem mexer no resto (auditoria do PR #33, I2). O topo são os parágrafos simples do
+ * começo com esses rótulos e o parágrafo vazio que os separa do corpo, como em separarCabecalho.
+ * Devolve null se o topo não for só parágrafos de texto simples (aí não dá para trocar com segurança).
+ */
+export function trocarTopo(c: ConteudoDocumento, rotulos: string[], novas: string[]): ConteudoDocumento | null {
+  const blocos = c.content ?? [];
+  const textoSimples = (n: JSONContent) =>
+    n.type === "paragraph" && (n.content ?? []).every((t) => t.type === "text" && !(t.marks ?? []).length)
+      ? (n.content ?? []).map((t) => t.text ?? "").join("")
+      : null;
+  let i = 0;
+  while (i < blocos.length) {
+    const t = textoSimples(blocos[i]!);
+    if (t === null || !rotulos.some((r) => t.startsWith(r))) break;
+    i++;
+  }
+  if (i > 0 && blocos[i] && textoSimples(blocos[i]!) === "") i++;
+  const paragrafo = (t: string): JSONContent => (t ? { type: "paragraph", content: [{ type: "text", text: t }] } : { type: "paragraph" });
+  const topo = novas.length ? [...novas.map(paragrafo), paragrafo("")] : [];
+  const resto = blocos.slice(i);
+  const content = [...topo, ...resto];
+  return { ...c, content: content.length ? content : [paragrafo("")] };
 }

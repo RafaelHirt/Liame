@@ -7,7 +7,7 @@ import { perfisAtuantes } from "@/lib/atuacao";
 import { mensagemDoEnvio, type ResultadoEnvio } from "@/lib/envio";
 import { mensagemDeErro, mensagemJaAtribuido } from "@/lib/erros";
 import { AVISO_ENTIDADE_TROCADA, perfilDeOutraEntidade } from "@/lib/entidade-do-formulario";
-import { conteudoValido, textoDe } from "@/lib/documento-formatado";
+import { conteudoValido, MAXIMO_TEXTO, textoDe } from "@/lib/documento-formatado";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -95,12 +95,21 @@ export async function responderProcesso(_: EstadoForm, dados: FormData): Promise
       justificativa: dados.get("justificativa") ?? "",
     });
   if (!extras.success) return { mensagem: "Pedido inválido." };
+  let minuta = { rascunho: extras.data.rascunho, versao: extras.data.versao, texto: texto.data };
+  // Ofício formatado com o cabeçalho mudado pelos campos (I2): grava a formatação com o cabeçalho
+  // novo e responde com o texto derivado dela; o documento herda a formatação inteira.
+  const conteudo = dados.get("conteudo");
+  if (typeof conteudo === "string" && conteudo) {
+    const g = await gravarFormatada(supabase, ids, "oficio_resposta", conteudo, minuta.rascunho, minuta.versao, modeloVersao(dados));
+    if (!g.ok) return { mensagem: g.mensagem };
+    minuta = { rascunho: g.id, versao: g.versao, texto: g.texto };
+  }
   const { error } = await supabase.rpc("responder", {
     p_perfil: ids.perfil_id,
     p_processo: ids.processo_id,
-    p_texto: texto.data,
-    p_rascunho: extras.data.rascunho,
-    p_versao: extras.data.versao,
+    p_texto: minuta.texto,
+    p_rascunho: minuta.rascunho,
+    p_versao: minuta.versao,
     p_justificativa: extras.data.justificativa || null,
     p_modelo_versao: modeloVersao(dados),
   });
@@ -182,13 +191,27 @@ export async function minutaProcesso(_: EstadoForm, dados: FormData): Promise<Es
 
   if (texto.length < 3) return { mensagem: "Escreva o texto antes de salvar." };
   // Minuta aberta na tela: identidade e versão vão juntas; o banco confere as duas.
-  const aberta = { p_rascunho: rascunho_id, p_versao: rascunho_id ? versao : null };
+  let aberta = { p_rascunho: rascunho_id, p_versao: rascunho_id ? versao : null };
+  let textoFinal = texto;
+  // Minuta formatada cujo cabeçalho mudou pelos campos (I2): a tela manda a formatação já com o
+  // cabeçalho novo. Ela é gravada primeiro (texto derivado no banco) e é ela que segue.
+  const conteudo = dados.get("conteudo");
+  if (typeof conteudo === "string" && conteudo) {
+    const g = await gravarFormatada(supabase, ids, tipo, conteudo, rascunho_id, versao, modeloVersao(dados));
+    if (!g.ok) return { mensagem: g.mensagem };
+    if (operacao === "salvar") {
+      refresh();
+      return { ok: true, mensagem: "Minuta salva. Só a sua área vê." };
+    }
+    aberta = { p_rascunho: g.id, p_versao: g.versao };
+    textoFinal = g.texto;
+  }
   if (operacao === "salvar" || tipo !== "despacho") {
     const { error } = await supabase.rpc("salvar_rascunho", {
       p_perfil: ids.perfil_id,
       p_processo: ids.processo_id,
       p_tipo: tipo,
-      p_texto: texto,
+      p_texto: textoFinal,
       ...aberta,
       p_modelo_versao: modeloVersao(dados),
     });
@@ -201,7 +224,7 @@ export async function minutaProcesso(_: EstadoForm, dados: FormData): Promise<Es
   const { error } = await supabase.rpc("finalizar_despacho", {
     p_perfil: ids.perfil_id,
     p_processo: ids.processo_id,
-    p_texto: texto,
+    p_texto: textoFinal,
     ...aberta,
     p_modelo_versao: modeloVersao(dados),
   });
@@ -236,27 +259,50 @@ export async function salvarMinutaFormatada(entrada: {
       versao: z.number().int().positive().nullable(),
     })
     .safeParse(entrada);
+  if (!r.success) return { ok: false, mensagem: "Pedido inválido." };
+  const g = await gravarFormatada(supabase, ids, r.data.tipo, entrada.conteudo, r.data.rascunho_id, r.data.versao, null);
+  if (!g.ok) return g;
+  refresh();
+  return g;
+}
+
+type Cliente = NonNullable<Awaited<ReturnType<typeof preparar>>["supabase"]>;
+
+/**
+ * Grava a minuta com a formatação. O texto simples é derivado no banco (auditoria do PR #33, B1):
+ * nada é cortado; documento grande demais é recusado com o texto intacto na tela.
+ */
+async function gravarFormatada(
+  supabase: Cliente,
+  ids: { perfil_id: string; processo_id: string },
+  tipo: "despacho" | "oficio_resposta",
+  bruto: unknown,
+  rascunho: string | null,
+  versao: number | null,
+  modelo: string | null,
+): Promise<{ ok: true; id: string; versao: number; texto: string } | { ok: false; mensagem: string }> {
   let conteudo: unknown = null;
   try {
-    conteudo = typeof entrada.conteudo === "string" && entrada.conteudo.length <= 1_000_000 ? JSON.parse(entrada.conteudo) : null;
+    conteudo = typeof bruto === "string" && bruto.length <= 1_000_000 ? JSON.parse(bruto) : null;
   } catch {
     conteudo = null;
   }
-  if (!r.success || !conteudoValido(conteudo)) return { ok: false, mensagem: "Não foi possível salvar: formatação inválida." };
-  // O texto simples sai da formatação aqui no servidor: é o mesmo que a busca e a finalização usam.
-  const texto = textoDe(conteudo).slice(0, 100000);
-  if (texto.length < 3) return { ok: false, mensagem: "Escreva o texto antes de salvar." };
+  if (!conteudoValido(conteudo)) return { ok: false, mensagem: "Não foi possível salvar: formatação inválida." };
+  const previa = textoDe(conteudo);
+  if (previa.length < 3) return { ok: false, mensagem: "Escreva o texto antes de salvar." };
+  if (previa.length > MAXIMO_TEXTO) {
+    return { ok: false, mensagem: `O documento passou do tamanho máximo (${MAXIMO_TEXTO.toLocaleString("pt-BR")} caracteres). Divida em mais de um documento.` };
+  }
   const { data, error } = await supabase.rpc("salvar_minuta_formatada", {
     p_perfil: ids.perfil_id,
     p_processo: ids.processo_id,
-    p_tipo: r.data.tipo,
-    p_texto: texto,
+    p_tipo: tipo,
     p_conteudo: conteudo,
-    p_rascunho: r.data.rascunho_id,
-    p_versao: r.data.rascunho_id ? r.data.versao : null,
+    p_rascunho: rascunho,
+    p_versao: rascunho ? versao : null,
+    p_modelo_versao: modelo,
   });
   if (error) return { ok: false, mensagem: mensagemDeErro(error) };
-  const salvo = data as { id: string; versao: number };
-  refresh();
-  return { ok: true, id: salvo.id, versao: salvo.versao, texto: texto.trim() };
+  const salvo = data as { id: string; versao: number; texto: string };
+  return { ok: true, id: salvo.id, versao: salvo.versao, texto: salvo.texto };
 }

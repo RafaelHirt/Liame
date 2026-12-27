@@ -13,6 +13,8 @@ export type CabecalhoOficio = {
 const ROTULO_AREA = "Área destinatária:";
 const ROTULO_PROCESSO = "Processo no órgão:";
 const NOVO = "Processo no órgão: novo processo";
+/** Rótulos das linhas do topo (para trocar o topo também na formatação). */
+export const ROTULOS_TOPO = [ROTULO_AREA, ROTULO_PROCESSO];
 
 const limpa = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 200);
 

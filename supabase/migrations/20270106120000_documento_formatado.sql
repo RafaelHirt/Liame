@@ -3,41 +3,246 @@
 -- formatação vai junto, em conteudo (JSON do editor: parágrafos, seções, listas numeradas,
 -- alíneas, incisos e tabelas). Aditiva: nada existente muda; documento continua imutável.
 
--- Formatação aceita: só os tipos que o editor do Liame produz (sem links, imagens nem HTML).
--- Os valores de "type" também cobrem o formato da numeração das listas (1, a, A, i, I).
+-- Formatação aceita (auditoria do PR #33, I3): a estrutura inteira é conferida, não só os nomes.
+-- Cada nó tem só as chaves e os atributos que o editor do Liame produz, os filhos certos para o
+-- pai (parágrafo só tem texto; lista só tem itens; tabela só tem linhas...) e profundidade limitada.
+-- Sem links, imagens nem HTML. A mesma regra está em src/lib/documento-formatado.ts.
+create function privado.no_valido(n jsonb, p_pai text, p_profundidade integer) returns boolean
+language plpgsql immutable set search_path = '' as $$
+declare
+  v_tipo text;
+  v_attrs jsonb;
+  v_filho jsonb;
+  v_marca jsonb;
+  v_permitidos text[];
+  v_inline constant text[] := array['text', 'hardBreak'];
+  v_blocos constant text[] := array['paragraph', 'heading', 'bulletList', 'orderedList', 'table', 'horizontalRule'];
+  v_inteiro constant text := '^[0-9]{1,6}$';
+begin
+  if p_profundidade > 40 or jsonb_typeof(n) <> 'object' or jsonb_typeof(n -> 'type') <> 'string' then
+    return false;
+  end if;
+  v_tipo := n ->> 'type';
+  if exists (select 1 from jsonb_object_keys(n) k where k not in ('type', 'content', 'marks', 'attrs', 'text')) then
+    return false;
+  end if;
+  -- O tipo precisa caber no pai.
+  v_permitidos := case p_pai
+    when '' then array['doc']
+    when 'doc' then v_blocos
+    when 'paragraph' then v_inline
+    when 'heading' then v_inline
+    when 'bulletList' then array['listItem']
+    when 'orderedList' then array['listItem']
+    when 'listItem' then v_blocos
+    when 'table' then array['tableRow']
+    when 'tableRow' then array['tableCell', 'tableHeader']
+    when 'tableCell' then v_blocos
+    when 'tableHeader' then v_blocos
+    else array[]::text[] end;
+  if not v_tipo = any(v_permitidos) then
+    return false;
+  end if;
+  -- Texto: só em texto, não vazio, com marcas simples (negrito, itálico, sublinhado).
+  if v_tipo = 'text' then
+    if jsonb_typeof(n -> 'text') <> 'string' or n ->> 'text' = '' or n ? 'content' or n ? 'attrs' then
+      return false;
+    end if;
+    if n ? 'marks' then
+      if jsonb_typeof(n -> 'marks') <> 'array' then return false; end if;
+      for v_marca in select * from jsonb_array_elements(n -> 'marks') loop
+        if jsonb_typeof(v_marca) <> 'object' or v_marca ->> 'type' is null
+           or v_marca ->> 'type' not in ('bold', 'italic', 'underline')
+           or exists (select 1 from jsonb_object_keys(v_marca) k where k <> 'type') then
+          return false;
+        end if;
+      end loop;
+    end if;
+    return true;
+  end if;
+  if n ? 'text' or n ? 'marks' then
+    return false;
+  end if;
+  -- Atributos: só os do tipo, com valores conhecidos.
+  v_attrs := coalesce(n -> 'attrs', '{}'::jsonb);
+  if jsonb_typeof(v_attrs) <> 'object' then return false; end if;
+  if v_tipo = 'heading' then
+    if exists (select 1 from jsonb_object_keys(v_attrs) k where k <> 'level') or v_attrs -> 'level' not in ('2', '3') then
+      return false;
+    end if;
+  elsif v_tipo = 'orderedList' then
+    if exists (select 1 from jsonb_object_keys(v_attrs) k where k not in ('start', 'type'))
+       or (v_attrs ? 'start' and jsonb_typeof(v_attrs -> 'start') <> 'null'
+           and (jsonb_typeof(v_attrs -> 'start') <> 'number' or (v_attrs ->> 'start') !~ v_inteiro or (v_attrs ->> 'start')::integer < 1))
+       or (v_attrs ? 'type' and jsonb_typeof(v_attrs -> 'type') <> 'null'
+           and (jsonb_typeof(v_attrs -> 'type') <> 'string' or v_attrs ->> 'type' not in ('1', 'a', 'A', 'i', 'I'))) then
+      return false;
+    end if;
+  elsif v_tipo in ('tableCell', 'tableHeader') then
+    if exists (select 1 from jsonb_object_keys(v_attrs) k where k not in ('colspan', 'rowspan', 'colwidth', 'align'))
+       or (v_attrs ? 'align' and jsonb_typeof(v_attrs -> 'align') <> 'null'
+           and (jsonb_typeof(v_attrs -> 'align') <> 'string' or v_attrs ->> 'align' not in ('left', 'center', 'right')))
+       or exists (select 1 from jsonb_each(v_attrs) a where a.key in ('colspan', 'rowspan')
+                  and (jsonb_typeof(a.value) <> 'number' or a.value #>> '{}' !~ '^[1-9][0-9]?$'))
+       or (v_attrs ? 'colwidth' and jsonb_typeof(v_attrs -> 'colwidth') <> 'null'
+           and (jsonb_typeof(v_attrs -> 'colwidth') <> 'array'
+                or exists (select 1 from jsonb_array_elements(v_attrs -> 'colwidth') w
+                           where jsonb_typeof(w) <> 'number' or w #>> '{}' !~ '^[0-9]{1,4}$'))) then
+      return false;
+    end if;
+  elsif v_attrs <> '{}'::jsonb then
+    return false;
+  end if;
+  -- Filhos: lista de nós válidos para este tipo (folhas não têm filhos).
+  if n ? 'content' then
+    if jsonb_typeof(n -> 'content') <> 'array' then return false; end if;
+    if v_tipo in ('hardBreak', 'horizontalRule') and jsonb_array_length(n -> 'content') > 0 then return false; end if;
+    for v_filho in select * from jsonb_array_elements(n -> 'content') loop
+      if not privado.no_valido(v_filho, v_tipo, p_profundidade + 1) then
+        return false;
+      end if;
+    end loop;
+  end if;
+  return true;
+end $$;
+revoke all on function privado.no_valido(jsonb, text, integer) from public;
+
 create function privado.conteudo_valido(p_conteudo jsonb) returns boolean
 language sql immutable set search_path = '' as $$
-  select p_conteudo is null or (
-    jsonb_typeof(p_conteudo) = 'object'
-    and p_conteudo ->> 'type' = 'doc'
-    and octet_length(p_conteudo::text) <= 1000000
-    and not exists (
-      select 1 from jsonb_path_query(p_conteudo, 'strict $.**.type') t
-      where jsonb_typeof(t) <> 'string'
-         or t #>> '{}' not in (
-           'doc', 'paragraph', 'text', 'heading', 'hardBreak', 'horizontalRule',
-           'bulletList', 'orderedList', 'listItem',
-           'table', 'tableRow', 'tableCell', 'tableHeader',
-           'bold', 'italic', 'underline',
-           '1', 'a', 'A', 'i', 'I'))
-  )
+  select p_conteudo is null or (octet_length(p_conteudo::text) <= 1000000 and privado.no_valido(p_conteudo, '', 0))
 $$;
 revoke all on function privado.conteudo_valido(jsonb) from public;
 
+-- Texto simples do documento formatado (auditoria do PR #33, B1): é DERIVADO da formatação, aqui,
+-- no banco; nunca vem separado de quem chama. A regra é a mesma de textoDe em
+-- src/lib/documento-formatado.ts (um teste de banco confere que as duas dão o mesmo texto).
+create function privado.texto_inline(n jsonb) returns text
+language sql immutable set search_path = '' as $$
+  select case n ->> 'type'
+    when 'text' then coalesce(n ->> 'text', '')
+    when 'hardBreak' then E'\n'
+    else coalesce((select string_agg(privado.texto_inline(f), '' order by o)
+                     from jsonb_array_elements(coalesce(n -> 'content', '[]')) with ordinality as x(f, o)), '')
+  end
+$$;
+revoke all on function privado.texto_inline(jsonb) from public;
+
+create function privado.romano(p_n integer) returns text
+language plpgsql immutable set search_path = '' as $$
+declare
+  v_valores constant integer[] := array[1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1];
+  v_simbolos constant text[] := array['M', 'CM', 'D', 'CD', 'C', 'XC', 'L', 'XL', 'X', 'IX', 'V', 'IV', 'I'];
+  v_r text := '';
+  v_n integer := p_n;
+begin
+  for i in 1 .. 13 loop
+    while v_n >= v_valores[i] loop
+      v_r := v_r || v_simbolos[i];
+      v_n := v_n - v_valores[i];
+    end loop;
+  end loop;
+  return v_r;
+end $$;
+revoke all on function privado.romano(integer) from public;
+
+create function privado.marcador_lista(p_tipo text, p_n integer) returns text
+language sql immutable set search_path = '' as $$
+  select case p_tipo
+    when 'a' then chr(96 + ((p_n - 1) % 26) + 1) || ')'
+    when 'A' then chr(64 + ((p_n - 1) % 26) + 1) || ')'
+    when 'i' then lower(privado.romano(p_n)) || ' -'
+    when 'I' then privado.romano(p_n) || ' -'
+    else p_n::text || '.'
+  end
+$$;
+revoke all on function privado.marcador_lista(text, integer) from public;
+
+-- Espaços nas pontas: só espaço, tab, quebra de linha, retorno, avanço de página e tab vertical
+-- (a mesma lista do aplicativo).
+create function privado.aparar(p text) returns text
+language sql immutable set search_path = '' as $$
+  select btrim(p, E' \t\n\r\f' || chr(11))
+$$;
+revoke all on function privado.aparar(text) from public;
+
+create function privado.texto_blocos(n jsonb, p_prefixo text) returns text[]
+language plpgsql immutable set search_path = '' as $$
+declare
+  v_linhas text[] := array[]::text[];
+  v_item jsonb;
+  v_i bigint;
+  v_filho jsonb;
+  v_j bigint;
+  v_marca text;
+  v_linha jsonb;
+  v_celulas text[];
+begin
+  case n ->> 'type'
+    when 'paragraph', 'heading' then
+      return array[p_prefixo || privado.texto_inline(n)];
+    when 'bulletList', 'orderedList' then
+      for v_item, v_i in select * from jsonb_array_elements(coalesce(n -> 'content', '[]')) with ordinality loop
+        v_marca := case when n ->> 'type' = 'bulletList' then '•'
+                        else privado.marcador_lista(coalesce(n -> 'attrs' ->> 'type', '1'),
+                                                    coalesce((n -> 'attrs' ->> 'start')::integer, 1) + v_i::integer - 1) end;
+        for v_filho, v_j in select * from jsonb_array_elements(coalesce(v_item -> 'content', '[]')) with ordinality loop
+          v_linhas := v_linhas || privado.texto_blocos(v_filho,
+            case when v_j = 1 then p_prefixo || v_marca || ' ' else p_prefixo || '   ' end);
+        end loop;
+      end loop;
+    when 'table' then
+      for v_linha in select * from jsonb_array_elements(coalesce(n -> 'content', '[]')) loop
+        select coalesce(array_agg(privado.aparar(coalesce((
+                 select string_agg(privado.texto_inline(b), ' ' order by bo)
+                   from jsonb_array_elements(coalesce(c -> 'content', '[]')) with ordinality as y(b, bo)), '')) order by co), array[]::text[])
+          into v_celulas
+          from jsonb_array_elements(coalesce(v_linha -> 'content', '[]')) with ordinality as x(c, co);
+        if exists (select 1 from unnest(v_celulas) t where t <> '') then
+          v_linhas := v_linhas || (p_prefixo || array_to_string(v_celulas, ' | '));
+        end if;
+      end loop;
+    when 'horizontalRule' then
+      return array['—'];
+    else
+      for v_filho in select * from jsonb_array_elements(coalesce(n -> 'content', '[]')) loop
+        v_linhas := v_linhas || privado.texto_blocos(v_filho, p_prefixo);
+      end loop;
+  end case;
+  return v_linhas;
+end $$;
+revoke all on function privado.texto_blocos(jsonb, text) from public;
+
+create function privado.texto_do_conteudo(p_conteudo jsonb) returns text
+language sql immutable set search_path = '' as $$
+  select privado.aparar(regexp_replace(array_to_string(privado.texto_blocos(p_conteudo, ''), E'\n'), E'\n{3,}', E'\n\n', 'g'))
+$$;
+revoke all on function privado.texto_do_conteudo(jsonb) from public;
+
 alter table public.rascunho add column conteudo jsonb check (privado.conteudo_valido(conteudo));
 alter table public.documento add column conteudo jsonb check (privado.conteudo_valido(conteudo));
+-- Um documento, um conteúdo (B1): com formatação, o texto simples é exatamente o derivado dela.
+-- Vale para qualquer caminho de gravação, inclusive chamadas diretas ao banco.
+alter table public.rascunho add constraint rascunho_texto_da_formatacao
+  check (conteudo is null or texto = privado.texto_do_conteudo(conteudo));
+alter table public.documento add constraint documento_texto_da_formatacao
+  check (conteudo is null or texto = privado.texto_do_conteudo(conteudo));
 comment on column public.rascunho.conteudo is
   'Formatação da minuta (editor). Nulo: só texto. Some quando o texto é salvo sem o editor.';
 comment on column public.documento.conteudo is
   'Formatação do documento (editor), copiada da minuta ao finalizar. Nulo: só texto.';
 
--- Minuta salva sem o editor (caixa de texto): o texto mudou e a formatação antiga não vale mais.
+-- Minuta salva sem o editor (caixa de texto): se o texto é o mesmo da formatação (só as quebras
+-- de linha do navegador mudam), a formatação fica e o texto volta ao derivado dela; se o texto
+-- mudou, a formatação antiga não vale mais.
 create function privado.rascunho_formatacao_coerente() returns trigger
 language plpgsql set search_path = '' as $$
 begin
-  if replace(new.texto, E'\r\n', E'\n') is distinct from replace(old.texto, E'\r\n', E'\n')
-     and new.conteudo is not distinct from old.conteudo then
-    new.conteudo := null;
+  if new.conteudo is not null then
+    if replace(new.texto, E'\r\n', E'\n') = privado.texto_do_conteudo(new.conteudo) then
+      new.texto := privado.texto_do_conteudo(new.conteudo);
+    elsif new.conteudo is not distinct from old.conteudo then
+      new.conteudo := null;
+    end if;
   end if;
   return new;
 end $$;
@@ -58,6 +263,10 @@ begin
        and r.conteudo is not null
        -- O navegador envia as quebras de linha da caixa de texto como \r\n: compara sem elas.
        and replace(r.texto, E'\r\n', E'\n') = replace(new.texto, E'\r\n', E'\n');
+    -- Com formatação, o documento guarda o texto derivado dela (mesmo conteúdo, quebras de linha \n).
+    if new.conteudo is not null then
+      new.texto := privado.texto_do_conteudo(new.conteudo);
+    end if;
   end if;
   return new;
 end $$;
@@ -66,26 +275,48 @@ create trigger herda_formatacao before insert on public.documento
   for each row execute function privado.documento_herda_formatacao();
 
 -- Salvar a minuta pelo editor: as mesmas regras de salvar_rascunho (competência, processo aberto,
--- identidade e versão da minuta), e a formatação junto. Devolve id e versão, como salvar_rascunho.
+-- identidade e versão da minuta), e a formatação junto. O texto simples é derivado da formatação
+-- aqui (B1): quem chama não manda texto. Devolve id, versão e o texto gravado.
+-- Conexão que caiu depois de gravar (I5): repetir a mesma gravação, da mesma pessoa e com a mesma
+-- formatação que já está na minuta, devolve a minuta como está, sem acusar alteração de outra
+-- pessoa. Qualquer outra diferença de versão continua recusada (minuta_alterada).
 create function public.salvar_minuta_formatada(
-  p_perfil uuid, p_processo uuid, p_tipo public.documento_tipo, p_texto text, p_conteudo jsonb,
+  p_perfil uuid, p_processo uuid, p_tipo public.documento_tipo, p_conteudo jsonb,
   p_rascunho uuid default null, p_versao integer default null, p_modelo_versao uuid default null
 ) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
+  v_perfil public.perfil;
+  v_texto text;
+  v_atual public.rascunho;
   v_r jsonb;
 begin
   -- Quem age vem primeiro (entidade suspensa recusa antes de olhar o conteúdo, como as demais).
-  perform privado.perfil_atuante(p_perfil);
+  v_perfil := privado.perfil_atuante(p_perfil);
   if p_conteudo is null or not privado.conteudo_valido(p_conteudo) then
     raise exception 'Formatação do documento inválida' using errcode = 'check_violation', hint = 'conteudo_invalido';
   end if;
-  v_r := public.salvar_rascunho(p_perfil, p_processo, p_tipo, p_texto, p_rascunho, p_versao, p_modelo_versao);
-  update public.rascunho set conteudo = p_conteudo where id = (v_r ->> 'id')::uuid;
-  return v_r;
+  v_texto := privado.texto_do_conteudo(p_conteudo);
+  if char_length(v_texto) > 100000 then
+    raise exception 'O documento passou do tamanho máximo' using errcode = 'check_violation', hint = 'documento_grande';
+  end if;
+  select * into v_atual from public.rascunho r
+   where r.processo_id = p_processo and r.area_id = v_perfil.area_id and r.tipo = p_tipo;
+  if v_atual.id is not null and (v_atual.id is distinct from p_rascunho or v_atual.versao is distinct from p_versao)
+     and v_atual.conteudo = p_conteudo and v_atual.atualizado_por = v_perfil.user_id then
+    -- Confere competência e processo aberto como numa gravação normal, sem mudar nada.
+    perform privado.processo_para_agir(v_perfil, p_processo);
+    if (privado.linha_aberta(p_processo, v_perfil.area_id)).processo_id is null then
+      raise exception 'O processo não está aberto na sua área' using errcode = 'check_violation', hint = 'nao_aberto_na_area';
+    end if;
+    return jsonb_build_object('id', v_atual.id, 'versao', v_atual.versao, 'texto', v_atual.texto);
+  end if;
+  v_r := public.salvar_rascunho(p_perfil, p_processo, p_tipo, v_texto, p_rascunho, p_versao, p_modelo_versao);
+  update public.rascunho set conteudo = p_conteudo, texto = v_texto where id = (v_r ->> 'id')::uuid;
+  return v_r || jsonb_build_object('texto', v_texto);
 end $$;
-revoke all on function public.salvar_minuta_formatada(uuid, uuid, public.documento_tipo, text, jsonb, uuid, integer, uuid) from public, anon;
-grant execute on function public.salvar_minuta_formatada(uuid, uuid, public.documento_tipo, text, jsonb, uuid, integer, uuid) to authenticated;
+revoke all on function public.salvar_minuta_formatada(uuid, uuid, public.documento_tipo, jsonb, uuid, integer, uuid) from public, anon;
+grant execute on function public.salvar_minuta_formatada(uuid, uuid, public.documento_tipo, jsonb, uuid, integer, uuid) to authenticated;
 
 -- public.minutas devolve também a formatação (mesma regra de acesso: só a área em que se está).
 drop function public.minutas(uuid, uuid);

@@ -89,6 +89,21 @@ test("editor: escreve na folha com seção, numeração, alíneas e tabela; salv
   await expect(editor.getByText("Mudanças sem salvar")).toBeVisible();
   await tela(page, "54-editor-na-folha", false);
 
+  // Lista numerada pela digitação ("1. " + espaço), com a numeração padrão (I1 da auditoria).
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("1. Encaminhar à diretoria.");
+  await expect(texto.locator("ol").last()).toContainText("Encaminhar à diretoria.");
+
+  // Sem conexão: o salvamento falha, avisa e o texto continua no editor; com a conexão de volta,
+  // salvar de novo funciona (S2).
+  await page.context().setOffline(true);
+  await editor.getByRole("button", { name: "Salvar", exact: true }).click();
+  await expect(editor.getByRole("alert")).toContainText("O texto continua aqui: tente salvar de novo.");
+  await expect(texto).toContainText("Encaminhar à diretoria.");
+  await page.context().setOffline(false);
+
   // Salvar grava a mesma minuta e o editor continua aberto.
   await editor.getByRole("button", { name: "Salvar", exact: true }).click();
   await expect(editor.getByRole("status")).toHaveText("Salvo.");
@@ -103,15 +118,21 @@ test("editor: escreve na folha com seção, numeração, alíneas e tabela; salv
   await tela(page, "55-editor-previa-foco", false);
   await editor.getByRole("button", { name: "Prévia do documento" }).click();
 
-  // Fechar sem mudanças: não pergunta.
+  // Fechar sem mudanças: não pergunta, e o foco volta para o botão que abriu o editor (S2).
   await editor.getByRole("button", { name: "Fechar o editor" }).click();
   await expect(editor).toHaveCount(0);
+  await expect(form.getByRole("button", { name: "Escrever na folha (com formatação)" })).toBeFocused();
   await expect(form.getByLabel("Texto do despacho")).toHaveValue(/1\. As planilhas estão completas\./);
   await expect(form.getByLabel("Texto do despacho")).toHaveValue(/a\) relatório de metas;/);
 
   // Reabrir traz a formatação salva; uma mudança sem salvar faz o × perguntar.
   await form.getByRole("button", { name: "Escrever na folha (com formatação)" }).click();
   await expect(editor.locator("table")).toBeVisible();
+  // Só abrir a minuta salva (que voltou do banco) não conta como mudança (I4).
+  await expect(editor.getByText("Mudanças sem salvar")).toHaveCount(0);
+  // O foco do teclado fica dentro do editor (S2).
+  for (let i = 0; i < 40; i++) await page.keyboard.press("Tab");
+  expect(await editor.evaluate((el) => el.contains(document.activeElement))).toBe(true);
   await editor.getByRole("textbox", { name: "Texto: Despacho" }).press("End");
   await page.keyboard.type(" (revisar)");
   let perguntou = false;
@@ -135,4 +156,68 @@ test("editor: escreve na folha com seção, numeração, alíneas e tabela; salv
   await expect(doc.locator("ol[data-formato='a'] li")).toHaveCount(2);
   await expect(doc.locator("table td", { hasText: "Pendente" })).toBeVisible();
   await tela(page, "56-despacho-formatado");
+});
+
+const INVENTARIO = "70000000-0000-4000-8000-000000000006"; // processo fictício do seed (HEAL · DIR)
+const PERFIL_CARLOS = "60000000-0000-4000-8000-000000000002";
+
+test("ofício de resposta formatado: mudar o número do processo pelos campos troca só o cabeçalho; tabela e seções ficam", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await entrar(page, "carlos@hmtj.liame.test");
+  await page.goto(`/processos/${INVENTARIO}?como=${PERFIL_CARLOS}`);
+  await page.getByRole("button", { name: /^Responder ao órgão/ }).click();
+  const form = page.getByRole("form", { name: "Responder ao órgão" });
+  const textoCaixa = form.getByLabel("Texto do ofício de resposta");
+  await textoCaixa.fill("");
+  await form.getByLabel("Área destinatária no órgão (opcional)").fill("COFIN · Coordenação Financeira");
+  await form.getByLabel("Número do processo no órgão").fill("42");
+
+  await form.getByRole("button", { name: "Escrever na folha (com formatação)" }).click();
+  const editor = page.getByRole("dialog", { name: "Editor: Ofício de resposta" });
+  const texto = editor.getByRole("textbox", { name: "Texto: Ofício de resposta" });
+  await texto.press("Control+End");
+  const barra = editor.getByRole("toolbar", { name: "Formatação" });
+  await barra.getByRole("button", { name: "Seção", exact: true }).click();
+  await page.keyboard.type("Resposta fictícia");
+  await page.keyboard.press("Enter");
+  await barra.getByRole("button", { name: "Inserir tabela" }).click();
+  await page.keyboard.type("Documento");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Situação");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Prazo");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Relatório");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Enviado");
+  await editor.getByRole("button", { name: "Salvar", exact: true }).click();
+  await expect(editor.getByRole("status")).toHaveText("Salvo.");
+  await editor.getByRole("button", { name: "Fechar o editor" }).click();
+
+  // Muda só o número pelos campos: a caixa de texto muda a linha, e a formatação acompanha.
+  await form.getByLabel("Número do processo no órgão").fill("43");
+  await expect(textoCaixa).toHaveValue(/^Área destinatária: .*\nProcesso no órgão: incluir no processo nº 43\n\nResposta fictícia\n/);
+  await form.getByRole("button", { name: "Escrever na folha (com formatação)" }).click();
+  await expect(editor.locator("table td", { hasText: "Enviado" })).toBeVisible();
+  await expect(editor.getByRole("heading", { name: "Resposta fictícia" })).toBeVisible();
+  await expect(texto).toContainText("incluir no processo nº 43");
+  await expect(editor.getByText("Mudanças sem salvar")).toHaveCount(0);
+  await editor.getByRole("button", { name: "Fechar o editor" }).click();
+
+  // Salvar pela caixa (sem abrir o editor de novo) grava a formatação com o cabeçalho novo.
+  await form.getByLabel("Número do processo no órgão").fill("44");
+  await form.getByRole("button", { name: "Salvar minuta" }).click();
+  await expect(page.getByRole("status")).toHaveText("Minuta salva. Só a sua área vê.");
+  await page.reload();
+  await page.getByRole("button", { name: "Responder ao órgão (minuta salva)" }).click();
+  const reaberto = page.getByRole("form", { name: "Responder ao órgão" });
+  await expect(reaberto.getByLabel("Número do processo no órgão")).toHaveValue("44");
+  await reaberto.getByRole("button", { name: "Escrever na folha (com formatação)" }).click();
+  await expect(editor.locator("table td", { hasText: "Enviado" })).toBeVisible();
+  await expect(texto).toContainText("incluir no processo nº 44");
+  await tela(page, "57-oficio-formatado-cabecalho", false);
+  await editor.getByRole("button", { name: "Fechar o editor" }).click();
+  // Limpa: exclui a minuta de teste (o processo do seed não é respondido).
+  await reaberto.getByRole("button", { name: "Excluir minuta" }).click();
+  await expect(page.getByRole("status")).toContainText("Minuta excluída.");
 });

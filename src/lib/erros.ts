@@ -62,6 +62,7 @@ const POR_MOTIVO: Record<string, string> = {
     "Há retorno programado pendente com esta área (devendo ou esperando). Redistribua os processos dela antes de desativá-la.",
   unidade_com_retornos:
     "Há retorno programado pendente com áreas desta unidade. Redistribua os processos delas antes de desativá-la.",
+  documento_grande: "O documento passou do tamanho máximo (100.000 caracteres). Divida em mais de um documento; o texto continua no editor.",
   conteudo_invalido: "A formatação do documento tem algo que o editor não aceita. Copie o texto, cole sem formatação e tente salvar de novo.",
   minuta_alterada: "Outra pessoa da área criou, alterou ou excluiu esta minuta depois que você abriu a página. Recarregue e confira antes de continuar.",
   pendencias_abertas:

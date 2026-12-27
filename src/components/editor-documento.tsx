@@ -1,5 +1,6 @@
 "use client";
 
+import type { Node as NoProsemirror } from "@tiptap/pm/model";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { DocumentoLido } from "@/components/documento-lido";
@@ -32,7 +33,9 @@ export function EditorDocumento({
   aoSalvar: (conteudo: ConteudoDocumento) => Promise<ResultadoSalvar>;
   aoFechar: () => void;
 }) {
-  const [salvo, setSalvo] = useState(() => JSON.stringify(inicial));
+  // Documento como está salvo, na estrutura do editor: comparar a estrutura (e não o JSON em
+  // texto, cuja ordem de chaves muda no banco) evita "mudanças sem salvar" falsas (I4).
+  const [salvo, setSalvo] = useState<NoProsemirror | null>(null);
   const [situacao, setSituacao] = useState<{ tipo: "ok" | "erro" | "salvando"; texto: string } | null>(null);
   const [foco, setFoco] = useState(false);
   const [previa, setPrevia] = useState(false);
@@ -40,11 +43,14 @@ export function EditorDocumento({
   const [escala, setEscala] = useState<(typeof ESCALAS)[number]>("100");
   const [busca, setBusca] = useState("");
   const folha = useRef<HTMLDivElement>(null);
+  const janela = useRef<HTMLDivElement>(null);
 
   const editor = useEditor({
     extensions: EXTENSOES,
     content: inicial,
     immediatelyRender: false,
+    autofocus: "end",
+    onCreate: ({ editor: e }) => setSalvo(e.state.doc),
     editorProps: {
       attributes: {
         class: "texto-liame min-h-[50vh] outline-none",
@@ -57,7 +63,7 @@ export function EditorDocumento({
   const estado = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
-      json: e ? JSON.stringify(e.getJSON()) : salvo,
+      doc: e?.state.doc ?? null,
       negrito: e?.isActive("bold") ?? false,
       italico: e?.isActive("italic") ?? false,
       sublinhado: e?.isActive("underline") ?? false,
@@ -70,8 +76,9 @@ export function EditorDocumento({
       tabela: e?.isActive("table") ?? false,
     }),
   });
-  const alterado = !!estado && estado.json !== salvo;
-  const conteudoAtual = useMemo(() => (estado ? (JSON.parse(estado.json) as ConteudoDocumento) : inicial), [estado, inicial]);
+  const doc = estado?.doc ?? null;
+  const alterado = !!doc && !!salvo && !doc.eq(salvo);
+  const conteudoAtual = useMemo(() => (doc ? (doc.toJSON() as ConteudoDocumento) : inicial), [doc, inicial]);
   const sumario = secoes(conteudoAtual).filter((s) => s.texto.toLowerCase().includes(busca.trim().toLowerCase()));
 
   const fechar = () => {
@@ -81,6 +88,7 @@ export function EditorDocumento({
   const salvar = async () => {
     if (!editor || situacao?.tipo === "salvando") return;
     const json = editor.getJSON();
+    const instantaneo = editor.state.doc;
     setSituacao({ tipo: "salvando", texto: "Salvando…" });
     let r: ResultadoSalvar;
     try {
@@ -89,7 +97,7 @@ export function EditorDocumento({
       r = { ok: false, mensagem: "Não foi possível salvar agora." };
     }
     if (r.ok) {
-      setSalvo(JSON.stringify(json));
+      setSalvo(instantaneo);
       setSituacao({ tipo: "ok", texto: "Salvo." });
     } else {
       setSituacao({ tipo: "erro", texto: `${r.mensagem} O texto continua aqui: tente salvar de novo.` });
@@ -103,14 +111,35 @@ export function EditorDocumento({
       void salvar();
     } else if (e.key === "Escape") {
       fechar();
+    } else if (e.key === "Tab" && !e.defaultPrevented && janela.current) {
+      // (Tab que o texto já usou, como pular de célula na tabela, não passa por aqui.)
+      // O foco do teclado fica dentro do editor enquanto ele está aberto (S2).
+      const focaveis = [...janela.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), select, input, summary, [contenteditable="true"], [tabindex]:not([tabindex="-1"])',
+      )].filter((el) => el.offsetParent !== null);
+      const [primeiro, ultimo] = [focaveis[0], focaveis[focaveis.length - 1]];
+      if (!primeiro || !ultimo) return;
+      if (!janela.current.contains(document.activeElement)) {
+        e.preventDefault();
+        primeiro.focus();
+      } else if (e.shiftKey && document.activeElement === primeiro) {
+        e.preventDefault();
+        ultimo.focus();
+      } else if (!e.shiftKey && document.activeElement === ultimo) {
+        e.preventDefault();
+        primeiro.focus();
+      }
     }
   });
   useEffect(() => {
+    // Ao fechar, o foco volta para o botão que abriu o editor (S2).
+    const origem = document.activeElement as HTMLElement | null;
     document.addEventListener("keydown", tecla);
     document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", tecla);
       document.body.style.overflow = "";
+      if (origem?.isConnected) origem.focus();
     };
   }, []);
 
@@ -124,7 +153,7 @@ export function EditorDocumento({
   const c = editor?.chain().focus();
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={`Editor: ${titulo}`} className="fixed inset-0 z-50 flex flex-col bg-papel">
+    <div ref={janela} role="dialog" aria-modal="true" aria-label={`Editor: ${titulo}`} className="fixed inset-0 z-50 flex flex-col bg-papel">
       <header className="flex flex-wrap items-center gap-2 border-b border-linha bg-cartao px-4 py-2.5">
         <h2 className="mr-auto font-bold">{titulo}</h2>
         {situacao && (
