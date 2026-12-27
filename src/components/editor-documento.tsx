@@ -30,7 +30,8 @@ export function EditorDocumento({
   timbre: Timbre;
   inicial: ConteudoDocumento;
   dados: { rotulo: string; valor: string }[];
-  aoSalvar: (conteudo: ConteudoDocumento) => Promise<ResultadoSalvar>;
+  /** anterior: o que uma tentativa anterior tentou gravar quando a conexão caiu (pode ter gravado). */
+  aoSalvar: (conteudo: ConteudoDocumento, anterior: ConteudoDocumento | null) => Promise<ResultadoSalvar>;
   aoFechar: () => void;
 }) {
   // Documento como está salvo, na estrutura do editor: comparar a estrutura (e não o JSON em
@@ -44,6 +45,9 @@ export function EditorDocumento({
   const [busca, setBusca] = useState("");
   const folha = useRef<HTMLDivElement>(null);
   const janela = useRef<HTMLDivElement>(null);
+  // Tentativa cuja resposta se perdeu (conexão caiu): o banco pode ter gravado. Vai junto na
+  // próxima, para o banco reconhecer a própria gravação e não acusar alteração de outra pessoa.
+  const incerta = useRef<ConteudoDocumento | null>(null);
 
   const editor = useEditor({
     extensions: EXTENSOES,
@@ -92,11 +96,13 @@ export function EditorDocumento({
     setSituacao({ tipo: "salvando", texto: "Salvando…" });
     let r: ResultadoSalvar;
     try {
-      r = await aoSalvar(json);
+      r = await aoSalvar(json, incerta.current);
     } catch {
+      incerta.current ??= json;
       r = { ok: false, mensagem: "Não foi possível salvar agora." };
     }
     if (r.ok) {
+      incerta.current = null;
       setSalvo(instantaneo);
       setSituacao({ tipo: "ok", texto: "Salvo." });
     } else {

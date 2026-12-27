@@ -20,7 +20,7 @@ import { type OpcaoModelo, UsarModelo } from "./modelo";
 import { IconeAcao } from "./icone-acao";
 import { Travado } from "@/components/travado";
 import { EditorDocumento, type Timbre } from "@/components/editor-documento";
-import { type ConteudoDocumento, conteudoDeTexto, textoDe, trocarTopo } from "@/lib/documento-formatado";
+import { type ConteudoDocumento, conteudoDeTexto, conteudoValido, textoDe, trocarTopo } from "@/lib/documento-formatado";
 import { useTrava } from "@/components/use-envio";
 
 type Grupo = GrupoDestino;
@@ -161,14 +161,15 @@ export function AcoesProcesso(props: {
   }));
   const formatacaoPara = (qual: "despacho" | "resposta", digitado: string) => {
     const f = formatacao[qual];
-    return f && mesmoTexto(textoDe(f), digitado) ? f : null;
+    // Formatação antiga que o editor não aceita mais: abre pelo texto simples, que sempre existe.
+    return f && conteudoValido(f) && mesmoTexto(textoDe(f), digitado) ? f : null;
   };
   const inicialDaFolha = (qual: "despacho" | "resposta"): ConteudoDocumento => {
     const digitado = campoDe(qual).current?.value ?? base[qual]?.texto ?? "";
     // A formatação vale enquanto o texto na caixa é o dela; se a pessoa mudou o texto, parte dele.
     return formatacaoPara(qual, digitado) ?? conteudoDeTexto(digitado);
   };
-  const salvarNaFolha = (qual: "despacho" | "resposta") => async (conteudo: ConteudoDocumento) => {
+  const salvarNaFolha = (qual: "despacho" | "resposta") => async (conteudo: ConteudoDocumento, anterior: ConteudoDocumento | null) => {
     const m = base[qual];
     const r = await salvarMinutaFormatada({
       perfil_id: props.perfilId,
@@ -177,6 +178,7 @@ export function AcoesProcesso(props: {
       rascunho_id: m?.id ?? null,
       versao: m?.versao ?? null,
       conteudo: JSON.stringify(conteudo),
+      anterior: anterior ? JSON.stringify(anterior) : null,
     });
     if (!r.ok) return r;
     // A caixa de texto e a minuta aberta passam a ser as que acabaram de ser gravadas.

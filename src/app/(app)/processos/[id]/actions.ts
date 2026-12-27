@@ -246,6 +246,8 @@ export async function salvarMinutaFormatada(entrada: {
   versao: number | null;
   /** JSON do editor, em texto (chega ao servidor como dado puro, sem objetos do navegador). */
   conteudo: string;
+  /** Tentativa anterior cuja resposta se perdeu (conexão), em texto; nula quando não houve. */
+  anterior?: string | null;
 }): Promise<{ ok: true; id: string; versao: number; texto: string } | { ok: false; mensagem: string }> {
   const dados = new FormData();
   dados.set("perfil_id", entrada.perfil_id);
@@ -260,7 +262,13 @@ export async function salvarMinutaFormatada(entrada: {
     })
     .safeParse(entrada);
   if (!r.success) return { ok: false, mensagem: "Pedido inválido." };
-  const g = await gravarFormatada(supabase, ids, r.data.tipo, entrada.conteudo, r.data.rascunho_id, r.data.versao, null);
+  let anterior: unknown = null;
+  try {
+    anterior = typeof entrada.anterior === "string" && entrada.anterior.length <= 1_000_000 ? JSON.parse(entrada.anterior) : null;
+  } catch {
+    anterior = null;
+  }
+  const g = await gravarFormatada(supabase, ids, r.data.tipo, entrada.conteudo, r.data.rascunho_id, r.data.versao, null, conteudoValido(anterior) ? anterior : null);
   if (!g.ok) return g;
   refresh();
   return g;
@@ -280,6 +288,7 @@ async function gravarFormatada(
   rascunho: string | null,
   versao: number | null,
   modelo: string | null,
+  anterior: unknown = null,
 ): Promise<{ ok: true; id: string; versao: number; texto: string } | { ok: false; mensagem: string }> {
   let conteudo: unknown = null;
   try {
@@ -301,6 +310,7 @@ async function gravarFormatada(
     p_rascunho: rascunho,
     p_versao: rascunho ? versao : null,
     p_modelo_versao: modelo,
+    p_conteudo_anterior: anterior,
   });
   if (error) return { ok: false, mensagem: mensagemDeErro(error) };
   const salvo = data as { id: string; versao: number; texto: string };

@@ -130,9 +130,16 @@ test("editor: escreve na folha com seção, numeração, alíneas e tabela; salv
   await expect(editor.locator("table")).toBeVisible();
   // Só abrir a minuta salva (que voltou do banco) não conta como mudança (I4).
   await expect(editor.getByText("Mudanças sem salvar")).toHaveCount(0);
-  // O foco do teclado fica dentro do editor (S2).
-  for (let i = 0; i < 40; i++) await page.keyboard.press("Tab");
-  expect(await editor.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  // O foco do teclado fica dentro do editor a cada Tab e Shift+Tab (S2; S3 da reauditoria).
+  const dentro = () => editor.evaluate((el) => el.contains(document.activeElement));
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press("Tab");
+    expect(await dentro(), `Tab ${i + 1}`).toBe(true);
+  }
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press("Shift+Tab");
+    expect(await dentro(), `Shift+Tab ${i + 1}`).toBe(true);
+  }
   await editor.getByRole("textbox", { name: "Texto: Despacho" }).press("End");
   await page.keyboard.type(" (revisar)");
   let perguntou = false;
@@ -158,13 +165,21 @@ test("editor: escreve na folha com seção, numeração, alíneas e tabela; salv
   await tela(page, "56-despacho-formatado");
 });
 
-const INVENTARIO = "70000000-0000-4000-8000-000000000006"; // processo fictício do seed (HEAL · DIR)
-const PERFIL_CARLOS = "60000000-0000-4000-8000-000000000002";
+const PERFIL_CARLOS = "60000000-0000-4000-8000-000000000002"; // diretor fictício (HEAL · DIR)
 
-test("ofício de resposta formatado: mudar o número do processo pelos campos troca só o cabeçalho; tabela e seções ficam", async ({ page }) => {
+test("ofício de resposta formatado, do começo à conclusão: cabeçalho em negrito trocado pelos campos; tabela e seção ficam no documento", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await entrar(page, "carlos@hmtj.liame.test");
-  await page.goto(`/processos/${INVENTARIO}?como=${PERFIL_CARLOS}`);
+  // Processo fictício próprio (o do seed não é respondido).
+  const assunto = `Ofício formatado (teste ${sufixo})`;
+  await page.goto(`/processos/novo?como=${PERFIL_CARLOS}`);
+  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
+  await page.getByLabel("Assunto").fill(assunto);
+  await page.getByLabel("Texto do documento").fill("Texto fictício para o teste da resposta formatada.");
+  await page.getByLabel("Prazo em dias").fill("10");
+  await page.getByRole("button", { name: "Iniciar processo" }).click();
+  await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
+
   await page.getByRole("button", { name: /^Responder ao órgão/ }).click();
   const form = page.getByRole("form", { name: "Responder ao órgão" });
   const textoCaixa = form.getByLabel("Texto do ofício de resposta");
@@ -175,10 +190,21 @@ test("ofício de resposta formatado: mudar o número do processo pelos campos tr
   await form.getByRole("button", { name: "Escrever na folha (com formatação)" }).click();
   const editor = page.getByRole("dialog", { name: "Editor: Ofício de resposta" });
   const texto = editor.getByRole("textbox", { name: "Texto: Ofício de resposta" });
-  await texto.press("Control+End");
   const barra = editor.getByRole("toolbar", { name: "Formatação" });
+  // Cabeçalho em negrito (a primeira linha, "Área destinatária: ...").
+  await texto.locator("p").first().click({ clickCount: 3 });
+  await page.keyboard.press("Control+b");
+  await expect(texto.locator("p").first().locator("strong")).toHaveText(/^Área destinatária/);
+  await texto.press("Control+End");
   await barra.getByRole("button", { name: "Seção", exact: true }).click();
   await page.keyboard.type("Resposta fictícia");
+  await page.keyboard.press("Enter");
+  // Negrito em duas linhas (Shift+Enter): salva normalmente (I1 da reauditoria).
+  await barra.getByTitle(/^Negrito/).click();
+  await page.keyboard.type("Primeira linha em negrito");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("Segunda linha em negrito");
+  await barra.getByTitle(/^Negrito/).click();
   await page.keyboard.press("Enter");
   await barra.getByRole("button", { name: "Inserir tabela" }).click();
   await page.keyboard.type("Documento");
@@ -192,32 +218,32 @@ test("ofício de resposta formatado: mudar o número do processo pelos campos tr
   await page.keyboard.type("Enviado");
   await editor.getByRole("button", { name: "Salvar", exact: true }).click();
   await expect(editor.getByRole("status")).toHaveText("Salvo.");
+  await expect(editor.locator("strong", { hasText: "Área destinatária" })).toBeVisible();
   await editor.getByRole("button", { name: "Fechar o editor" }).click();
 
-  // Muda só o número pelos campos: a caixa de texto muda a linha, e a formatação acompanha.
+  // Muda só o número pelos campos: a linha muda e a formatação acompanha (cabeçalho em negrito).
   await form.getByLabel("Número do processo no órgão").fill("43");
   await expect(textoCaixa).toHaveValue(/^Área destinatária: .*\nProcesso no órgão: incluir no processo nº 43\n\nResposta fictícia\n/);
   await form.getByRole("button", { name: "Escrever na folha (com formatação)" }).click();
   await expect(editor.locator("table td", { hasText: "Enviado" })).toBeVisible();
   await expect(editor.getByRole("heading", { name: "Resposta fictícia" })).toBeVisible();
+  await expect(editor.locator("strong", { hasText: "Área destinatária" })).toBeVisible();
   await expect(texto).toContainText("incluir no processo nº 43");
   await expect(editor.getByText("Mudanças sem salvar")).toHaveCount(0);
-  await editor.getByRole("button", { name: "Fechar o editor" }).click();
-
-  // Salvar pela caixa (sem abrir o editor de novo) grava a formatação com o cabeçalho novo.
-  await form.getByLabel("Número do processo no órgão").fill("44");
-  await form.getByRole("button", { name: "Salvar minuta" }).click();
-  await expect(page.getByRole("status")).toHaveText("Minuta salva. Só a sua área vê.");
-  await page.reload();
-  await page.getByRole("button", { name: "Responder ao órgão (minuta salva)" }).click();
-  const reaberto = page.getByRole("form", { name: "Responder ao órgão" });
-  await expect(reaberto.getByLabel("Número do processo no órgão")).toHaveValue("44");
-  await reaberto.getByRole("button", { name: "Escrever na folha (com formatação)" }).click();
-  await expect(editor.locator("table td", { hasText: "Enviado" })).toBeVisible();
-  await expect(texto).toContainText("incluir no processo nº 44");
   await tela(page, "57-oficio-formatado-cabecalho", false);
   await editor.getByRole("button", { name: "Fechar o editor" }).click();
-  // Limpa: exclui a minuta de teste (o processo do seed não é respondido).
-  await reaberto.getByRole("button", { name: "Excluir minuta" }).click();
-  await expect(page.getByRole("status")).toContainText("Minuta excluída.");
+
+  // Muda de novo e conclui direto pela caixa: a resposta leva a formatação com o cabeçalho novo.
+  await form.getByLabel("Número do processo no órgão").fill("44");
+  await form.getByRole("button", { name: "Registrar resposta e concluir" }).click();
+  await expect(page.getByRole("status")).toHaveText("Resposta registrada. Processo concluído.");
+  await page.getByRole("link", { name: /Ofício nº/ }).first().click();
+  const doc = page.getByTestId("texto-documento");
+  await expect(doc).toContainText("incluir no processo nº 44");
+  await expect(doc).not.toContainText("nº 43");
+  await expect(doc.locator("strong", { hasText: "Área destinatária" })).toBeVisible();
+  await expect(doc.getByRole("heading", { name: "Resposta fictícia" })).toBeVisible();
+  await expect(doc.locator("table td", { hasText: "Enviado" })).toBeVisible();
+  await expect(doc.locator("strong", { hasText: "Segunda linha em negrito" })).toBeVisible();
+  await tela(page, "58-oficio-respondido-formatado");
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import casos from "../../tests/fixtures/documento-formatado-casos.json";
 import { conteudoDeTexto, conteudoValido, secoes, textoDe, trocarTopo } from "./documento-formatado";
 
 const doc = {
@@ -80,5 +81,29 @@ describe("auditoria do PR #33", () => {
     expect(t.content!.slice(3)).toEqual(c.content.slice(3));
     // Sem cabeçalho: tira o topo e o parágrafo vazio.
     expect(textoDe(trocarTopo(c, ["Área destinatária:", "Processo no órgão:"], [])!)).toBe("Corpo\nEnviado");
+  });
+});
+
+describe("reauditoria do PR #33", () => {
+  it("os casos compartilhados com o banco dão o mesmo resultado (I1, I3)", () => {
+    for (const v of casos.validos) expect(conteudoValido(v.doc), v.nome).toBe(true);
+    for (const x of casos.invalidos) expect(conteudoValido(x.doc), x.nome).toBe(false);
+  });
+
+  it("cabeçalho em negrito: só a linha do campo muda; as outras e a tabela ficam com a formatação (I2)", () => {
+    const b = [{ type: "bold" }];
+    const tabela = { type: "table", content: [{ type: "tableRow", content: [{ type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "Deferido" }] }] }] }] };
+    const area = { type: "paragraph", content: [{ type: "text", text: "Área destinatária: SES — JUR", marks: b }] };
+    const proc = (n: string) => ({ type: "paragraph", content: [{ type: "text", text: "Processo no órgão: ", marks: b }, { type: "text", text: `incluir no processo nº ${n}` }] });
+    const c = { type: "doc", content: [area, proc("42"), { type: "paragraph" }, tabela] };
+    const t = trocarTopo(c, ["Área destinatária:", "Processo no órgão:"], ["Área destinatária: SES — JUR", "Processo no órgão: incluir no processo nº 43"])!;
+    expect(textoDe(t)).toBe("Área destinatária: SES — JUR\nProcesso no órgão: incluir no processo nº 43\n\nDeferido");
+    expect(t.content![0]).toEqual(area);
+    expect(t.content![3]).toEqual(tabela);
+    expect(t.content).toHaveLength(4);
+    // Linha toda em negrito trocada continua em negrito.
+    const t2 = trocarTopo(c, ["Área destinatária:", "Processo no órgão:"], ["Área destinatária: SES — COFIN", "Processo no órgão: incluir no processo nº 42"])!;
+    expect(t2.content![0]).toEqual({ type: "paragraph", content: [{ type: "text", text: "Área destinatária: SES — COFIN", marks: b }] });
+    expect(t2.content![1]).toEqual(proc("42"));
   });
 });

@@ -1,6 +1,7 @@
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { textoDe } from "../../src/lib/documento-formatado";
+import { conteudoValido, textoDe } from "../../src/lib/documento-formatado";
+import casos from "../fixtures/documento-formatado-casos.json";
 import { ID, PERFIL_PADRAO, conectar, emUso } from "./helpers";
 
 // Figma etapa 2 · Editor: a minuta e o documento guardam a formatação junto do texto simples.
@@ -214,29 +215,28 @@ describe("documento formatado", () => {
     });
   });
 
-  it("lista numerada pela digitação (numeração padrão) é aceita; estruturas estranhas são recusadas sem erro (I1, I3)", async () => {
+  it("lista numerada pela digitação (numeração padrão) é aceita; negrito com quebra de linha é aceito; estruturas estranhas são recusadas sem erro (I1, I3)", async () => {
     const lista = { type: "doc", content: [{ type: "orderedList", attrs: { start: 1, type: null }, content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "Primeiro item" }] }] }] }] };
-    const invalidos = [
-      { type: "doc", content: { type: "paragraph" } },
-      { type: "doc", content: [{ type: "paragraph", content: [{ type: "paragraph" }] }] },
-      { type: "doc", content: [{ type: "text", text: "solto" }] },
-      { type: "doc", content: [{ type: "paragraph", attrs: { style: "color:red" } }] },
-      { type: "doc", content: [{ type: "heading", attrs: { level: 1 }, content: [{ type: "text", text: "x" }] }] },
-      { type: "doc", content: [{ type: "orderedList", attrs: { type: "disc" }, content: [] }] },
-      { type: "doc", content: [{ type: "bulletList", content: [{ type: "paragraph" }] }] },
-      { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "" }] }] },
-      { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "x", content: [] }] }] },
-      { type: "doc", content: [{ type: "paragraph", onclick: "x" }] },
-      { type: "doc", content: [{ type: "table", content: [{ type: "tableRow", content: [{ type: "tableCell", attrs: { colspan: "2" }, content: [{ type: "paragraph" }] }] }] }] },
-    ];
-    for (const i of invalidos) {
-      expect((await c.query("select privado.conteudo_valido($1) as ok", [i])).rows[0].ok).toBe(false);
+    // Os mesmos casos do teste de unidade: banco e aplicativo dão o mesmo resultado (reauditoria, I3).
+    const invalidos = casos.invalidos.map((x) => x.doc);
+    for (const v of casos.validos) {
+      expect((await c.query("select privado.conteudo_valido($1) as ok", [v.doc])).rows[0].ok, v.nome).toBe(true);
+      expect(conteudoValido(v.doc), v.nome).toBe(true);
+      expect((await c.query("select privado.texto_do_conteudo($1) as t", [v.doc])).rows[0].t, v.nome).toBe(textoDe(v.doc as never));
+    }
+    for (const x of casos.invalidos) {
+      expect((await c.query("select privado.conteudo_valido($1) as ok", [x.doc])).rows[0].ok, x.nome).toBe(false);
+      expect(conteudoValido(x.doc), x.nome).toBe(false);
     }
     await cenario(async (quem) => {
       await quem(U.roberto);
       const r = (await c.query(SALVAR_F, [PF.roberto, P.MANUTENCAO, lista, null, null])).rows[0].r;
       expect(r.texto).toBe("1. Primeiro item");
-      for (const i of invalidos.slice(0, 3)) await recusa(SALVAR_F, [PF.roberto, P.MANUTENCAO, i, r.id, r.versao], "conteudo_invalido");
+      // Negrito em duas linhas (Shift+Enter): o editor marca também a quebra; salva normalmente (I1).
+      const negrito = casos.validos[0]!.doc;
+      const r2 = (await c.query(SALVAR_F, [PF.roberto, P.MANUTENCAO, negrito, r.id, r.versao])).rows[0].r;
+      expect(r2.texto).toBe("Primeira linha\nSegunda linha");
+      for (const i of invalidos.slice(0, 3)) await recusa(SALVAR_F, [PF.roberto, P.MANUTENCAO, i, r2.id, r2.versao], "conteudo_invalido");
     });
   });
 
@@ -250,6 +250,29 @@ describe("documento formatado", () => {
       expect(repetido).toEqual({ id: r2.id, versao: r2.versao, texto: "Seção\nSegunda" });
       // Conteúdo diferente com a versão antiga: continua recusado.
       await recusa(SALVAR_F, [PF.roberto, P.MANUTENCAO, doc("Terceira"), r1.id, r1.versao], "minuta_alterada");
+    });
+  });
+
+  it("conexão caiu, a pessoa continuou escrevendo e salvou de novo: a edição mais recente fica; nunca por cima de outra pessoa (S2)", async () => {
+    const SALVAR_A = "select public.salvar_minuta_formatada($1, $2, 'despacho', $3, $4, $5, null, $6) as r";
+    await cenario(async (quem) => {
+      await quem(U.roberto);
+      const r1 = (await c.query(SALVAR_F, [PF.roberto, P.MANUTENCAO, doc("Primeira"), null, null])).rows[0].r;
+      // Gravou "Segunda", mas a resposta se perdeu: a tela continua com a versão de r1.
+      const perdida = (await c.query(SALVAR_F, [PF.roberto, P.MANUTENCAO, doc("Segunda"), r1.id, r1.versao])).rows[0].r;
+      // A pessoa escreveu mais e salva com a versão antiga, dizendo o que tentou gravar antes.
+      const r3 = (await c.query(SALVAR_A, [PF.roberto, P.MANUTENCAO, doc("Segunda e mais"), r1.id, r1.versao, doc("Segunda")])).rows[0].r;
+      expect(r3).toEqual({ id: r1.id, versao: perdida.versao + 1, texto: "Seção\nSegunda e mais" });
+      expect((await minuta()).conteudo).toEqual(doc("Segunda e mais"));
+      // "Anterior" que não é o que está gravado (outra mudança no meio): recusa.
+      await recusa(SALVAR_A, [PF.roberto, P.MANUTENCAO, doc("Outra"), r1.id, r1.versao, doc("Segunda")], "minuta_alterada");
+      // Gravação perdida, mas outra pessoa da área gravou por cima: recusa, nada é sobrescrito.
+      await c.query("reset role");
+      await c.query("update rascunho set atualizado_por = $2 where id = $1", [r1.id, U.juliana]);
+      await c.query("set local role authenticated");
+      await quem(U.roberto);
+      await recusa(SALVAR_A, [PF.roberto, P.MANUTENCAO, doc("Minha"), r1.id, r3.versao - 1, doc("Segunda e mais")], "minuta_alterada");
+      expect((await minuta()).conteudo).toEqual(doc("Segunda e mais"));
     });
   });
 });

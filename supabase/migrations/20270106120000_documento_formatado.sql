@@ -14,12 +14,15 @@ declare
   v_attrs jsonb;
   v_filho jsonb;
   v_marca jsonb;
+  v_filhos jsonb;
   v_permitidos text[];
   v_inline constant text[] := array['text', 'hardBreak'];
   v_blocos constant text[] := array['paragraph', 'heading', 'bulletList', 'orderedList', 'table', 'horizontalRule'];
   v_inteiro constant text := '^[0-9]{1,6}$';
 begin
-  if p_profundidade > 40 or jsonb_typeof(n) <> 'object' or jsonb_typeof(n -> 'type') <> 'string' then
+  -- Toda comparação abaixo é segura com valor ausente (reauditoria do PR #33, I3): coalesce e
+  -- "is distinct from" fazem o ausente virar recusa, nunca "não sei" (null).
+  if p_profundidade > 40 or jsonb_typeof(n) is distinct from 'object' or jsonb_typeof(n -> 'type') is distinct from 'string' then
     return false;
   end if;
   v_tipo := n ->> 'type';
@@ -40,51 +43,54 @@ begin
     when 'tableCell' then v_blocos
     when 'tableHeader' then v_blocos
     else array[]::text[] end;
-  if not v_tipo = any(v_permitidos) then
+  if not coalesce(v_tipo = any(v_permitidos), false) then
     return false;
   end if;
-  -- Texto: só em texto, não vazio, com marcas simples (negrito, itálico, sublinhado).
-  if v_tipo = 'text' then
-    if jsonb_typeof(n -> 'text') <> 'string' or n ->> 'text' = '' or n ? 'content' or n ? 'attrs' then
+  -- Marcas simples (negrito, itálico, sublinhado): no texto e na quebra de linha, que o editor
+  -- também marca quando a seleção passa por ela (reauditoria do PR #33, I1).
+  if n ? 'marks' then
+    if v_tipo not in ('text', 'hardBreak') or jsonb_typeof(n -> 'marks') is distinct from 'array' then
       return false;
     end if;
-    if n ? 'marks' then
-      if jsonb_typeof(n -> 'marks') <> 'array' then return false; end if;
-      for v_marca in select * from jsonb_array_elements(n -> 'marks') loop
-        if jsonb_typeof(v_marca) <> 'object' or v_marca ->> 'type' is null
-           or v_marca ->> 'type' not in ('bold', 'italic', 'underline')
-           or exists (select 1 from jsonb_object_keys(v_marca) k where k <> 'type') then
-          return false;
-        end if;
-      end loop;
-    end if;
-    return true;
+    for v_marca in select * from jsonb_array_elements(n -> 'marks') loop
+      if jsonb_typeof(v_marca) is distinct from 'object'
+         or coalesce(v_marca ->> 'type', '') not in ('bold', 'italic', 'underline')
+         or exists (select 1 from jsonb_object_keys(v_marca) k where k <> 'type') then
+        return false;
+      end if;
+    end loop;
   end if;
-  if n ? 'text' or n ? 'marks' then
+  -- Texto: obrigatório, não vazio; sem filhos nem atributos.
+  if v_tipo = 'text' then
+    return jsonb_typeof(n -> 'text') is not distinct from 'string' and coalesce(n ->> 'text', '') <> ''
+       and not n ? 'content' and not n ? 'attrs';
+  end if;
+  if n ? 'text' then
     return false;
   end if;
-  -- Atributos: só os do tipo, com valores conhecidos.
+  -- Atributos: só os do tipo, com valores conhecidos (os obrigatórios precisam estar lá).
   v_attrs := coalesce(n -> 'attrs', '{}'::jsonb);
-  if jsonb_typeof(v_attrs) <> 'object' then return false; end if;
+  if jsonb_typeof(v_attrs) is distinct from 'object' then return false; end if;
   if v_tipo = 'heading' then
-    if exists (select 1 from jsonb_object_keys(v_attrs) k where k <> 'level') or v_attrs -> 'level' not in ('2', '3') then
+    if exists (select 1 from jsonb_object_keys(v_attrs) k where k <> 'level')
+       or coalesce(v_attrs -> 'level', 'null'::jsonb) not in ('2'::jsonb, '3'::jsonb) then
       return false;
     end if;
   elsif v_tipo = 'orderedList' then
     if exists (select 1 from jsonb_object_keys(v_attrs) k where k not in ('start', 'type'))
-       or (v_attrs ? 'start' and jsonb_typeof(v_attrs -> 'start') <> 'null'
+       or (coalesce(jsonb_typeof(v_attrs -> 'start'), 'null') <> 'null'
            and (jsonb_typeof(v_attrs -> 'start') <> 'number' or (v_attrs ->> 'start') !~ v_inteiro or (v_attrs ->> 'start')::integer < 1))
-       or (v_attrs ? 'type' and jsonb_typeof(v_attrs -> 'type') <> 'null'
+       or (coalesce(jsonb_typeof(v_attrs -> 'type'), 'null') <> 'null'
            and (jsonb_typeof(v_attrs -> 'type') <> 'string' or v_attrs ->> 'type' not in ('1', 'a', 'A', 'i', 'I'))) then
       return false;
     end if;
   elsif v_tipo in ('tableCell', 'tableHeader') then
     if exists (select 1 from jsonb_object_keys(v_attrs) k where k not in ('colspan', 'rowspan', 'colwidth', 'align'))
-       or (v_attrs ? 'align' and jsonb_typeof(v_attrs -> 'align') <> 'null'
+       or (coalesce(jsonb_typeof(v_attrs -> 'align'), 'null') <> 'null'
            and (jsonb_typeof(v_attrs -> 'align') <> 'string' or v_attrs ->> 'align' not in ('left', 'center', 'right')))
        or exists (select 1 from jsonb_each(v_attrs) a where a.key in ('colspan', 'rowspan')
                   and (jsonb_typeof(a.value) <> 'number' or a.value #>> '{}' !~ '^[1-9][0-9]?$'))
-       or (v_attrs ? 'colwidth' and jsonb_typeof(v_attrs -> 'colwidth') <> 'null'
+       or (coalesce(jsonb_typeof(v_attrs -> 'colwidth'), 'null') <> 'null'
            and (jsonb_typeof(v_attrs -> 'colwidth') <> 'array'
                 or exists (select 1 from jsonb_array_elements(v_attrs -> 'colwidth') w
                            where jsonb_typeof(w) <> 'number' or w #>> '{}' !~ '^[0-9]{1,4}$'))) then
@@ -93,23 +99,29 @@ begin
   elsif v_attrs <> '{}'::jsonb then
     return false;
   end if;
-  -- Filhos: lista de nós válidos para este tipo (folhas não têm filhos).
-  if n ? 'content' then
-    if jsonb_typeof(n -> 'content') <> 'array' then return false; end if;
-    if v_tipo in ('hardBreak', 'horizontalRule') and jsonb_array_length(n -> 'content') > 0 then return false; end if;
-    for v_filho in select * from jsonb_array_elements(n -> 'content') loop
-      if not privado.no_valido(v_filho, v_tipo, p_profundidade + 1) then
-        return false;
-      end if;
-    end loop;
+  -- Filhos: lista de nós válidos para este tipo. Folhas não têm filhos; documento, listas, itens,
+  -- tabelas, linhas e células têm pelo menos um; o item de lista começa por um parágrafo (o mesmo
+  -- esquema do editor).
+  v_filhos := coalesce(n -> 'content', '[]'::jsonb);
+  if jsonb_typeof(v_filhos) is distinct from 'array' then return false; end if;
+  if v_tipo in ('hardBreak', 'horizontalRule') and jsonb_array_length(v_filhos) > 0 then return false; end if;
+  if v_tipo in ('doc', 'bulletList', 'orderedList', 'listItem', 'table', 'tableRow', 'tableCell', 'tableHeader')
+     and jsonb_array_length(v_filhos) = 0 then
+    return false;
   end if;
+  if v_tipo = 'listItem' and (v_filhos -> 0 ->> 'type') is distinct from 'paragraph' then return false; end if;
+  for v_filho in select * from jsonb_array_elements(v_filhos) loop
+    if not coalesce(privado.no_valido(v_filho, v_tipo, p_profundidade + 1), false) then
+      return false;
+    end if;
+  end loop;
   return true;
 end $$;
 revoke all on function privado.no_valido(jsonb, text, integer) from public;
 
 create function privado.conteudo_valido(p_conteudo jsonb) returns boolean
 language sql immutable set search_path = '' as $$
-  select p_conteudo is null or (octet_length(p_conteudo::text) <= 1000000 and privado.no_valido(p_conteudo, '', 0))
+  select p_conteudo is null or (octet_length(p_conteudo::text) <= 1000000 and coalesce(privado.no_valido(p_conteudo, '', 0), false))
 $$;
 revoke all on function privado.conteudo_valido(jsonb) from public;
 
@@ -279,10 +291,15 @@ create trigger herda_formatacao before insert on public.documento
 -- aqui (B1): quem chama não manda texto. Devolve id, versão e o texto gravado.
 -- Conexão que caiu depois de gravar (I5): repetir a mesma gravação, da mesma pessoa e com a mesma
 -- formatação que já está na minuta, devolve a minuta como está, sem acusar alteração de outra
--- pessoa. Qualquer outra diferença de versão continua recusada (minuta_alterada).
+-- pessoa. Se a pessoa continuou escrevendo antes de tentar de novo (reauditoria, S2), o editor
+-- manda também p_conteudo_anterior (o que ele tentou gravar sem saber se gravou): quando a minuta
+-- é exatamente isso, gravado pela mesma pessoa, a gravação perdida vira a base e a edição mais
+-- recente é gravada por cima dela. Qualquer outra diferença de versão continua recusada
+-- (minuta_alterada): nunca por cima do trabalho de outra pessoa.
 create function public.salvar_minuta_formatada(
   p_perfil uuid, p_processo uuid, p_tipo public.documento_tipo, p_conteudo jsonb,
-  p_rascunho uuid default null, p_versao integer default null, p_modelo_versao uuid default null
+  p_rascunho uuid default null, p_versao integer default null, p_modelo_versao uuid default null,
+  p_conteudo_anterior jsonb default null
 ) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -290,6 +307,8 @@ declare
   v_texto text;
   v_atual public.rascunho;
   v_r jsonb;
+  v_rascunho uuid := p_rascunho;
+  v_versao integer := p_versao;
 begin
   -- Quem age vem primeiro (entidade suspensa recusa antes de olhar o conteúdo, como as demais).
   v_perfil := privado.perfil_atuante(p_perfil);
@@ -311,12 +330,18 @@ begin
     end if;
     return jsonb_build_object('id', v_atual.id, 'versao', v_atual.versao, 'texto', v_atual.texto);
   end if;
-  v_r := public.salvar_rascunho(p_perfil, p_processo, p_tipo, v_texto, p_rascunho, p_versao, p_modelo_versao);
+  if v_atual.id is not null and (v_atual.id is distinct from p_rascunho or v_atual.versao is distinct from p_versao)
+     and p_conteudo_anterior is not null and v_atual.conteudo = p_conteudo_anterior
+     and v_atual.atualizado_por = v_perfil.user_id then
+    v_rascunho := v_atual.id;
+    v_versao := v_atual.versao;
+  end if;
+  v_r := public.salvar_rascunho(p_perfil, p_processo, p_tipo, v_texto, v_rascunho, v_versao, p_modelo_versao);
   update public.rascunho set conteudo = p_conteudo, texto = v_texto where id = (v_r ->> 'id')::uuid;
   return v_r || jsonb_build_object('texto', v_texto);
 end $$;
-revoke all on function public.salvar_minuta_formatada(uuid, uuid, public.documento_tipo, jsonb, uuid, integer, uuid) from public, anon;
-grant execute on function public.salvar_minuta_formatada(uuid, uuid, public.documento_tipo, jsonb, uuid, integer, uuid) to authenticated;
+revoke all on function public.salvar_minuta_formatada(uuid, uuid, public.documento_tipo, jsonb, uuid, integer, uuid, jsonb) from public, anon;
+grant execute on function public.salvar_minuta_formatada(uuid, uuid, public.documento_tipo, jsonb, uuid, integer, uuid, jsonb) to authenticated;
 
 -- public.minutas devolve também a formatação (mesma regra de acesso: só a área em que se está).
 drop function public.minutas(uuid, uuid);

@@ -64,20 +64,20 @@ const FORMATOS = new Set(["1", "a", "A", "i", "I"]);
 const objeto = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const inteiro = (v: unknown, re: RegExp) => typeof v === "number" && Number.isInteger(v) && re.test(String(v));
 
+const COM_FILHOS = new Set(["doc", "bulletList", "orderedList", "listItem", "table", "tableRow", "tableCell", "tableHeader"]);
+
 function noValido(n: unknown, pai: string, profundidade: number): boolean {
   if (profundidade > 40 || !objeto(n) || typeof n.type !== "string") return false;
   const tipo = n.type;
   if (Object.keys(n).some((k) => !CHAVES.has(k))) return false;
   if (!(FILHOS[pai] ?? []).includes(tipo)) return false;
-  if (tipo === "text") {
-    if (typeof n.text !== "string" || n.text === "" || "content" in n || "attrs" in n) return false;
-    if ("marks" in n) {
-      if (!Array.isArray(n.marks)) return false;
-      return n.marks.every((m) => objeto(m) && typeof m.type === "string" && MARCAS.has(m.type) && Object.keys(m).every((k) => k === "type"));
-    }
-    return true;
+  // Marcas simples no texto e na quebra de linha (o editor marca a quebra quando a seleção passa por ela).
+  if ("marks" in n) {
+    if ((tipo !== "text" && tipo !== "hardBreak") || !Array.isArray(n.marks)) return false;
+    if (!n.marks.every((m) => objeto(m) && typeof m.type === "string" && MARCAS.has(m.type) && Object.keys(m).every((k) => k === "type"))) return false;
   }
-  if ("text" in n || "marks" in n) return false;
+  if (tipo === "text") return typeof n.text === "string" && n.text !== "" && !("content" in n) && !("attrs" in n);
+  if ("text" in n) return false;
   const attrs = n.attrs ?? {};
   if (!objeto(attrs)) return false;
   const chaves = Object.keys(attrs);
@@ -95,12 +95,12 @@ function noValido(n: unknown, pai: string, profundidade: number): boolean {
   } else if (chaves.length) {
     return false;
   }
-  if ("content" in n) {
-    if (!Array.isArray(n.content)) return false;
-    if ((tipo === "hardBreak" || tipo === "horizontalRule") && n.content.length) return false;
-    return n.content.every((f) => noValido(f, tipo, profundidade + 1));
-  }
-  return true;
+  const filhos = n.content ?? [];
+  if (!Array.isArray(filhos)) return false;
+  if ((tipo === "hardBreak" || tipo === "horizontalRule") && filhos.length) return false;
+  if (COM_FILHOS.has(tipo) && !filhos.length) return false;
+  if (tipo === "listItem" && !(objeto(filhos[0]) && filhos[0].type === "paragraph")) return false;
+  return filhos.every((f) => noValido(f, tipo, profundidade + 1));
 }
 
 /** Mesma regra do banco: só a estrutura que o editor do Liame produz. Nunca lança erro. */
@@ -196,26 +196,41 @@ export const MAXIMO_TEXTO = 100000;
 
 /**
  * Troca as linhas do topo (cabeçalho do ofício: "Área destinatária:", "Processo no órgão:") na
- * formatação, sem mexer no resto (auditoria do PR #33, I2). O topo são os parágrafos simples do
- * começo com esses rótulos e o parágrafo vazio que os separa do corpo, como em separarCabecalho.
- * Devolve null se o topo não for só parágrafos de texto simples (aí não dá para trocar com segurança).
+ * formatação, sem mexer no resto (auditoria do PR #33, I2). As linhas do topo são reconhecidas pelo
+ * texto que mostram, com ou sem negrito, itálico ou sublinhado. Linha que não mudou fica como estava
+ * (com a formatação dela); linha trocada mantém as marcas da linha que substitui, quando elas são as
+ * mesmas no texto todo. O parágrafo vazio que separa o topo do corpo também fica.
+ * Devolve null se o topo não for só parágrafos de texto (aí não dá para trocar com segurança).
  */
 export function trocarTopo(c: ConteudoDocumento, rotulos: string[], novas: string[]): ConteudoDocumento | null {
   const blocos = c.content ?? [];
-  const textoSimples = (n: JSONContent) =>
-    n.type === "paragraph" && (n.content ?? []).every((t) => t.type === "text" && !(t.marks ?? []).length)
-      ? (n.content ?? []).map((t) => t.text ?? "").join("")
-      : null;
+  const textoDoParagrafo = (n: JSONContent) =>
+    n.type === "paragraph" && (n.content ?? []).every((t) => t.type === "text") ? (n.content ?? []).map((t) => t.text ?? "").join("") : null;
   let i = 0;
   while (i < blocos.length) {
-    const t = textoSimples(blocos[i]!);
+    const t = textoDoParagrafo(blocos[i]!);
     if (t === null || !rotulos.some((r) => t.startsWith(r))) break;
     i++;
   }
-  if (i > 0 && blocos[i] && textoSimples(blocos[i]!) === "") i++;
-  const paragrafo = (t: string): JSONContent => (t ? { type: "paragraph", content: [{ type: "text", text: t }] } : { type: "paragraph" });
-  const topo = novas.length ? [...novas.map(paragrafo), paragrafo("")] : [];
-  const resto = blocos.slice(i);
-  const content = [...topo, ...resto];
-  return { ...c, content: content.length ? content : [paragrafo("")] };
+  const antigas = blocos.slice(0, i);
+  const separador = i > 0 && blocos[i] && textoDoParagrafo(blocos[i]!) === "" ? blocos[i]! : null;
+  if (separador) i++;
+  const marcasDe = (n: JSONContent | undefined) => {
+    const ts = n?.content ?? [];
+    const m = JSON.stringify(ts[0]?.marks ?? []);
+    return ts.length && ts.every((t) => JSON.stringify(t.marks ?? []) === m) ? ts[0]!.marks : undefined;
+  };
+  const usadas = new Set<number>();
+  const linha = (t: string, pos: number): JSONContent => {
+    const igual = antigas.findIndex((n, k) => !usadas.has(k) && textoDoParagrafo(n) === t);
+    if (igual >= 0) {
+      usadas.add(igual);
+      return antigas[igual]!;
+    }
+    const marcas = marcasDe(antigas[pos]);
+    return { type: "paragraph", content: [{ type: "text", text: t, ...(marcas?.length ? { marks: marcas } : {}) }] };
+  };
+  const topo = novas.length ? [...novas.map(linha), separador ?? { type: "paragraph" }] : [];
+  const content = [...topo, ...blocos.slice(i)];
+  return { ...c, content: content.length ? content : [{ type: "paragraph" }] };
 }
