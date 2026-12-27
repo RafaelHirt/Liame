@@ -57,6 +57,81 @@ html[data-tema="escuro"] {
   --color-info-suave: #1a2a40;
   --color-sobre-forte: #0f1d1a;
 }
+/* Paletas (Figma etapa 2, Aparência): Verde é o padrão (sem atributo). Cada paleta troca só a cor
+   de destaque e a lateral, no claro e no escuro; prazos, alertas e erros mantêm as cores de sempre. */
+html[data-paleta="branco"] {
+  --color-papel: #ffffff;
+  --color-linha-2: #f3f5f6;
+  --color-marca: #2f5d62;
+  --color-marca-escura: #234548;
+  --color-marca-suave: #e6eff0;
+  --color-lateral: #24303a;
+}
+html[data-paleta="cinza"] {
+  --color-marca: #3d4a52;
+  --color-marca-escura: #2a343a;
+  --color-marca-suave: #e7eaec;
+  --color-lateral: #1f2529;
+}
+html[data-paleta="azul"] {
+  --color-marca: #1f5fa8;
+  --color-marca-escura: #174a85;
+  --color-marca-suave: #e4eefa;
+  --color-lateral: #0f2240;
+}
+html[data-paleta="rosa"] {
+  --color-marca: #b0346b;
+  --color-marca-escura: #8c2854;
+  --color-marca-suave: #fbe6ef;
+  --color-lateral: #3a1426;
+}
+html[data-paleta="roxo"] {
+  --color-marca: #6a3fa0;
+  --color-marca-escura: #53307f;
+  --color-marca-suave: #efe7f8;
+  --color-lateral: #22163a;
+}
+html[data-tema="escuro"][data-paleta="branco"] {
+  --color-papel: #14191c;
+  --color-cartao: #1b2226;
+  --color-linha: #2f3a40;
+  --color-linha-2: #222a2f;
+  --color-marca: #6fa9ae;
+  --color-marca-escura: #b5dade;
+  --color-marca-suave: #1f3436;
+  --color-lateral: #0e1215;
+}
+html[data-tema="escuro"][data-paleta="cinza"] {
+  --color-marca: #9aa7b0;
+  --color-marca-escura: #d3dade;
+  --color-marca-suave: #262d32;
+  --color-lateral: #111518;
+}
+html[data-tema="escuro"][data-paleta="azul"] {
+  --color-marca: #5b97dc;
+  --color-marca-escura: #a9cbf3;
+  --color-marca-suave: #16294a;
+  --color-lateral: #0a1628;
+}
+html[data-tema="escuro"][data-paleta="rosa"] {
+  --color-marca: #e0679c;
+  --color-marca-escura: #f5b8d2;
+  --color-marca-suave: #3d1a2b;
+  --color-lateral: #200b16;
+}
+html[data-tema="escuro"][data-paleta="roxo"] {
+  --color-marca: #a783dc;
+  --color-marca-escura: #d2bdf0;
+  --color-marca-suave: #2a1f45;
+  --color-lateral: #150f24;
+}
+
+/* Escala (Figma etapa 2): muda só a exibição (tudo em rem), nunca a formatação gravada. */
+html[data-escala="85"] { font-size: 85%; }
+html[data-escala="90"] { font-size: 90%; }
+html[data-escala="110"] { font-size: 110%; }
+html[data-escala="125"] { font-size: 125%; }
+
 html[data-tema="escuro"] .bg-white {
   background-color: var(--color-cartao);
 }
@@ -65,7 +140,7 @@ body {
   background: var(--color-papel);
   color: var(--color-tinta);
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: 0.9375rem; /* 15px na escala 100% */
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
@@ -76,8 +151,13 @@ body {
 }
 
 @media print {
-  /* Impressão sempre clara, mesmo no modo escuro: todos os nomes de cor voltam ao padrão. */
-  html[data-tema="escuro"] {
+  html[data-escala] {
+    font-size: 100%;
+  }
+  /* Impressão sempre clara e na paleta padrão, mesmo no modo escuro: todos os nomes de cor voltam ao padrão. */
+  html[data-tema="escuro"],
+  html[data-paleta],
+  html[data-tema="escuro"][data-paleta] {
     color-scheme: light;
     --color-tinta: #172c27;
     --color-tinta-2: #2f453f;

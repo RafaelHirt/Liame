@@ -137,17 +137,112 @@ test("endereço antigo ?ver=meus&prazo=vencidos: recebidos e gerados da pessoa; 
   }
 });
 
-test("modo escuro: botão no topo, fica guardado no navegador e volta ao claro", async ({ page }) => {
+test("aparência: modo, paleta e escala ficam guardados no navegador; automático segue o sistema", async ({ page }) => {
   await entrar(page, "juliana@hmtj.liame.test");
   const html = page.locator("html");
   await expect(html).not.toHaveAttribute("data-tema", "escuro");
-  await visivel(page, "botao-tema").click();
+  const painel = async () => {
+    if (!(await page.getByRole("dialog", { name: "Aparência" }).isVisible())) await visivel(page, "botao-tema").click();
+    return page.getByRole("dialog", { name: "Aparência" });
+  };
+  await (await painel()).getByText("Escuro", { exact: true }).click();
   await expect(html).toHaveAttribute("data-tema", "escuro");
-  await expect(visivel(page, "botao-tema")).toHaveAttribute("aria-pressed", "true");
+  await (await painel()).getByText("Azul", { exact: true }).click();
+  await expect(html).toHaveAttribute("data-paleta", "azul");
+  await (await painel()).getByLabel("Escala").selectOption("110");
+  await expect(html).toHaveAttribute("data-escala", "110");
+  await page.screenshot({ path: "test-results/telas/60-aparencia-escuro-azul-110.png" });
   await page.reload();
   await expect(html).toHaveAttribute("data-tema", "escuro");
-  await visivel(page, "botao-tema").click();
+  await expect(html).toHaveAttribute("data-paleta", "azul");
+  await expect(html).toHaveAttribute("data-escala", "110");
+
+  // Automático: claro com o sistema claro, escuro com o sistema escuro.
+  await page.emulateMedia({ colorScheme: "light" });
+  await (await painel()).getByText("Automático", { exact: true }).click();
   await expect(html).not.toHaveAttribute("data-tema", "escuro");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(html).toHaveAttribute("data-tema", "escuro");
+
+  // Volta ao padrão: claro, verde, 100%.
+  await (await painel()).getByText("Claro", { exact: true }).click();
+  await (await painel()).getByText("Verde", { exact: true }).click();
+  await (await painel()).getByLabel("Escala").selectOption("100");
+  await expect(html).not.toHaveAttribute("data-tema", "escuro");
+  await expect(html).not.toHaveAttribute("data-paleta", /./);
+  await expect(html).not.toHaveAttribute("data-escala", /./);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Aparência" })).toHaveCount(0);
+});
+
+test("aparência: outra aba acompanha, a impressão volta ao padrão e o painel cabe no celular com 125%", async ({ page, context }) => {
+  await entrar(page, "juliana@hmtj.liame.test");
+  const outra = await context.newPage();
+  await outra.goto("/");
+  const painel = async () => {
+    if (!(await page.getByRole("dialog", { name: "Aparência" }).isVisible())) await visivel(page, "botao-tema").click();
+    return page.getByRole("dialog", { name: "Aparência" });
+  };
+  await (await painel()).getByText("Escuro", { exact: true }).click();
+  await (await painel()).getByText("Roxo", { exact: true }).click();
+  await (await painel()).getByLabel("Escala").selectOption("125");
+  // I3: a outra aba muda as cores, não só o painel.
+  await expect(outra.locator("html")).toHaveAttribute("data-paleta", "roxo");
+  await expect(outra.locator("html")).toHaveAttribute("data-tema", "escuro");
+  await expect(outra.locator("html")).toHaveAttribute("data-escala", "125");
+  await outra.close();
+
+  // S3: na impressão, cores e tamanho do padrão.
+  const padrao = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-marca").trim());
+  await page.emulateMedia({ media: "print" });
+  const impresso = await page.evaluate(() => ({
+    fonte: getComputedStyle(document.documentElement).fontSize,
+    marca: getComputedStyle(document.documentElement).getPropertyValue("--color-marca").trim(),
+    fundo: getComputedStyle(document.body).backgroundColor,
+  }));
+  expect(impresso.fonte).toBe("16px");
+  expect(impresso.marca).not.toBe(padrao);
+  expect(impresso.marca.toLowerCase()).toBe("#117467");
+  expect(impresso.fundo).not.toBe("rgb(0, 0, 0)");
+  await page.emulateMedia({ media: "screen" });
+
+  // I1 e I2: no celular, botão com nome e painel inteiro dentro da tela.
+  for (const largura of [320, 360, 390]) {
+    await page.setViewportSize({ width: largura, height: 700 });
+    const botao = visivel(page, "botao-tema");
+    await expect(botao).toHaveAccessibleName("Aparência");
+    const dialogo = await painel();
+    const caixa = (await dialogo.boundingBox())!;
+    expect(caixa.x).toBeGreaterThanOrEqual(0);
+    expect(caixa.x + caixa.width).toBeLessThanOrEqual(largura);
+    expect(caixa.y + caixa.height).toBeLessThanOrEqual(700);
+    // Cada opção cabe no próprio botão, e tocar no fim do nome escolhe aquela opção (I1 da reauditoria).
+    const opcoes = dialogo.locator("label:has(input[type=radio])");
+    const n = await opcoes.count();
+    const caixas = [];
+    for (let i = 0; i < n; i++) {
+      const o = opcoes.nth(i);
+      expect(await o.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      caixas.push((await o.boundingBox())!);
+    }
+    for (let i = 0; i < caixas.length; i++)
+      for (let j = i + 1; j < caixas.length; j++) {
+        const [a, b] = [caixas[i], caixas[j]];
+        const sobrepoe = a.x < b.x + b.width - 1 && b.x < a.x + a.width - 1 && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1;
+        expect(sobrepoe).toBe(false);
+      }
+    for (const nome of ["Branco", "Cinza escuro", "Automático", "Roxo"]) {
+      const alvo = dialogo.getByText(nome, { exact: true });
+      const r = (await alvo.boundingBox())!;
+      await page.mouse.click(r.x + r.width - 2, r.y + r.height / 2);
+      await expect(dialogo.locator("label", { hasText: nome }).locator("input")).toBeChecked();
+    }
+    await page.keyboard.press("Escape");
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await (await painel()).getByText("Claro", { exact: true }).click();
+  await (await painel()).getByText("Verde", { exact: true }).click();
+  await (await painel()).getByLabel("Escala").selectOption("100");
 });
 
 test("ofício ao ente: área destinatária e processo no órgão vão para o topo do texto, sem duplicar", async ({ page }) => {

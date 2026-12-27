@@ -55,7 +55,41 @@ describe("tema: contraste WCAG AA", () => {
     expect(contraste(noEscuro(frente), noEscuro(fundo))).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("texto base de 15 px", () => {
-    expect(css).toMatch(/body\s*{[^}]*font-size:\s*15px/);
+  it("texto base de 15 px na escala 100% (em rem, para a escala da Aparência valer)", () => {
+    expect(css).toMatch(/body\s*{[^}]*font-size:\s*0\.9375rem/);
+  });
+});
+
+// Paletas da Aparência (Figma etapa 2): cada uma sobrescreve só algumas cores; o resto vem do
+// claro (ou do escuro). Os pares que usam a cor de destaque precisam de AA em todas.
+const bloco = (seletor: string) => {
+  const i = css.indexOf(`${seletor} {`);
+  if (i < 0) throw new Error(`bloco ${seletor} ausente`);
+  return css.slice(i, css.indexOf("}", i));
+};
+const comBase = (base: (n: string) => string, extra: string) => (nome: string) => {
+  const m = extra.match(new RegExp(`--color-${nome}:\\s*(#[0-9a-f]{6})`, "i"));
+  return m ? m[1]! : base(nome);
+};
+describe.each(["branco", "cinza", "azul", "rosa", "roxo"])("paleta %s: contraste WCAG AA", (paleta) => {
+  const claro = comBase(cor, bloco(`html[data-paleta="${paleta}"]`));
+  const noEscuro = comBase(corEm(escuro), bloco(`html[data-tema="escuro"][data-paleta="${paleta}"]`));
+  it.each([
+    ["marca", "cartao"],
+    ["marca", "papel"],
+    ["marca-escura", "marca-suave"],
+    ["marca-escura", "cartao"],
+    ["sobre-forte", "marca"],
+    ["sobre-forte", "marca-escura"],
+    ["tinta", "papel"],
+    ["apagado", "papel"],
+    ["apagado", "linha-2"],
+  ])("%s sobre %s, no claro e no escuro", (frente, fundo) => {
+    expect(contraste(claro(frente), claro(fundo))).toBeGreaterThanOrEqual(4.5);
+    expect(contraste(noEscuro(frente), noEscuro(fundo))).toBeGreaterThanOrEqual(4.5);
+  });
+  it("lateral escura o bastante para o texto branco do menu", () => {
+    expect(contraste("#ffffff", claro("lateral"))).toBeGreaterThanOrEqual(7);
+    expect(contraste("#ffffff", noEscuro("lateral"))).toBeGreaterThanOrEqual(7);
   });
 });

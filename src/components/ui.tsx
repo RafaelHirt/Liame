@@ -27,7 +27,7 @@ export function Cabecalho({ titulo, descricao, contexto }: {
   return (
     <div className="mb-8">
       {contexto && <p className="mb-1 font-mono text-xs uppercase tracking-wider text-apagado">{contexto}</p>}
-      <h1 className="text-[27px] leading-[1.15] font-extrabold tracking-[-.04em] sm:text-[34px]">{titulo}</h1>
+      <h1 className="text-[1.6875rem] leading-[1.15] font-extrabold tracking-[-.04em] sm:text-[2.125rem]">{titulo}</h1>
       {descricao && <p className="mt-1 max-w-2xl text-apagado">{descricao}</p>}
     </div>
   );
@@ -50,7 +50,7 @@ export function Selo({ tom = "neutro", children }: { tom?: Tom; children: ReactN
   );
 }
 
-const estiloCaminho = "rounded-md border border-linha bg-papel px-1.5 py-0.5 font-mono text-[12px] text-tinta-2";
+const estiloCaminho = "rounded-md border border-linha bg-papel px-1.5 py-0.5 font-mono text-[0.75rem] text-tinta-2";
 
 /**
  * Caminho da área (sigla). Com `nome`, mostra o nome da área ao passar o mouse, ao receber foco
@@ -96,7 +96,7 @@ export function Carregando({ texto = "Carregando…" }: { texto?: string }) {
 }
 
 export const estiloCampo =
-  "w-full rounded-lg border border-linha bg-cartao px-3 py-2 text-sm placeholder:text-apagado/70 focus:border-marca focus:outline-none";
+  "w-full rounded-lg border border-linha bg-cartao px-3 py-2 text-sm placeholder:text-apagado focus:border-marca focus:outline-none";
 export const estiloBotao =
   "inline-flex items-center justify-center gap-2 rounded-lg bg-marca px-4 py-2 text-sm font-semibold text-sobre-forte hover:bg-marca-escura disabled:opacity-60";
 export const estiloBotaoSecundario =
