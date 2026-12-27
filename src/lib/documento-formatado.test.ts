@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import casos from "../../tests/fixtures/documento-formatado-casos.json";
+import { mudarCampo, ROTULOS_TOPO, separarCabecalho } from "./cabecalho-oficio";
 import { conteudoDeTexto, conteudoValido, secoes, textoDe, trocarTopo } from "./documento-formatado";
 
 const doc = {
@@ -148,4 +149,50 @@ describe("reauditoria do PR #33", () => {
     expect(t2.content![1]).toEqual(tabela);
     expect(conteudoValido(t2)).toBe(true);
   });
+
+  it("texto e formatação trocam o topo do mesmo jeito: corpo colado (uma quebra) e mistura de Enter e Shift+Enter (I1 da conferência)", () => {
+    const it_ = [{ type: "italic" }];
+    const proc = (n: string) => ({ type: "text", text: `Processo no órgão: incluir no processo nº ${n}` });
+    const campos = { area: "JUR", destino: "existente" as const, numero: "43" };
+    const anterior = { ...campos, numero: "42" };
+    const troca = (c: { type: string; content: unknown[] }) => {
+      const antes = textoDe(c as never);
+      const depois = mudarCampo(antes, "SES", "processo", campos, anterior);
+      const t = trocarTopo(c as never, ROTULOS_TOPO, separarCabecalho(depois).linhas)!;
+      expect(textoDe(t)).toBe(depois);
+      expect(conteudoValido(t)).toBe(true);
+      return { t, depois };
+    };
+    // Cabeçalho e corpo no mesmo parágrafo, com UMA quebra: o corpo continua colado.
+    const colado = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Área destinatária: SES — JUR" }, { type: "hardBreak" }, proc("42"), { type: "hardBreak" }, { type: "text", text: "Corpo em itálico", marks: it_ }],
+        },
+      ],
+    };
+    const a = troca(colado);
+    expect(a.depois).toBe("Área destinatária: SES — JUR\nProcesso no órgão: incluir no processo nº 43\nCorpo em itálico");
+    expect(a.t).toEqual({ ...colado, content: [{ ...colado.content[0], content: [colado.content[0]!.content[0], { type: "hardBreak" }, proc("43"), { type: "hardBreak" }, colado.content[0]!.content[4]] }] });
+    // Corpo em outro parágrafo, sem linha em branco (Enter direto): continua sem linha em branco.
+    const semBranco = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Área destinatária: SES — JUR" }] }, { type: "paragraph", content: [proc("42")] }, { type: "paragraph", content: [{ type: "text", text: "Corpo" }] }] };
+    expect(troca(semBranco).t.content).toHaveLength(3);
+    // Mistura: área com Enter, processo e outra linha de topo com Shift+Enter: os parágrafos ficam como estavam.
+    const mistura = {
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "Área destinatária: SES — JUR" }] },
+        { type: "paragraph", content: [proc("42"), { type: "hardBreak" }, { type: "text", text: "Processo no órgão: ver também o nº 7" }] },
+        { type: "paragraph" },
+        { type: "paragraph", content: [{ type: "text", text: "Corpo" }] },
+      ],
+    };
+    const m = troca(mistura);
+    expect(m.t.content![0]).toEqual(mistura.content[0]);
+    expect(m.t.content![1]).toEqual({ type: "paragraph", content: [proc("43"), { type: "hardBreak" }, { type: "text", text: "Processo no órgão: ver também o nº 7" }] });
+    expect(m.t.content!.slice(2)).toEqual(mistura.content.slice(2));
+  });
 });
+

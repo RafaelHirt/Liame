@@ -249,6 +249,9 @@ test("ofício de resposta formatado, do começo à conclusão: cabeçalho em neg
   await expect(doc).toContainText("incluir no processo nº 44");
   await expect(doc).not.toContainText("nº 43");
   await expect(doc.locator("strong", { hasText: "Área destinatária" })).toBeVisible();
+  // A linha trocada continua em negrito e o cabeçalho continua em duas linhas com Shift+Enter (S1 da conferência).
+  await expect(doc.locator("strong", { hasText: "incluir no processo nº 44" })).toBeVisible();
+  await expect(doc.locator("p").first().locator("br")).toHaveCount(1);
   await expect(doc.getByRole("heading", { name: "Resposta fictícia" })).toBeVisible();
   await expect(doc.locator("table td", { hasText: "Enviado" })).toBeVisible();
   await expect(doc.locator("strong", { hasText: "Segunda linha em negrito" })).toBeVisible();

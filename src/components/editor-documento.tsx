@@ -4,13 +4,13 @@ import type { Node as NoProsemirror } from "@tiptap/pm/model";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { DocumentoLido } from "@/components/documento-lido";
-import { type ConteudoDocumento, EXTENSOES, secoes } from "@/lib/documento-formatado";
+import { type ConteudoDocumento, EXTENSOES, pendentesDepois, secoes } from "@/lib/documento-formatado";
 
 // Escala da folha (só a tela, como na Aparência).
 const ESCALAS = ["85", "90", "100", "110", "125"] as const;
 
 export type Timbre = { entidade: string; unidade: string | null; area: string };
-export type ResultadoSalvar = { ok: true } | { ok: false; mensagem: string };
+export type ResultadoSalvar = { ok: true } | { ok: false; mensagem: string; incerto?: boolean };
 
 /**
  * Editor de documentos em tela inteira (Figma etapa 2). A escrita acontece na folha; os dados do
@@ -100,11 +100,12 @@ export function EditorDocumento({
     try {
       r = await aoSalvar(json, operacao, pendentes.current);
     } catch {
-      pendentes.current = [...pendentes.current, operacao].slice(-100);
-      r = { ok: false, mensagem: "Não foi possível salvar agora." };
+      r = { ok: false, mensagem: "Não foi possível salvar agora.", incerto: true };
     }
+    // Resultado incerto (a resposta não chegou, ou o servidor perdeu a resposta do banco): esta
+    // tentativa pode ter gravado; o código fica pendente para a próxima (conferência, I2).
+    pendentes.current = pendentesDepois(pendentes.current, operacao, r);
     if (r.ok) {
-      pendentes.current = [];
       setSalvo(instantaneo);
       setSituacao({ tipo: "ok", texto: "Salvo." });
     } else {

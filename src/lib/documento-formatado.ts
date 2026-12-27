@@ -246,8 +246,10 @@ export function trocarTopo(c: ConteudoDocumento, rotulos: string[], novas: strin
     const content = ls.flatMap((l, k) => (k < ls.length - 1 ? [...l.nos, l.quebra ?? { type: "hardBreak" }] : l.nos));
     return content.length ? { type: "paragraph", content } : { type: "paragraph" };
   };
+  // Linhas do topo e o formato original: quantas linhas havia em cada parágrafo (Enter separa
+  // parágrafos, Shift+Enter separa linhas dentro de um). O formato é mantido na troca.
   const antigas: Linha[] = [];
-  let juntas = false;
+  const grupos: number[] = [];
   let resto: Linha[] | null = null;
   let i = 0;
   while (i < blocos.length) {
@@ -256,8 +258,8 @@ export function trocarTopo(c: ConteudoDocumento, rotulos: string[], novas: strin
     let k = 0;
     while (k < ls.length && rotulos.some((r) => textoLinha(ls[k]!).startsWith(r))) k++;
     if (k === 0) break;
-    if (ls.length > 1) juntas = true;
     antigas.push(...ls.slice(0, k));
+    grupos.push(k);
     i++;
     if (k < ls.length) {
       resto = ls.slice(k);
@@ -267,6 +269,9 @@ export function trocarTopo(c: ConteudoDocumento, rotulos: string[], novas: strin
   const proximo = !resto && i > 0 && blocos[i] ? linhasDe(blocos[i]!) : null;
   const separador = proximo && proximo.length === 1 && textoLinha(proximo[0]!) === "" ? blocos[i]! : null;
   if (separador) i++;
+  // Sem topo antes: o topo novo ganha a linha em branco; com topo, a separação original fica
+  // (linha em branco, nenhuma, ou o resto do mesmo parágrafo) — I1 da conferência.
+  const comSeparador = separador ?? (antigas.length || resto ? null : { type: "paragraph" });
   const marcasDe = (l: Linha | undefined) => {
     const ts = l?.nos ?? [];
     const m = JSON.stringify(ts[0]?.marks ?? []);
@@ -284,10 +289,33 @@ export function trocarTopo(c: ConteudoDocumento, rotulos: string[], novas: strin
     return { nos: t ? [{ type: "text", text: t, ...(marcas?.length ? { marks: marcas } : {}) }] : [], quebra };
   };
   const linhas = novas.map(linha);
-  let topo: JSONContent[];
-  if (!linhas.length) topo = resto ? [paragrafo(resto)] : [];
-  else if (juntas) topo = resto ? [paragrafo([...linhas, ...resto])] : [paragrafo(linhas), separador ?? { type: "paragraph" }];
-  else topo = [...linhas.map((l) => paragrafo([l])), separador ?? { type: "paragraph" }];
+  // Distribui as linhas novas nos parágrafos originais, na ordem; linhas a mais vão no último.
+  const tamanhos = grupos.length ? [...grupos] : [1];
+  const partes: Linha[][] = [];
+  let pos = 0;
+  tamanhos.forEach((n, g) => {
+    const ate = g === tamanhos.length - 1 ? linhas.length : Math.min(linhas.length, pos + n);
+    if (grupos.length === 0) {
+      for (let k = pos; k < ate; k++) partes.push([linhas[k]!]);
+    } else if (ate > pos) partes.push(linhas.slice(pos, ate));
+    pos = Math.max(pos, ate);
+  });
+  if (resto) {
+    if (partes.length) partes[partes.length - 1] = [...partes[partes.length - 1]!, ...resto];
+    else partes.push(resto);
+  }
+  const topo: JSONContent[] = partes.map(paragrafo);
+  if (linhas.length && comSeparador) topo.push(comSeparador);
   const content = [...topo, ...blocos.slice(i)];
   return { ...c, content: content.length ? content : [{ type: "paragraph" }] };
 }
+
+/**
+ * Códigos de tentativas de salvar cujo resultado é incerto (o banco pode ter gravado). Sucesso
+ * limpa a lista; recusa definitiva a mantém; resultado incerto acrescenta a tentativa (até 100).
+ */
+export function pendentesDepois(pendentes: string[], operacao: string, r: { ok: boolean; incerto?: boolean }): string[] {
+  if (r.ok) return [];
+  return r.incerto ? [...pendentes, operacao].slice(-100) : pendentes;
+}
+

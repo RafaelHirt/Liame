@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { EstadoForm } from "@/components/formulario";
 import { perfisAtuantes } from "@/lib/atuacao";
 import { mensagemDoEnvio, type ResultadoEnvio } from "@/lib/envio";
-import { mensagemDeErro, mensagemJaAtribuido } from "@/lib/erros";
+import { falhaIncerta, mensagemDeErro, mensagemJaAtribuido } from "@/lib/erros";
 import { AVISO_ENTIDADE_TROCADA, perfilDeOutraEntidade } from "@/lib/entidade-do-formulario";
 import { conteudoValido, MAXIMO_TEXTO, textoDe } from "@/lib/documento-formatado";
 import { obterSessao } from "@/lib/sessao";
@@ -249,7 +249,7 @@ export async function salvarMinutaFormatada(entrada: {
   /** Código desta tentativa e das tentativas cuja resposta se perdeu (conexão). */
   operacao?: string;
   pendentes?: string[];
-}): Promise<{ ok: true; id: string; versao: number; texto: string } | { ok: false; mensagem: string }> {
+}): Promise<ResultadoGravacao> {
   const dados = new FormData();
   dados.set("perfil_id", entrada.perfil_id);
   dados.set("processo_id", entrada.processo_id);
@@ -273,6 +273,8 @@ export async function salvarMinutaFormatada(entrada: {
 }
 
 type Cliente = NonNullable<Awaited<ReturnType<typeof preparar>>["supabase"]>;
+/** incerto: a falha foi de comunicação com o banco; a gravação pode ter acontecido (conferência, I2). */
+type ResultadoGravacao = { ok: true; id: string; versao: number; texto: string } | { ok: false; mensagem: string; incerto?: boolean };
 
 /**
  * Grava a minuta com a formatação. O texto simples é derivado no banco (auditoria do PR #33, B1):
@@ -290,7 +292,7 @@ async function gravarFormatada(
   modelo: string | null,
   operacao: string | null = null,
   pendentes: string[] = [],
-): Promise<{ ok: true; id: string; versao: number; texto: string } | { ok: false; mensagem: string }> {
+): Promise<ResultadoGravacao> {
   let conteudo: unknown = null;
   try {
     conteudo = typeof bruto === "string" && bruto.length <= 1_000_000 ? JSON.parse(bruto) : null;
@@ -314,7 +316,10 @@ async function gravarFormatada(
     p_operacao: operacao,
     p_pendentes: pendentes.length ? pendentes : null,
   });
-  if (error) return { ok: false, mensagem: mensagemDeErro(error) };
+  // Recusa do banco vem com código (regra, versão, permissão): nada foi gravado. Sem código, a falha
+  // foi no caminho (rede, tempo esgotado, servidor intermediário) e a gravação pode ter acontecido:
+  // o editor guarda o código desta tentativa como pendente, como quando a resposta não chega.
+  if (error) return { ok: false, mensagem: mensagemDeErro(error), ...(falhaIncerta(error) ? { incerto: true } : {}) };
   const salvo = data as { id: string; versao: number; texto: string };
   return { ok: true, id: salvo.id, versao: salvo.versao, texto: salvo.texto };
 }

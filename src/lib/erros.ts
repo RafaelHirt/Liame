@@ -161,6 +161,16 @@ export function mensagemTemaRepetido(erro: ErroBanco): string {
 }
 
 /** Traduz erros do Postgres/PostgREST para mensagens em português, sem expor detalhes internos. */
+/**
+ * Falha cujo resultado é incerto: sem código do banco, ela aconteceu no caminho (rede, tempo
+ * esgotado, servidor intermediário) e a gravação pode ter sido feita. Recusas do banco (regra,
+ * versão, permissão) sempre têm código: nada foi gravado. O cliente do Supabase devolve a falha de
+ * rede como resultado, sem lançar erro (conferência do PR #33, I2).
+ */
+export function falhaIncerta(erro: ErroBanco): boolean {
+  return !erro?.code;
+}
+
 export function mensagemDeErro(erro: ErroBanco): string {
   if (erro?.hint && POR_MOTIVO[erro.hint]) return POR_MOTIVO[erro.hint]!;
   switch (erro?.code) {
