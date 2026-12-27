@@ -121,3 +121,36 @@ Só lógica. O visual do Liame tem padrão próprio.
 - **Acompanhamento especial:** a unidade continua vendo um processo que já saiu dela. Não fica no
   histórico do processo.
 - **Blocos internos:** agrupam processos, visíveis só para a unidade.
+
+## 12. Interface do SEI 4 (manuais lidos em 24/12/2026)
+
+Fontes: *Manual Básico do Usuário Interno* da Fiocruz (SEI 4, com prints de telas), *Guia Rápido
+SEI 4.0* da Previc e *Novidades das versões 4.0 e 4.1* da UFC. Só estrutura e fluxo.
+
+- **Tela do processo:** árvore à esquerda (número do processo e documentos em ordem de inclusão,
+  pastas automáticas a cada 20 itens, sempre mostrando os últimos; abaixo, Consultar Andamento e
+  Processos Relacionados). Barra de ícones no topo da direita e o conteúdo selecionado embaixo.
+  No 4.1 as ferramentas continuam visíveis com um documento selecionado, e "Incluir Documento"
+  aparece também nas ações do documento. Protocolos já lidos ficam marcados em azul.
+- **Árvore:** cada nó mostra "Tipo + número + nome na árvore"; a unidade geradora aparece em
+  destaque ao lado. Filtro "Linha direta" mostra só documentos de unidades que trocaram o processo
+  diretamente com a atual. Botão para copiar o número do processo ou do documento.
+- **Gerar documento:** 1) escolher o tipo (os mais usados em destaque, os demais por um ícone);
+  2) Texto inicial (Documento modelo, Texto padrão ou Nenhum), Descrição, Nome na árvore,
+  Interessados, Destinatário, Classificação, Observações, Nível de acesso. Salvar insere na árvore
+  e abre para edição e assinatura.
+- **Editor:** só a unidade geradora edita. Estilos pré-definidos, imagens, links, autotextos.
+- **Minuta:** documento não assinado é minuta (só a unidade vê, edita e exclui). Assinado e ainda
+  não visto por outra unidade continua minuta ("caneta amarela"). Visto por outra unidade ou
+  processo enviado: deixa de ser minuta, não se edita nem exclui, só se cancela com motivo.
+- **Documento externo:** tipo, data, número, nome na árvore, formato (nato-digital ou
+  digitalizado, com tipo de conferência), remetente, interessados, nível de acesso e arquivo
+  (PDF preferencial, abre no navegador).
+- **Enviar processo:** campo Unidades com busca e "Mostrar unidades por onde tramitou"; Manter
+  processo aberto na unidade atual; Remover anotação; Enviar e-mail de notificação; Retorno
+  programado em data certa ou prazo em dias (úteis ou corridos). No 4.0 há também reabertura
+  programada ao enviar ou concluir.
+- **Controle de Processos:** Recebidos à esquerda e Gerados à direita; vermelho = não acessado,
+  preto = acessado pela unidade, azul = acessado na minha sessão; atribuição entre parênteses;
+  ícones de retorno programado, anotação, marcador e controle de prazo; ações em lote. Filtros por
+  marcador e por tipo de processo. O 4.1 tem um Painel de Controle em cartões, configurável.
