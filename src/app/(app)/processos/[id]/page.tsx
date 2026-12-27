@@ -92,8 +92,8 @@ async function Documento({ processoId, doc, perfilId, nup, numero, assunto }: {
         {aberto.conteudo ? <DocumentoLido conteudo={aberto.conteudo} texto={aberto.texto} /> : aberto.texto}
       </div>
       <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-linha pt-3 text-sm text-apagado">
-        <span>
-          <strong className="font-mono text-tinta">{nup}</strong> · Documento {numero}
+        <span data-testid="rodape-documento">
+          Processo nº <strong className="font-mono text-tinta">{nup}</strong> · Documento nº {numero}
         </span>
         <span className="text-xs">Seu acesso a este documento foi registrado.</span>
       </div>
@@ -250,13 +250,18 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
           ← {rotuloVolta(volta)}
         </Link>
         <span aria-hidden>›</span>
-        <span className="font-semibold text-tinta" aria-current="page">{p.nup}</span>
+        <span className="font-semibold text-tinta" aria-current="page">{p.numero}</span>
       </nav>
 
       <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
           <div className="mb-2.5 flex flex-wrap items-center gap-2.5">
-            <span className="font-mono text-sm font-bold text-marca" data-testid="nup">{p.nup}</span>
+            <span className="font-mono text-sm font-bold text-marca" data-testid="nup">{p.numero}</span>
+            {p.numero_ente && (
+              <span className="font-mono text-xs text-apagado" data-testid="nup-liame" title="Número interno do Liame">
+                {p.nup}
+              </span>
+            )}
             <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-bold ${sit.tom === "neutro" ? "bg-linha-2 text-tinta-2" : sit.tom === "marca" ? "bg-marca-suave text-marca-escura" : sit.tom === "alerta" ? "bg-alerta-suave text-alerta" : sit.tom === "perigo" ? "bg-perigo-suave text-perigo" : "bg-info-suave text-info"}`}>
               <span className={`size-1.5 rounded-full ${DOT[sit.tom] ?? "bg-marca"}`} />
               {sit.rotulo}
@@ -301,18 +306,24 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
         ) : (
           <dl className="grid gap-y-3 px-4 py-3.5 sm:grid-cols-2 sm:px-0 xl:grid-cols-[1.05fr_1.5fr_1fr_1fr] xl:divide-x xl:divide-linha">
             <div className="min-w-0 sm:px-4">
-              <dt className={rotuloDado}>Prazo do órgão</dt>
+              <dt className={rotuloDado}>{p.orgao_sigla ? "Prazo do órgão" : "Prazo"}</dt>
               <dd className="text-sm font-bold" data-testid="prazo-orgao">
-                <span className="flex flex-wrap items-center gap-2">
-                  <span>{formatarDia(p.prazo)}</span>
-                  <span className={`inline-flex w-fit items-center rounded-md px-2 py-1 text-xs font-bold ${CHIP[prazoOrgao.tom]}`}>{prazoOrgao.texto}</span>
-                </span>
-                <span className="mt-1 block text-xs font-medium text-apagado">{rotuloPrazo(p.prazo_tipo, p.prazo_dias)}</span>
+                {p.prazo ? (
+                  <>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span>{formatarDia(p.prazo)}</span>
+                      <span className={`inline-flex w-fit items-center rounded-md px-2 py-1 text-xs font-bold ${CHIP[prazoOrgao.tom]}`}>{prazoOrgao.texto}</span>
+                    </span>
+                    <span className="mt-1 block text-xs font-medium text-apagado">{rotuloPrazo(p.prazo_tipo, p.prazo_dias)}</span>
+                  </>
+                ) : (
+                  <span className="text-apagado">Sem prazo</span>
+                )}
               </dd>
             </div>
             <div className="min-w-0 sm:px-4">
-              <dt className={rotuloDado}>Órgão de origem</dt>
-              <dd className="text-sm font-bold wrap-anywhere">{p.orgao_sigla}</dd>
+              <dt className={rotuloDado}>Origem</dt>
+              <dd className="text-sm font-bold wrap-anywhere" data-testid="origem">{p.orgao_sigla ?? "Processo interno"}</dd>
             </div>
             <div className="min-w-0 sm:px-4">
               <dt className={rotuloDado}>Área atual</dt>
@@ -407,7 +418,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
           caminhoAtual={caminhoAtual}
           timbre={{ entidade: s.entidade.nome, unidade: unidades.find((u) => u.id === p.unidade_id)?.nome ?? null, area: caminhoAtual }}
           dadosDocumento={[
-            { rotulo: "Processo", valor: p.nup },
+            { rotulo: "Processo", valor: p.numero },
             { rotulo: "Assunto do processo", valor: p.assunto },
             { rotulo: "Área autora", valor: caminhoAtual },
           ]}
@@ -432,7 +443,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
           destinos={[...grupos].map(([grupo, lista]) => ({ grupo, areas: lista }))}
           devolverPara={devolver.map((r) => ({ caminho: r.origem_caminho, data: formatarDia(r.data) }))}
           minimoRetorno={somarDias(hoje, 1)}
-          orgao={p.orgao_sigla}
+          orgao={p.orgao_sigla ?? "Ente público"}
           respostaPadrao={respostaPadrao}
           modelosDespacho={(ferramentas?.[6] ?? []).map(({ id, nome, institucional }) => ({ id, nome, institucional }))}
           modelosResposta={(ferramentas?.[7] ?? []).map(({ id, nome, institucional }) => ({ id, nome, institucional }))}
@@ -452,7 +463,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
       {/* A árvore ocupa a coluna inteira e acompanha a rolagem; à direita, documento, andamento e ferramentas. */}
       <div className="grid gap-4 md:grid-cols-[260px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]">
         <div className="md:self-stretch">
-          <ArvoreProcesso nup={p.nup} documentos={documentos} selecionado={raiz ? "raiz" : (docAtual?.id ?? "")} href={(doc) => `${qs({ doc })}#documento`} />
+          <ArvoreProcesso nup={p.numero} documentos={documentos} selecionado={raiz ? "raiz" : (docAtual?.id ?? "")} href={(doc) => `${qs({ doc })}#documento`} />
         </div>
 
         <div className="min-w-0 space-y-4">
@@ -498,7 +509,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
                   </div>
                 ) : docAtual ? (
                   <Suspense key={docAtual.id} fallback={<div className="p-6"><Carregando texto="Abrindo documento…" /></div>}>
-                    <Documento processoId={p.id} doc={docAtual} perfilId={perfil?.id ?? null} nup={p.nup} numero={documentos.indexOf(docAtual) + 1} assunto={p.assunto} />
+                    <Documento processoId={p.id} doc={docAtual} perfilId={perfil?.id ?? null} nup={p.numero} numero={documentos.indexOf(docAtual) + 1} assunto={p.assunto} />
                   </Suspense>
                 ) : (
                   <p className="p-5 text-sm text-apagado">Sem documentos.</p>

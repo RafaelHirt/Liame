@@ -834,3 +834,24 @@ begin
 end $$;
 revoke all on function public.processos_para_juntar(uuid, uuid) from public, anon;
 grant execute on function public.processos_para_juntar(uuid, uuid) to authenticated;
+
+-- Busca exata pelo número (do ente ou LIA), para o protocolo juntar o ofício a um processo que a
+-- sugestão não achou. Só quem trata a Entrada; nunca lista por assunto.
+create function public.buscar_processo_por_numero(p_perfil uuid, p_numero text) returns table (
+  id uuid, nup text, numero_ente text, assunto text)
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_perfil public.perfil := privado.perfil_atuante(p_perfil);
+  v_numero text := upper(btrim(coalesce(p_numero, '')));
+begin
+  if privado.pode_conferir_perfil(v_perfil) is not true then
+    raise exception 'Só o protocolo e a administração juntam ofícios' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
+  end if;
+  return query
+    select p.id, p.nup, p.numero_ente, p.assunto from public.processo p
+    where p.entidade_id = v_perfil.entidade_id and char_length(v_numero) >= 3
+      and (upper(p.numero_ente) = v_numero or p.nup = v_numero)
+    limit 5;
+end $$;
+revoke all on function public.buscar_processo_por_numero(uuid, text) from public, anon;
+grant execute on function public.buscar_processo_por_numero(uuid, text) to authenticated;

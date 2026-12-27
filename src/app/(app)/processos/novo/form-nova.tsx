@@ -26,7 +26,10 @@ type AreaOpcao = {
 export type MensagemOrigem = {
   id: string;
   orgao_id: string | null;
+  /** Sigla do órgão remetente, só para mostrar. */
+  orgao?: string | null;
   numero_documento: string | null;
+  numero_processo_ente?: string | null;
   assunto: string;
   texto: string;
   dia: string;
@@ -42,12 +45,11 @@ const MOTIVO: Record<string, string> = {
 
 const rotuloCampo = "mb-1 block text-xs font-medium uppercase tracking-wide text-apagado";
 
-export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, areas, hoje, temas = [], rotas = [], mensagem, unidadeInicial }: {
+export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, areas, hoje, temas = [], rotas = [], mensagem, unidadeInicial }: {
   acao: (estado: EstadoForm, dados: FormData) => Promise<EstadoForm>;
   perfilId: string;
   minhaArea: string;
   unidades: Opcao[];
-  orgaos: Opcao[];
   areas: AreaOpcao[];
   hoje: string;
   temas?: { id: string; nome: string }[];
@@ -60,8 +62,8 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
   const { estado, pendente, aoEnviar, ref } = useEnvio(acao, { limparNoSucesso: false });
   const inicial = unidadeInicial ?? (unidades.length === 1 ? unidades[0]!.id : "");
   const [unidade, setUnidade] = useState(inicial);
-  const [prazoTipo, setPrazoTipo] = useState<"corridos" | "uteis" | "data_fixa">("corridos");
-  const [recebidoEm, setRecebidoEm] = useState(mensagem?.dia ?? hoje);
+  // Processo interno: prazo opcional (começa sem). Ofício do ente: o prazo vem do ofício.
+  const [prazoTipo, setPrazoTipo] = useState<"sem" | "corridos" | "uteis" | "data_fixa">(mensagem ? "corridos" : "sem");
   const [tema, setTema] = useState("");
   const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
   // Última caixa marcada pela sugestão (não pela pessoa) e a escolha atual de unidade e tema, lidas
@@ -101,48 +103,37 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
       <input type="hidden" name="perfil_id" value={perfilId} />
       {mensagem && <input type="hidden" name="mensagem_id" value={mensagem.id} />}
       <section className="rounded-cartao border border-linha bg-cartao p-5">
-        <h2 className="mb-4 text-[13px] font-semibold uppercase tracking-wide text-tinta-2">Documento recebido</h2>
-        {mensagem && (
-          <p className="mb-4 rounded-lg bg-info-suave px-4 py-3 text-sm text-info" data-testid="origem-mensagem">
-            A partir da mensagem de {mensagem.remetente}. O texto e a data de recebimento são os da mensagem.
+        <h2 className="mb-4 text-[13px] font-semibold uppercase tracking-wide text-tinta-2">{mensagem ? "Ofício recebido" : "Processo"}</h2>
+        {mensagem ? (
+          <dl className="mb-4 grid gap-x-6 gap-y-1 rounded-lg bg-info-suave px-4 py-3 text-sm text-info sm:grid-cols-[auto_1fr]" data-testid="origem-mensagem">
+            <dt className="font-semibold">Remetente</dt>
+            <dd>{mensagem.remetente}{mensagem.orgao ? ` · ${mensagem.orgao}` : ""}</dd>
+            {mensagem.numero_documento && (
+              <>
+                <dt className="font-semibold">Documento</dt>
+                <dd>{mensagem.numero_documento}</dd>
+              </>
+            )}
+            {mensagem.numero_processo_ente && (
+              <>
+                <dt className="font-semibold">Processo no ente</dt>
+                <dd>{mensagem.numero_processo_ente}</dd>
+              </>
+            )}
+            <dt className="font-semibold">Recebido em</dt>
+            <dd>{mensagem.dia.split("-").reverse().join("/")}</dd>
+          </dl>
+        ) : (
+          <p className="mb-4 text-sm text-apagado" data-testid="origem-interna">
+            O processo começa na sua caixa ({minhaArea}). Depois, inclua o primeiro documento e encaminhe.
           </p>
         )}
         <div className="grid gap-4 sm:grid-cols-2">
-          <label>
-            <span className={rotuloCampo}>Órgão de origem</span>
-            <select name="orgao_id" required defaultValue={mensagem?.orgao_id ?? ""} className={estiloCampo}>
-              <option value="" disabled>Escolha</option>
-              {orgaos.map((o) => <option key={o.id} value={o.id}>{o.rotulo}</option>)}
-            </select>
-          </label>
-          <label>
-            <span className={rotuloCampo}>Nº do documento</span>
-            <input
-              name="numero_documento"
-              maxLength={80}
-              defaultValue={mensagem?.numero_documento ?? ""}
-              placeholder="Ofício nº 3.402/2026"
-              className={estiloCampo}
-            />
-          </label>
           <label>
             <span className={rotuloCampo}>Tipo</span>
             <select name="tipo" required defaultValue={TIPOS_DEMANDA[0]} className={estiloCampo}>
               {TIPOS_DEMANDA.map((t) => <option key={t}>{t}</option>)}
             </select>
-          </label>
-          <label>
-            <span className={rotuloCampo}>Recebido em</span>
-            <input
-              type="date"
-              name="recebido_em"
-              required
-              value={recebidoEm}
-              onChange={(e) => setRecebidoEm(e.target.value)}
-              readOnly={!!mensagem}
-              max={hoje}
-              className={estiloCampo}
-            />
           </label>
           <div className="sm:col-span-2">
             <label className="block">
@@ -164,21 +155,15 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
             </p>
           </div>
           <label className="sm:col-span-2">
-            <span className={rotuloCampo}>Objeto (o que o órgão pede)</span>
+            <span className={rotuloCampo}>{mensagem ? "Objeto (o que o órgão pede)" : "Objeto (opcional)"}</span>
             <textarea name="objeto" rows={2} maxLength={2000} aria-describedby="orientacao-dados-pessoais" className={estiloCampo} />
           </label>
-          <label className="sm:col-span-2">
-            <span className={rotuloCampo}>Texto do documento</span>
-            <textarea
-              name="texto"
-              required
-              rows={12}
-              defaultValue={mensagem?.texto}
-              readOnly={!!mensagem}
-              placeholder="Cole aqui o texto do ofício recebido."
-              className={`${estiloCampo} font-mono text-[13px]`}
-            />
-          </label>
+          {mensagem && (
+            <details className="sm:col-span-2">
+              <summary className="cursor-pointer text-sm font-medium text-marca">Ver o texto do ofício</summary>
+              <p className="mt-2 max-h-72 overflow-y-auto whitespace-pre-wrap rounded-lg border border-linha p-3 font-mono text-[13px]">{mensagem.texto}</p>
+            </details>
+          )}
         </div>
       </section>
 
@@ -219,14 +204,19 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
         <fieldset>
           <legend className={rotuloCampo}>Prazo</legend>
           <div className="flex flex-wrap gap-3 text-sm">
-            {([["corridos", "Dias corridos"], ["uteis", "Dias úteis"], ["data_fixa", "Data fixa"]] as const).map(([v, r]) => (
+            {(
+              [...(mensagem ? [] : [["sem", "Sem prazo"]]), ["corridos", "Dias corridos"], ["uteis", "Dias úteis"], ["data_fixa", "Data fixa"]] as [
+                typeof prazoTipo,
+                string,
+              ][]
+            ).map(([v, r]) => (
               <label key={v} className="flex items-center gap-1.5">
                 <input type="radio" name="prazo_tipo" value={v} checked={prazoTipo === v} onChange={() => setPrazoTipo(v)} /> {r}
               </label>
             ))}
           </div>
-          {prazoTipo === "data_fixa" ? (
-            <input type="date" name="prazo_data" required min={recebidoEm || undefined} aria-label="Data final do prazo" className={`${estiloCampo} mt-2`} />
+          {prazoTipo === "sem" ? null : prazoTipo === "data_fixa" ? (
+            <input type="date" name="prazo_data" required min={mensagem ? mensagem.dia : hoje} aria-label="Data final do prazo" className={`${estiloCampo} mt-2`} />
           ) : (
             <input
               type="number"
@@ -240,16 +230,20 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
             />
           )}
           <p className="mt-1 text-xs text-apagado">
-            {prazoTipo === "uteis"
+            {prazoTipo === "sem"
+              ? "Você pode pôr um prazo, se precisar."
+              : prazoTipo === "uteis"
               ? "Conta a partir do dia seguinte ao recebimento, sem fins de semana e feriados."
               : prazoTipo === "corridos"
                 ? "Se o último dia cair em fim de semana ou feriado, passa para o próximo dia útil."
-                : "Use quando o ofício traz a data final. Pode ser anterior a hoje (desde que depois do recebimento): o processo já nasce vencido."}
-            {prazoTipo !== "data_fixa" && " Confira no ofício: o prazo não tem valor padrão."}
+                : mensagem
+                  ? "Use quando o ofício traz a data final. Pode ser anterior a hoje (desde que depois do recebimento): o processo já nasce vencido."
+                  : "Data final do prazo."}
+            {mensagem && prazoTipo !== "data_fixa" && " Confira no ofício: o prazo não tem valor padrão."}
           </p>
         </fieldset>
 
-        {temas.length > 0 && (
+        {mensagem && temas.length > 0 && (
           <div>
             <label className="block">
               <span className={rotuloCampo}>Tema (opcional)</span>
@@ -287,6 +281,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
           </div>
         )}
 
+        {mensagem && (
         <fieldset>
           <legend className={rotuloCampo}>Áreas para providências</legend>
           {origem && (origem.efetiva === null || marcadas.has(origem.efetiva)) && (
@@ -346,6 +341,7 @@ export function FormNovoProcesso({ acao, perfilId, minhaArea, unidades, orgaos, 
             </div>
           )}
         </fieldset>
+        )}
 
         <label className="block">
           <span className={rotuloCampo}>Risco (opcional)</span>

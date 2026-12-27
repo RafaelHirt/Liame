@@ -89,7 +89,7 @@ function Cartao({ p, c, aba }: { p: ItemCaixa; c: Contexto; aba: AbaConsulta }) 
           className={`font-mono after:absolute after:inset-0 after:content-[''] focus-visible:outline-none ${novo ? "font-semibold text-tinta" : "text-info"}`}
           aria-label={`Abrir processo ${p.nup}: ${p.assunto}${novo ? " (novo na área)" : ""}`}
         >
-          {p.nup}
+          {p.numero ?? p.nup}
         </Link>
         {novo && <Selo tom="info">Novo na área</Selo>}
         {p.papel === "conhecimento" && <Selo>Conhecimento</Selo>}
@@ -208,7 +208,7 @@ function Tabela({ itens, c, ordem, linkOrdem, aba }: { itens: ItemCaixa[]; c: Co
               <tr key={p.id} className="align-top" data-nup={p.nup} data-recebido={!naArea || p.recebida_em ? "sim" : "nao"}>
                 <td className="px-4 py-2">
                   <Link href={c.href(p.id)} prefetch={false} className="font-mono text-info hover:underline">
-                    {p.nup}
+                    {p.numero ?? p.nup}
                   </Link>
                 </td>
                 <td className="px-4 py-2">{p.assunto}</td>

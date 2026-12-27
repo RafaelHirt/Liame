@@ -59,6 +59,12 @@ async function Conteudo({ params, busca }: { params: Promise<{ id: string }>; bu
               <dd>{m.numero_documento}</dd>
             </>
           )}
+          {m.numero_processo_ente && (
+            <>
+              <dt className="text-apagado">Processo no ente</dt>
+              <dd>{m.numero_processo_ente}</dd>
+            </>
+          )}
           <dt className="text-apagado">Situação</dt>
           <dd data-testid="situacao-mensagem">
             {m.processo ? (

@@ -10,17 +10,22 @@ import { criarClienteServidor } from "@/lib/supabase/server";
 export type ProcessoResumo = {
   id: string;
   nup: string;
+  /** Número principal: o do processo no ente (SEI), senão o LIA. */
+  numero: string;
+  numero_ente: string | null;
   tipo: string;
   assunto: string;
   objeto: string | null;
   numero_documento: string | null;
-  orgao_id: string;
-  orgao_sigla: string;
+  /** Nulo: processo interno (criado na entidade, sem ofício do ente). */
+  orgao_id: string | null;
+  orgao_sigla: string | null;
   unidade_id: string;
   unidade_sigla: string;
   recebido_em: string;
-  prazo: string;
-  prazo_tipo: PrazoTipo;
+  /** Processo interno pode não ter prazo. */
+  prazo: string | null;
+  prazo_tipo: PrazoTipo | null;
   prazo_dias: number | null;
   risco: string | null;
   concluido_em: string | null;
@@ -64,6 +69,8 @@ export type LinhaArea = {
 /** Linha do Controle de Processos de uma área (vw_controle). */
 export type ControleItem = {
   id: string;
+  /** Número principal: o do processo no ente (SEI), senão o LIA. */
+  numero?: string;
   papel: "providencias" | "conhecimento";
   origem: "gerado" | "recebido";
   recebida_em: string | null;
@@ -113,7 +120,7 @@ export const ROTULO_DOCUMENTO: Record<DocumentoItem["tipo"], string> = {
 };
 
 const CAMPOS =
-  "id, nup, tipo, assunto, objeto, numero_documento, orgao_id, orgao_sigla, unidade_id, unidade_sigla, recebido_em, prazo, prazo_tipo, prazo_dias, risco, concluido_em, providencias, conhecimento, areas_abertas, ultima_movimentacao";
+  "id, nup, numero, numero_ente, tipo, assunto, objeto, numero_documento, orgao_id, orgao_sigla, unidade_id, unidade_sigla, recebido_em, prazo, prazo_tipo, prazo_dias, risco, concluido_em, providencias, conhecimento, areas_abertas, ultima_movimentacao";
 
 /**
  * Uma página da Pesquisa (toda a entidade, no que o RLS deixa ver). Filtros, busca e ordenação rodam no banco (o RLS decide o que é visível),
@@ -136,8 +143,8 @@ export async function listarProcessos(
       // Busca normalizada por número (Fase 2.3): "2184/2026" acha "Ofício nº 2.184/2026". A chave
       // só tem letras e dígitos; sem ela (termo só de pontuação), vale só a busca textual.
       const chave = chaveBusca(termo);
-      const normalizada = chave ? `,nup_busca.ilike.*${chave}*,numero_busca.ilike.*${chave}*` : "";
-      c = c.or(`nup.ilike.${v},numero_documento.ilike.${v},assunto.ilike.${v},orgao_sigla.ilike.${v}${normalizada}`);
+      const normalizada = chave ? `,nup_busca.ilike.*${chave}*,numero_busca.ilike.*${chave}*,numero_ente_busca.ilike.*${chave}*` : "";
+      c = c.or(`nup.ilike.${v},numero_ente.ilike.${v},numero_documento.ilike.${v},assunto.ilike.${v},orgao_sigla.ilike.${v}${normalizada}`);
     }
     return c;
   };
@@ -272,7 +279,7 @@ export async function abrirDocumento(
 }
 
 const CAMPOS_CONTROLE =
-  "id, papel, origem, recebida_em, atribuida_a, atribuida_nome, nup, tipo, assunto, numero_documento, orgao_sigla, prazo, retorno_data, retorno_origem, providencias_abertas, parado_desde";
+  "id, papel, origem, recebida_em, atribuida_a, atribuida_nome, nup, numero, tipo, assunto, numero_documento, orgao_sigla, prazo, retorno_data, retorno_origem, providencias_abertas, parado_desde";
 
 export const FILTROS_PRAZO = ["vencidos", "vence_hoje", "proximos"] as const;
 export type FiltroPrazo = (typeof FILTROS_PRAZO)[number];
@@ -353,7 +360,7 @@ export type ItemCaixa = ControleItem & {
 };
 
 const CAMPOS_CAIXA =
-  "id, papel, origem, recebida_em, atribuida_a, atribuida_nome, nup, tipo, assunto, numero_documento, orgao_sigla, prazo, retorno_data, retorno_origem, providencias_abertas, aberta, aberta_em, encaminhado, enviado_em, enviado_para, aguardando_data, aguardando_de, concluido_em";
+  "id, papel, origem, recebida_em, atribuida_a, atribuida_nome, nup, numero, tipo, assunto, numero_documento, orgao_sigla, prazo, retorno_data, retorno_origem, providencias_abertas, aberta, aberta_em, encaminhado, enviado_em, enviado_para, aguardando_data, aguardando_de, concluido_em";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- construtor do PostgREST de duas fontes com as mesmas colunas
 function aplicar<Q extends Record<string, any>>(c: Q, condicoes: Condicao[]): Q {

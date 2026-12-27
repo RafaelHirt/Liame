@@ -18,7 +18,25 @@ export type MensagemResumo = {
   tratada_em: string | null;
   orgao: { id: string; sigla: string; nome: string } | null;
   para: { id: string; sigla: string; nome: string } | null;
-  processo: { id: string; nup: string } | null;
+  processo: { id: string; nup: string; numero?: string } | null;
+  /** Número do processo no ente (SEI) que veio no ofício. */
+  numero_processo_ente?: string | null;
+  /** O ofício entrou num processo que já existia. */
+  juntada?: boolean;
+};
+
+/** Processo provável do ofício (public.processos_para_juntar), achado sem IA. */
+export type ProcessoParaJuntar = {
+  id: string;
+  nup: string;
+  numero_ente: string | null;
+  assunto: string;
+  motivo: "numero_ente" | "numero_ente_no_texto" | "nup_no_texto";
+};
+export const MOTIVO_JUNTADA: Record<ProcessoParaJuntar["motivo"], string> = {
+  numero_ente: "mesmo número do processo no ente",
+  numero_ente_no_texto: "o ofício cita o número deste processo no ente",
+  nup_no_texto: "o ofício cita o número deste processo",
 };
 export type MensagemAberta = MensagemResumo & { texto: string };
 

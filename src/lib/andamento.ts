@@ -19,7 +19,9 @@ export type AcaoAndamento =
   | "retorno_redistribuido"
   | "conclusao_excepcional"
   | "relacionado"
-  | "relacionamento_desfeito";
+  | "relacionamento_desfeito"
+  | "oficio_juntado"
+  | "numero_ente_definido";
 
 type Detalhe = Record<string, unknown>;
 
@@ -59,13 +61,19 @@ export function juntar(itens: string[]): string {
 /** Frase do histórico a partir da ação e do retrato gravado no andamento. */
 export function textoAndamento(acao: AcaoAndamento, detalhe: Detalhe = {}): string {
   switch (acao) {
+    case "oficio_juntado": {
+      const orgao = texto(detalhe.orgao);
+      return `${texto(detalhe.documento) ?? "Ofício"}${orgao ? ` de ${orgao}` : ""} juntado ao processo.`;
+    }
+    case "numero_ente_definido":
+      return `Número do processo no ente: ${texto(detalhe.numero) ?? "?"}. O número do Liame continua ${texto(detalhe.nup) ?? "o mesmo"}.`;
     case "autuado": {
       const orgao = texto(detalhe.orgao);
       const prazo = texto(detalhe.prazo);
       const tipo = texto(detalhe.prazo_tipo) as PrazoTipo | null;
       const dias = typeof detalhe.prazo_dias === "number" ? detalhe.prazo_dias : null;
       return [
-        orgao ? `Processo autuado a partir do documento de ${orgao}.` : "Processo autuado.",
+        orgao ? `Processo autuado a partir do documento de ${orgao}.` : detalhe.interno ? "Processo interno iniciado na área." : "Processo autuado.",
         prazo ? `Prazo final ${formatarDia(prazo)}${tipo ? ` (${rotuloPrazo(tipo, dias)})` : ""}.` : null,
       ]
         .filter(Boolean)

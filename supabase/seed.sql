@@ -374,3 +374,14 @@ update public.area set especialidade_id = '80000000-0000-4000-8000-000000000008'
 -- Entrada simulada (docs/PLANO-entrada-simulada.md): ligada só no ambiente local e, com OK do Rafael,
 -- na homologação. Ausente = desligada.
 insert into privado.configuracao (chave, valor) values ('entrada_simulada', 'true');
+
+-- Ente público fictício com organograma (mega pacote): as unidades da HMTJ enviam ofícios a ele.
+insert into public.ente_publico (id, sigla, nome) values
+  ('80000000-0000-4000-8000-000000000001', 'SESF', 'Secretaria Fictícia de Saúde');
+insert into public.ente_setor (id, ente_id, superior_id, sigla, nome) values
+  ('81000000-0000-4000-8000-000000000001', '80000000-0000-4000-8000-000000000001', null, 'GAB', 'Gabinete do Secretário'),
+  ('81000000-0000-4000-8000-000000000002', '80000000-0000-4000-8000-000000000001', '81000000-0000-4000-8000-000000000001', 'SUPLAN', 'Superintendência de Planejamento'),
+  ('81000000-0000-4000-8000-000000000003', '80000000-0000-4000-8000-000000000001', '81000000-0000-4000-8000-000000000002', 'COFIN', 'Coordenação de Finanças'),
+  ('81000000-0000-4000-8000-000000000004', '80000000-0000-4000-8000-000000000001', '81000000-0000-4000-8000-000000000001', 'SUPCON', 'Superintendência de Contratos de Gestão');
+update public.unidade set ente_id = '80000000-0000-4000-8000-000000000001'
+  where entidade_id = '10000000-0000-4000-8000-000000000001';

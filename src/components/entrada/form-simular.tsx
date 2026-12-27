@@ -50,6 +50,10 @@ export function FormSimular({ entidadeId, unidades, orgaos, volta }: { entidadeI
           <span className={rotulo}>Nº do documento (opcional)</span>
           <input name="numero_documento" maxLength={80} placeholder="Ofício nº 3.402/2026" className={estiloCampo} />
         </label>
+        <label>
+          <span className={rotulo}>Nº do processo no ente (opcional)</span>
+          <input name="numero_processo_ente" maxLength={60} placeholder="00001-00000001/2027-11" className={estiloCampo} />
+        </label>
         <label className="sm:col-span-2">
           <span className={rotulo}>Texto do ofício</span>
           <textarea name="texto" required rows={10} className={`${estiloCampo} font-mono text-[13px]`} />

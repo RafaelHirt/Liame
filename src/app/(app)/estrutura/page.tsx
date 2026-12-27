@@ -15,6 +15,7 @@ import { BotaoAtivo } from "./botao-ativo";
 import { BotaoDiretoria } from "./botao-diretoria";
 import { SeletorCaixaMaxima } from "./caixa-maxima";
 import { SeletorCaixaProtocolo } from "./caixa-protocolo";
+import { SeletorEnteUnidade, SeletorProtocoloUnidade } from "./config-unidade";
 import { RedistribuirProcessos } from "./redistribuir";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -160,7 +161,7 @@ async function Conteudo() {
   const admin = s.perfisNaEntidade.find((p) => p.papel === "admin_entidade");
   const supabase = await criarClienteServidor(admin?.id);
   // Listas inteiras, página a página (uma entidade grande passa de 1.000 áreas).
-  const [abertas, todas, especialidades, pessoas, cmUnidades, cmEntidade, entradaLigada] = await Promise.all([
+  const [abertas, todas, especialidades, pessoas, cmUnidades, cmEntidade, entradaLigada, entes] = await Promise.all([
     admin
       ? todasAsLinhas<{ area_id: string; abertos: number }>((de, ate) =>
           supabase.from("vw_area_processos").select("area_id, abertos").eq("entidade_id", s.entidade.id).order("area_id").range(de, ate),
@@ -181,12 +182,16 @@ async function Conteudo() {
         )
       : Promise.resolve([]),
     // Caixa máxima de cada unidade e do Corporativo (nula = Diretoria Executiva).
-    todasAsLinhas<{ id: string; caixa_maxima_id: string | null }>((de, ate) =>
-      supabase.from("unidade").select("id, caixa_maxima_id").eq("entidade_id", s.entidade.id).order("id").range(de, ate),
+    todasAsLinhas<{ id: string; caixa_maxima_id: string | null; caixa_protocolo_id: string | null; ente_id: string | null }>((de, ate) =>
+      supabase.from("unidade").select("id, caixa_maxima_id, caixa_protocolo_id, ente_id").eq("entidade_id", s.entidade.id).order("id").range(de, ate),
     ),
     supabase.from("entidade").select("caixa_maxima_id, caixa_protocolo_id").eq("id", s.entidade.id).maybeSingle(),
     supabase.rpc("entrada_simulada_ligada").then(({ data }) => data === true),
+    supabase.from("ente_publico").select("id, sigla, nome").eq("ativo", true).order("sigla").then(({ data }) => (data ?? []) as { id: string; sigla: string; nome: string }[]),
   ]);
+  const opcoesEnte = entes.map((e) => ({ id: e.id, rotulo: `${e.sigla} · ${e.nome}` }));
+  const configDaUnidade = new Map(cmUnidades.map((u) => [u.id, u]));
+  const nomeEnte = (id: string | null) => entes.find((e) => e.id === id)?.sigla ?? "nenhum";
   const dex = todas.find((a) => a.e_diretoria_executiva && a.ativa)?.id ?? null;
   const cmDaUnidade = new Map(cmUnidades.map((u) => [u.id, u.caixa_maxima_id]));
   const cmCorporativo = (cmEntidade.data?.caixa_maxima_id as string | null | undefined) ?? null;
@@ -297,6 +302,18 @@ async function Conteudo() {
                 ) : (
                   <p className="mt-4 text-xs text-apagado">Caixa máxima: {caminhoDaCaixa(cmDaUnidade.get(u.id) ?? null)}</p>
                 ))}
+              {s.eAdmin ? (
+                <SeletorEnteUnidade unidadeId={u.id} atual={configDaUnidade.get(u.id)?.ente_id ?? null} entes={opcoesEnte} />
+              ) : (
+                <p className="mt-2 text-xs text-apagado">Ente público: {nomeEnte(configDaUnidade.get(u.id)?.ente_id ?? null)}</p>
+              )}
+              {u.ativa && entradaLigada && s.eAdmin && (
+                <SeletorProtocoloUnidade
+                  unidadeId={u.id}
+                  atual={configDaUnidade.get(u.id)?.caixa_protocolo_id ?? null}
+                  opcoes={areas.filter((a) => a.unidade_id === u.id && a.ativa).map((a) => ({ id: a.id, rotulo: `${a.caminho} · ${a.nome}` }))}
+                />
+              )}
               {s.eAdmin && !u.ativa && (
                 <p className="mt-4 text-sm text-apagado">Unidade inativa: reative-a para criar ou reativar áreas.</p>
               )}
@@ -318,6 +335,14 @@ async function Conteudo() {
               <div className="grid gap-3 sm:grid-cols-[140px_1fr]">
                 <input name="sigla" required maxLength={12} placeholder="Sigla" aria-label="Sigla da nova unidade" className={estiloCampo} />
                 <input name="nome" required maxLength={200} placeholder="Nome da unidade (hospital, UPA…)" aria-label="Nome da nova unidade" className={estiloCampo} />
+                <select name="ente_id" defaultValue="" aria-label="Ente público da nova unidade" className={`${estiloCampo} sm:col-span-2`}>
+                  <option value="">Ente público (escolha depois, se preferir)</option>
+                  {opcoesEnte.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.rotulo}
+                    </option>
+                  ))}
+                </select>
               </div>
             </Formulario>
           </Cartao>
