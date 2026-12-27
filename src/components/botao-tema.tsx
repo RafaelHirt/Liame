@@ -35,10 +35,17 @@ const ler = () => {
  * Fica no navegador; o script do layout raiz aplica antes de desenhar, sem piscar.
  */
 export function BotaoTema() {
-  const atual = JSON.parse(useSyncExternalStore(observar, ler, () => PADRAO)) as Aparencia;
+  const guardada = useSyncExternalStore(observar, ler, () => PADRAO);
+  const atual = JSON.parse(guardada) as Aparencia;
   const [aberto, setAberto] = useState(false);
   const caixa = useRef<HTMLDivElement>(null);
   const id = useId();
+
+  // A tela segue o que está guardado, inclusive quando a mudança vem de outra aba (I3 da
+  // auditoria do PR #32): o painel e as cores nunca ficam diferentes.
+  useEffect(() => {
+    aplicarAparencia(JSON.parse(guardada) as Aparencia);
+  }, [guardada]);
 
   // Automático acompanha o sistema enquanto a tela está aberta.
   useEffect(() => {
@@ -80,6 +87,8 @@ export function BotaoTema() {
         onClick={() => setAberto(!aberto)}
         aria-expanded={aberto}
         aria-controls={id}
+        // No celular só o ícone aparece: o nome continua para leitores de tela (I1, PR #32).
+        aria-label="Aparência"
         className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-tinta-2 hover:bg-linha-2"
         data-testid="botao-tema"
       >
@@ -94,7 +103,9 @@ export function BotaoTema() {
           id={id}
           role="dialog"
           aria-label="Aparência"
-          className="absolute right-0 z-30 mt-2 w-72 space-y-4 rounded-xl border border-linha bg-cartao p-4 shadow-lg"
+          // No celular o painel ocupa a largura da tela (com margem) e rola por dentro; do sm em diante,
+          // abre sob o botão. Sempre cabe na janela, mesmo com a escala em 125% (I2, PR #32).
+          className="fixed inset-x-2 top-16 z-30 max-h-[calc(100dvh-5rem)] space-y-4 overflow-y-auto rounded-xl border border-linha bg-cartao p-4 shadow-lg sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-72 sm:max-w-[calc(100vw-1rem)]"
         >
           <fieldset>
             <legend className="mb-1.5 text-xs font-bold uppercase tracking-wider text-apagado">Modo</legend>

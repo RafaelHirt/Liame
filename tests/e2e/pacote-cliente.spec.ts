@@ -175,6 +175,55 @@ test("aparência: modo, paleta e escala ficam guardados no navegador; automátic
   await expect(page.getByRole("dialog", { name: "Aparência" })).toHaveCount(0);
 });
 
+test("aparência: outra aba acompanha, a impressão volta ao padrão e o painel cabe no celular com 125%", async ({ page, context }) => {
+  await entrar(page, "juliana@hmtj.liame.test");
+  const outra = await context.newPage();
+  await outra.goto("/");
+  const painel = async () => {
+    if (!(await page.getByRole("dialog", { name: "Aparência" }).isVisible())) await visivel(page, "botao-tema").click();
+    return page.getByRole("dialog", { name: "Aparência" });
+  };
+  await (await painel()).getByText("Escuro", { exact: true }).click();
+  await (await painel()).getByText("Roxo", { exact: true }).click();
+  await (await painel()).getByLabel("Escala").selectOption("125");
+  // I3: a outra aba muda as cores, não só o painel.
+  await expect(outra.locator("html")).toHaveAttribute("data-paleta", "roxo");
+  await expect(outra.locator("html")).toHaveAttribute("data-tema", "escuro");
+  await expect(outra.locator("html")).toHaveAttribute("data-escala", "125");
+  await outra.close();
+
+  // S3: na impressão, cores e tamanho do padrão.
+  const padrao = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-marca").trim());
+  await page.emulateMedia({ media: "print" });
+  const impresso = await page.evaluate(() => ({
+    fonte: getComputedStyle(document.documentElement).fontSize,
+    marca: getComputedStyle(document.documentElement).getPropertyValue("--color-marca").trim(),
+    fundo: getComputedStyle(document.body).backgroundColor,
+  }));
+  expect(impresso.fonte).toBe("16px");
+  expect(impresso.marca).not.toBe(padrao);
+  expect(impresso.marca.toLowerCase()).toBe("#117467");
+  expect(impresso.fundo).not.toBe("rgb(0, 0, 0)");
+  await page.emulateMedia({ media: "screen" });
+
+  // I1 e I2: no celular, botão com nome e painel inteiro dentro da tela.
+  for (const largura of [320, 360, 390]) {
+    await page.setViewportSize({ width: largura, height: 700 });
+    const botao = visivel(page, "botao-tema");
+    await expect(botao).toHaveAccessibleName("Aparência");
+    const dialogo = await painel();
+    const caixa = (await dialogo.boundingBox())!;
+    expect(caixa.x).toBeGreaterThanOrEqual(0);
+    expect(caixa.x + caixa.width).toBeLessThanOrEqual(largura);
+    expect(caixa.y + caixa.height).toBeLessThanOrEqual(700);
+    await page.keyboard.press("Escape");
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await (await painel()).getByText("Claro", { exact: true }).click();
+  await (await painel()).getByText("Verde", { exact: true }).click();
+  await (await painel()).getByLabel("Escala").selectOption("100");
+});
+
 test("ofício ao ente: área destinatária e processo no órgão vão para o topo do texto, sem duplicar", async ({ page }) => {
   await entrar(page, "carlos@hmtj.liame.test");
   await page.goto(`/processos/${INVENTARIO}?como=${PERFIL_CARLOS}`);

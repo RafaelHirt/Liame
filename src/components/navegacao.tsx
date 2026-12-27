@@ -72,7 +72,7 @@ export function ListaNavegacao({ atual, soEstrutura = false, entrada = null, per
                     title="Ainda não disponível"
                   >
                     {item.rotulo}
-                    <span className="text-[10px] uppercase tracking-wide">Em breve</span>
+                    <span className="text-[0.625rem] uppercase tracking-wide">Em breve</span>
                   </span>
                 </li>
               ) : (
@@ -86,7 +86,7 @@ export function ListaNavegacao({ atual, soEstrutura = false, entrada = null, per
                   >
                     {item.rotulo}
                     {!!item.contador && (
-                      <span className="rounded-full bg-white/15 px-2 text-[11px] font-semibold" aria-label={`${item.contador} novas`}>
+                      <span className="rounded-full bg-white/15 px-2 text-[0.6875rem] font-semibold" aria-label={`${item.contador} novas`}>
                         {item.contador}
                       </span>
                     )}
