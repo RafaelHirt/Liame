@@ -15,7 +15,6 @@ afterAll(async () => {
 });
 
 const U = ID.usuario;
-const A = ID.area;
 const PF = ID.perfil;
 
 async function cenario(fn: (quem: (usuario: string) => Promise<void>) => Promise<void>) {
