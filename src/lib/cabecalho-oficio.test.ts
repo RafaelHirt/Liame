@@ -115,4 +115,14 @@ describe("cabeçalho do ofício ao ente", () => {
       "Processo no órgão: incluir no processo nº 50\nProcesso no órgão: incluir no processo nº 43\nÁrea destinatária: SES — JUR\n\nCorpo",
     );
   });
+
+  it("corpo colado no topo (sem linha em branco) continua colado ao trocar um campo (conferência do PR #33, I1)", () => {
+    const c = { area: "JUR", destino: "existente" as const, numero: "43" };
+    expect(mudarCampo("Área destinatária: SES — JUR\nProcesso no órgão: incluir no processo nº 42\nCorpo", "SES", "processo", c, { ...c, numero: "42" })).toBe(
+      "Área destinatária: SES — JUR\nProcesso no órgão: incluir no processo nº 43\nCorpo",
+    );
+    // Sem topo antes: a primeira linha entra com a linha em branco, como sempre.
+    expect(mudarCampo("Corpo", "SES", "processo", c, { area: "", destino: "", numero: "" })).toBe("Processo no órgão: incluir no processo nº 43\n\nCorpo");
+  });
 });
+

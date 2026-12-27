@@ -1,7 +1,7 @@
 "use client";
 
 import { type FormEvent, type KeyboardEvent, useActionState, useRef, useState, useTransition } from "react";
-import { type CabecalhoOficio, lerCabecalho, mudarCampo } from "@/lib/cabecalho-oficio";
+import { type CabecalhoOficio, lerCabecalho, mudarCampo, ROTULOS_TOPO, separarCabecalho } from "@/lib/cabecalho-oficio";
 import type { ProximaAcao } from "@/lib/proxima-acao";
 import type { EstadoForm } from "@/components/formulario";
 import { estiloBotao, estiloBotaoSecundario, estiloCampo } from "@/components/ui";
@@ -12,16 +12,19 @@ import {
   minutaProcesso,
   reabrirProcesso,
   responderProcesso,
+  salvarMinutaFormatada,
   tramitarProcesso,
 } from "./actions";
 import { rotuloEncaminhar, SeletorDestinos, type GrupoDestino } from "./destinos";
 import { type OpcaoModelo, UsarModelo } from "./modelo";
 import { IconeAcao } from "./icone-acao";
 import { Travado } from "@/components/travado";
+import { EditorDocumento, type Timbre } from "@/components/editor-documento";
+import { type ConteudoDocumento, conteudoDeTexto, conteudoValido, textoDe, trocarTopo } from "@/lib/documento-formatado";
 import { useTrava } from "@/components/use-envio";
 
 type Grupo = GrupoDestino;
-type Minuta = { id: string; texto: string; autor_nome: string; atualizado_em: string; versao: number } | null;
+type Minuta = { id: string; texto: string; autor_nome: string; atualizado_em: string; versao: number; conteudo?: ConteudoDocumento | null } | null;
 type Painel = "enviar" | "despacho" | "responder" | "atribuir" | null;
 
 function Retorno({ estado }: { estado: EstadoForm }) {
@@ -61,6 +64,9 @@ export function AcoesProcesso(props: {
   processoId: string;
   perfilId: string;
   caminhoAtual: string;
+  /** Timbre da unidade emissora e dados do documento, para o editor em tela inteira. */
+  timbre: Timbre;
+  dadosDocumento: { rotulo: string; valor: string }[];
   podeComandar: boolean;
   aberto: boolean;
   podeResponder: boolean;
@@ -124,6 +130,11 @@ export function AcoesProcesso(props: {
       trava.soltar(); // erro antes do envio não deixa o painel preso
       throw erro;
     }
+    // Minuta formatada com o cabeçalho mudado pelos campos (I2 da auditoria do PR #33): a
+    // formatação vai junto, já com o cabeçalho novo, e o servidor a grava antes de seguir.
+    const qual = dados.get("tipo") === "despacho" ? "despacho" : "resposta";
+    const f = formatacaoPara(qual, String(dados.get("texto") ?? ""));
+    if (f && f !== base[qual]?.conteudo && operacao !== "excluir") dados.set("conteudo", JSON.stringify(f));
     if (operacao === "salvar" || operacao === "excluir") {
       dados.set("operacao", operacao);
       iniciarEnvio(() => minuta(dados));
@@ -137,6 +148,51 @@ export function AcoesProcesso(props: {
   // não mudam por baixo do texto digitado: o banco recusa com minuta_alterada.
   const [base, setBase] = useState({ despacho: props.minutaDespacho, resposta: props.minutaResposta });
   const textoResposta = useRef<HTMLTextAreaElement>(null);
+  const textoDespacho = useRef<HTMLTextAreaElement>(null);
+  // Editor em tela inteira (Figma etapa 2): escreve na folha, com formatação, sobre a mesma minuta.
+  const [naFolha, setNaFolha] = useState<{ qual: "despacho" | "resposta"; inicial: ConteudoDocumento } | null>(null);
+  const abrirFolha = (qual: "despacho" | "resposta") => setNaFolha({ qual, inicial: inicialDaFolha(qual) });
+  const campoDe = (qual: "despacho" | "resposta") => (qual === "despacho" ? textoDespacho : textoResposta);
+  // Formatação que acompanha cada caixa de texto: a da minuta salva, ou a mesma com o cabeçalho
+  // trocado pelos campos do ofício. Só vale enquanto o texto da caixa é exatamente o dela.
+  const [formatacao, setFormatacao] = useState<Record<"despacho" | "resposta", ConteudoDocumento | null>>(() => ({
+    despacho: props.minutaDespacho?.conteudo ?? null,
+    resposta: props.minutaResposta?.conteudo ?? null,
+  }));
+  const formatacaoPara = (qual: "despacho" | "resposta", digitado: string) => {
+    const f = formatacao[qual];
+    // Formatação antiga que o editor não aceita mais: abre pelo texto simples, que sempre existe.
+    return f && conteudoValido(f) && mesmoTexto(textoDe(f), digitado) ? f : null;
+  };
+  const inicialDaFolha = (qual: "despacho" | "resposta"): ConteudoDocumento => {
+    const digitado = campoDe(qual).current?.value ?? base[qual]?.texto ?? "";
+    // A formatação vale enquanto o texto na caixa é o dela; se a pessoa mudou o texto, parte dele.
+    return formatacaoPara(qual, digitado) ?? conteudoDeTexto(digitado);
+  };
+  const salvarNaFolha = (qual: "despacho" | "resposta") => async (conteudo: ConteudoDocumento, operacao: string, pendentes: string[]) => {
+    const m = base[qual];
+    const r = await salvarMinutaFormatada({
+      perfil_id: props.perfilId,
+      processo_id: props.processoId,
+      tipo: qual === "despacho" ? "despacho" : "oficio_resposta",
+      rascunho_id: m?.id ?? null,
+      versao: m?.versao ?? null,
+      conteudo: JSON.stringify(conteudo),
+      operacao,
+      pendentes,
+    });
+    if (!r.ok) return r;
+    // A caixa de texto e a minuta aberta passam a ser as que acabaram de ser gravadas.
+    const campo = campoDe(qual).current;
+    if (campo) campo.value = r.texto;
+    if (qual === "resposta") setCabecalho(lerCabecalho(r.texto, props.orgao));
+    setFormatacao((f) => ({ ...f, [qual]: conteudo }));
+    setBase((b) => ({
+      ...b,
+      [qual]: { id: r.id, versao: r.versao, texto: r.texto, conteudo, autor_nome: b[qual]?.autor_nome ?? "você", atualizado_em: new Date().toISOString() },
+    }));
+    return { ok: true as const };
+  };
   // Ofício ao ente: o texto é a única fonte do cabeçalho. Os campos mostram o que o topo do texto
   // diz (minuta reaberta, edição direta no texto) e cada mudança parte do texto atual, então uma
   // edição manual nunca é desfeita por outro campo nem por um modelo (reauditoria do PR #28, I1).
@@ -150,6 +206,7 @@ export function AcoesProcesso(props: {
       );
     }
     setBase({ despacho: props.minutaDespacho, resposta: props.minutaResposta });
+    setFormatacao({ despacho: props.minutaDespacho?.conteudo ?? null, resposta: props.minutaResposta?.conteudo ?? null });
     setCabecalho(lerCabecalho(props.minutaResposta?.texto ?? props.respostaPadrao, props.orgao));
     setPainel((atual) => (atual === p ? null : p));
   };
@@ -341,9 +398,13 @@ export function AcoesProcesso(props: {
               perfilId={props.perfilId}
               rotulo="Modelo de despacho"
             />
-            <label className="block">
-              <span className="mb-1 block text-xs text-apagado">Registre o que foi feito ou o que falta</span>
+            <div className="block">
+              <span className="mb-1 flex items-center justify-between gap-2 text-xs text-apagado">
+                Registre o que foi feito ou o que falta
+                <BotaoFolha aoAbrir={() => abrirFolha("despacho")} />
+              </span>
               <textarea
+                ref={textoDespacho}
                 name="texto"
                 rows={5}
                 maxLength={20000}
@@ -351,7 +412,7 @@ export function AcoesProcesso(props: {
                 aria-label="Texto do despacho"
                 className={estiloCampo}
               />
-            </label>
+            </div>
             <AvisoMinuta minuta={base.despacho} />
             <p className="text-xs text-apagado">Depois de finalizado, o despacho entra no processo e não pode mais ser alterado.</p>
             <div className="flex flex-wrap gap-2">
@@ -422,12 +483,22 @@ export function AcoesProcesso(props: {
                 // O estado é o que o campo mostra (o texto digitado o atualiza). Ele diz se há uma
                 // linha do campo para trocar ou se a pessoa está escrevendo uma nova.
                 const novo = { ...cabecalho, ...m };
-                t.value = mudarCampo(t.value, props.orgao, "area" in m ? "area" : "processo", novo, cabecalho);
+                const antes = t.value;
+                t.value = mudarCampo(antes, props.orgao, "area" in m ? "area" : "processo", novo, cabecalho);
                 setCabecalho(novo);
+                // Minuta formatada: troca só o cabeçalho na formatação, o resto fica igual (I2).
+                const f = formatacao.resposta;
+                if (f && mesmoTexto(textoDe(f), antes)) {
+                  const trocado = trocarTopo(f, ROTULOS_TOPO, separarCabecalho(t.value).linhas);
+                  setFormatacao((x) => ({ ...x, resposta: trocado && mesmoTexto(textoDe(trocado), t.value) ? trocado : null }));
+                }
               }}
             />
-            <label className="block">
-              <span className="mb-1 block text-xs text-apagado">Ofício de resposta</span>
+            <div className="block">
+              <span className="mb-1 flex items-center justify-between gap-2 text-xs text-apagado">
+                Ofício de resposta
+                <BotaoFolha aoAbrir={() => abrirFolha("resposta")} />
+              </span>
               <textarea
                 ref={textoResposta}
                 name="texto"
@@ -438,7 +509,7 @@ export function AcoesProcesso(props: {
                 aria-label="Texto do ofício de resposta"
                 className={estiloCampo}
               />
-            </label>
+            </div>
             <AvisoMinuta minuta={base.resposta} />
             {props.pendencias.length > 0 && (
               <div className="space-y-2 rounded-lg bg-alerta-suave px-3 py-3 text-sm text-alerta" data-testid="pendencias">
@@ -476,7 +547,25 @@ export function AcoesProcesso(props: {
           </Travado>
         </form>
       )}
+      {naFolha && (
+        <EditorDocumento
+          titulo={naFolha.qual === "despacho" ? "Despacho" : "Ofício de resposta"}
+          timbre={props.timbre}
+          inicial={naFolha.inicial}
+          dados={props.dadosDocumento}
+          aoSalvar={salvarNaFolha(naFolha.qual)}
+          aoFechar={() => setNaFolha(null)}
+        />
+      )}
     </div>
+  );
+}
+
+function BotaoFolha({ aoAbrir }: { aoAbrir: () => void }) {
+  return (
+    <button type="button" onClick={aoAbrir} className="rounded-md px-2 py-1 text-xs font-semibold text-marca hover:bg-marca-suave">
+      Escrever na folha (com formatação)
+    </button>
   );
 }
 
@@ -517,4 +606,9 @@ function CamposOficio({ valor: c, aoMudar }: { valor: CabecalhoOficio; aoMudar: 
       </fieldset>
     </div>
   );
+}
+
+/** Mesmo texto, sem contar as quebras de linha do navegador (\r\n) e os espaços das pontas. */
+function mesmoTexto(a: string, b: string) {
+  return a.replace(/\r\n/g, "\n").trim() === b.replace(/\r\n/g, "\n").trim();
 }

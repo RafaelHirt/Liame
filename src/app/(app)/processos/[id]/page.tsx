@@ -36,6 +36,7 @@ import {
 import { diasEntre, formatarDia, hojeISO, restante, rotuloPrazo, situacao } from "@/lib/prazo";
 import { obterSessao, type Perfil } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
+import { DocumentoLido } from "@/components/documento-lido";
 import { AcoesProcesso } from "./acoes";
 import type { AreaDestino } from "./destinos";
 import { FerramentasDaArea } from "./ferramentas";
@@ -88,7 +89,7 @@ async function Documento({ processoId, doc, perfilId, nup, numero, assunto }: {
         <dd className="font-semibold">{assunto}</dd>
       </dl>
       <div className="mt-6 whitespace-pre-wrap text-[15px] leading-relaxed" data-testid="texto-documento">
-        {aberto.texto}
+        {aberto.conteudo ? <DocumentoLido conteudo={aberto.conteudo} texto={aberto.texto} /> : aberto.texto}
       </div>
       <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-linha pt-3 text-sm text-apagado">
         <span>
@@ -404,6 +405,12 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
           processoId={p.id}
           perfilId={perfil.id}
           caminhoAtual={caminhoAtual}
+          timbre={{ entidade: s.entidade.nome, unidade: unidades.find((u) => u.id === p.unidade_id)?.nome ?? null, area: caminhoAtual }}
+          dadosDocumento={[
+            { rotulo: "Processo", valor: p.nup },
+            { rotulo: "Assunto do processo", valor: p.assunto },
+            { rotulo: "Área autora", valor: caminhoAtual },
+          ]}
           podeComandar={podeComandar}
           aberto={!!linha}
           podeResponder={podeResponder}

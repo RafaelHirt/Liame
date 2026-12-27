@@ -13,6 +13,8 @@ export type CabecalhoOficio = {
 const ROTULO_AREA = "Área destinatária:";
 const ROTULO_PROCESSO = "Processo no órgão:";
 const NOVO = "Processo no órgão: novo processo";
+/** Rótulos das linhas do topo (para trocar o topo também na formatação). */
+export const ROTULOS_TOPO = [ROTULO_AREA, ROTULO_PROCESSO];
 
 const limpa = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 200);
 
@@ -37,18 +39,23 @@ const ehProcessoDoSistema = (l: string) => l === NOVO || l.startsWith(INCLUIR);
  * órgão:" (em qualquer formato, escritas pelo sistema ou à mão) e a linha em branco que as separa
  * do corpo. Nada é reescrito aqui.
  */
-export function separarCabecalho(texto: string): { linhas: string[]; corpo: string } {
+export function separarCabecalho(texto: string): { linhas: string[]; corpo: string; colado: boolean } {
   const todas = texto.split("\n");
   let i = 0;
   while (i < todas.length && (todas[i]!.startsWith(ROTULO_AREA) || todas[i]!.startsWith(ROTULO_PROCESSO))) i++;
   const linhas = todas.slice(0, i);
+  // "Colado": o corpo começa logo na linha seguinte, sem linha em branco (a pessoa escreveu assim).
+  const colado = i > 0 && i < todas.length && todas[i] !== "";
   if (i > 0 && todas[i] === "") i++;
-  return { linhas, corpo: todas.slice(i).join("\n") };
+  return { linhas, corpo: todas.slice(i).join("\n"), colado };
 }
 
-/** Junta as linhas do topo (literais) e o corpo, com uma linha em branco entre eles. */
-export function juntarCabecalho(linhas: string[], corpo: string): string {
-  return linhas.length ? `${linhas.join("\n")}\n\n${corpo}` : corpo;
+/**
+ * Junta as linhas do topo (literais) e o corpo, com uma linha em branco entre eles; "colado" mantém
+ * o corpo logo abaixo, como a pessoa escreveu (conferência do PR #33, I1).
+ */
+export function juntarCabecalho(linhas: string[], corpo: string, colado = false): string {
+  return linhas.length ? `${linhas.join("\n")}${colado ? "\n" : "\n\n"}${corpo}` : corpo;
 }
 
 /**
@@ -88,7 +95,7 @@ export function mudarCampo(
    *  o que a pessoa escreve vira uma linha nova e não toma o lugar de outra linha repetida. */
   anterior: CabecalhoOficio = lerCabecalho(texto, orgao),
 ): string {
-  const { linhas, corpo } = separarCabecalho(texto);
+  const { linhas, corpo, colado } = separarCabecalho(texto);
   const linhaDe = (x: CabecalhoOficio) => linhasCabecalho(orgao, campo === "area" ? { ...VAZIO, area: x.area } : { ...x, area: "" })[0];
   const nova = linhaDe(c);
   const pos = linhaDe(anterior) ? linhas.findIndex(campo === "area" ? ehArea : ehProcessoDoSistema) : -1;
@@ -104,5 +111,5 @@ export function mudarCampo(
     const depoisDaArea = linhas.findIndex(ehArea) + 1;
     resultado.splice(mesma >= 0 ? mesma : campo === "area" ? 0 : depoisDaArea, 0, nova);
   }
-  return juntarCabecalho(resultado, corpo);
+  return juntarCabecalho(resultado, corpo, colado && linhas.length > 0);
 }

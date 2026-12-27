@@ -5,8 +5,9 @@ import { z } from "zod";
 import type { EstadoForm } from "@/components/formulario";
 import { perfisAtuantes } from "@/lib/atuacao";
 import { mensagemDoEnvio, type ResultadoEnvio } from "@/lib/envio";
-import { mensagemDeErro, mensagemJaAtribuido } from "@/lib/erros";
+import { falhaIncerta, mensagemDeErro, mensagemJaAtribuido } from "@/lib/erros";
 import { AVISO_ENTIDADE_TROCADA, perfilDeOutraEntidade } from "@/lib/entidade-do-formulario";
+import { conteudoValido, MAXIMO_TEXTO, textoDe } from "@/lib/documento-formatado";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -94,12 +95,21 @@ export async function responderProcesso(_: EstadoForm, dados: FormData): Promise
       justificativa: dados.get("justificativa") ?? "",
     });
   if (!extras.success) return { mensagem: "Pedido inválido." };
+  let minuta = { rascunho: extras.data.rascunho, versao: extras.data.versao, texto: texto.data };
+  // Ofício formatado com o cabeçalho mudado pelos campos (I2): grava a formatação com o cabeçalho
+  // novo e responde com o texto derivado dela; o documento herda a formatação inteira.
+  const conteudo = dados.get("conteudo");
+  if (typeof conteudo === "string" && conteudo) {
+    const g = await gravarFormatada(supabase, ids, "oficio_resposta", conteudo, minuta.rascunho, minuta.versao, modeloVersao(dados));
+    if (!g.ok) return { mensagem: g.mensagem };
+    minuta = { rascunho: g.id, versao: g.versao, texto: g.texto };
+  }
   const { error } = await supabase.rpc("responder", {
     p_perfil: ids.perfil_id,
     p_processo: ids.processo_id,
-    p_texto: texto.data,
-    p_rascunho: extras.data.rascunho,
-    p_versao: extras.data.versao,
+    p_texto: minuta.texto,
+    p_rascunho: minuta.rascunho,
+    p_versao: minuta.versao,
     p_justificativa: extras.data.justificativa || null,
     p_modelo_versao: modeloVersao(dados),
   });
@@ -181,13 +191,27 @@ export async function minutaProcesso(_: EstadoForm, dados: FormData): Promise<Es
 
   if (texto.length < 3) return { mensagem: "Escreva o texto antes de salvar." };
   // Minuta aberta na tela: identidade e versão vão juntas; o banco confere as duas.
-  const aberta = { p_rascunho: rascunho_id, p_versao: rascunho_id ? versao : null };
+  let aberta = { p_rascunho: rascunho_id, p_versao: rascunho_id ? versao : null };
+  let textoFinal = texto;
+  // Minuta formatada cujo cabeçalho mudou pelos campos (I2): a tela manda a formatação já com o
+  // cabeçalho novo. Ela é gravada primeiro (texto derivado no banco) e é ela que segue.
+  const conteudo = dados.get("conteudo");
+  if (typeof conteudo === "string" && conteudo) {
+    const g = await gravarFormatada(supabase, ids, tipo, conteudo, rascunho_id, versao, modeloVersao(dados));
+    if (!g.ok) return { mensagem: g.mensagem };
+    if (operacao === "salvar") {
+      refresh();
+      return { ok: true, mensagem: "Minuta salva. Só a sua área vê." };
+    }
+    aberta = { p_rascunho: g.id, p_versao: g.versao };
+    textoFinal = g.texto;
+  }
   if (operacao === "salvar" || tipo !== "despacho") {
     const { error } = await supabase.rpc("salvar_rascunho", {
       p_perfil: ids.perfil_id,
       p_processo: ids.processo_id,
       p_tipo: tipo,
-      p_texto: texto,
+      p_texto: textoFinal,
       ...aberta,
       p_modelo_versao: modeloVersao(dados),
     });
@@ -200,11 +224,102 @@ export async function minutaProcesso(_: EstadoForm, dados: FormData): Promise<Es
   const { error } = await supabase.rpc("finalizar_despacho", {
     p_perfil: ids.perfil_id,
     p_processo: ids.processo_id,
-    p_texto: texto,
+    p_texto: textoFinal,
     ...aberta,
     p_modelo_versao: modeloVersao(dados),
   });
   if (error) return { mensagem: mensagemDeErro(error) };
   refresh();
   return { ok: true, mensagem: "Despacho finalizado e incluído no processo." };
+}
+
+/**
+ * Editor em tela inteira (Figma etapa 2): Salvar grava a mesma minuta, com a formatação, e o
+ * editor continua aberto. Devolve a nova versão para o próximo Salvar; se falhar, nada muda na
+ * tela (o texto fica no editor para tentar de novo).
+ */
+export async function salvarMinutaFormatada(entrada: {
+  perfil_id: string;
+  processo_id: string;
+  tipo: "despacho" | "oficio_resposta";
+  rascunho_id: string | null;
+  versao: number | null;
+  /** JSON do editor, em texto (chega ao servidor como dado puro, sem objetos do navegador). */
+  conteudo: string;
+  /** Código desta tentativa e das tentativas cuja resposta se perdeu (conexão). */
+  operacao?: string;
+  pendentes?: string[];
+}): Promise<ResultadoGravacao> {
+  const dados = new FormData();
+  dados.set("perfil_id", entrada.perfil_id);
+  dados.set("processo_id", entrada.processo_id);
+  const { ids, supabase, erro } = await preparar(dados);
+  if (!ids) return { ok: false, mensagem: erro?.mensagem ?? "Pedido inválido." };
+  const r = z
+    .object({
+      tipo: z.enum(["despacho", "oficio_resposta"]),
+      rascunho_id: z.uuid().nullable(),
+      versao: z.number().int().positive().nullable(),
+    })
+    .safeParse(entrada);
+  if (!r.success) return { ok: false, mensagem: "Pedido inválido." };
+  const uuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
+  const operacao = uuid(entrada.operacao) ? entrada.operacao : null;
+  const pendentes = Array.isArray(entrada.pendentes) ? entrada.pendentes.filter(uuid).slice(-100) : [];
+  const g = await gravarFormatada(supabase, ids, r.data.tipo, entrada.conteudo, r.data.rascunho_id, r.data.versao, null, operacao, pendentes);
+  if (!g.ok) return g;
+  refresh();
+  return g;
+}
+
+type Cliente = NonNullable<Awaited<ReturnType<typeof preparar>>["supabase"]>;
+/** incerto: a falha foi de comunicação com o banco; a gravação pode ter acontecido (conferência, I2). */
+type ResultadoGravacao = { ok: true; id: string; versao: number; texto: string } | { ok: false; mensagem: string; incerto?: boolean };
+
+/**
+ * Grava a minuta com a formatação. O texto simples é derivado no banco (auditoria do PR #33, B1):
+ * nada é cortado; documento grande demais é recusado com o texto intacto na tela.
+ */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function gravarFormatada(
+  supabase: Cliente,
+  ids: { perfil_id: string; processo_id: string },
+  tipo: "despacho" | "oficio_resposta",
+  bruto: unknown,
+  rascunho: string | null,
+  versao: number | null,
+  modelo: string | null,
+  operacao: string | null = null,
+  pendentes: string[] = [],
+): Promise<ResultadoGravacao> {
+  let conteudo: unknown = null;
+  try {
+    conteudo = typeof bruto === "string" && bruto.length <= 1_000_000 ? JSON.parse(bruto) : null;
+  } catch {
+    conteudo = null;
+  }
+  if (!conteudoValido(conteudo)) return { ok: false, mensagem: "Não foi possível salvar: formatação inválida." };
+  const previa = textoDe(conteudo);
+  if (previa.length < 3) return { ok: false, mensagem: "Escreva o texto antes de salvar." };
+  if (previa.length > MAXIMO_TEXTO) {
+    return { ok: false, mensagem: `O documento passou do tamanho máximo (${MAXIMO_TEXTO.toLocaleString("pt-BR")} caracteres). Divida em mais de um documento.` };
+  }
+  const { data, error } = await supabase.rpc("salvar_minuta_formatada", {
+    p_perfil: ids.perfil_id,
+    p_processo: ids.processo_id,
+    p_tipo: tipo,
+    p_conteudo: conteudo,
+    p_rascunho: rascunho,
+    p_versao: rascunho ? versao : null,
+    p_modelo_versao: modelo,
+    p_operacao: operacao,
+    p_pendentes: pendentes.length ? pendentes : null,
+  });
+  // Recusa do banco vem com código (regra, versão, permissão): nada foi gravado. Sem código, a falha
+  // foi no caminho (rede, tempo esgotado, servidor intermediário) e a gravação pode ter acontecido:
+  // o editor guarda o código desta tentativa como pendente, como quando a resposta não chega.
+  if (error) return { ok: false, mensagem: mensagemDeErro(error), ...(falhaIncerta(error) ? { incerto: true } : {}) };
+  const salvo = data as { id: string; versao: number; texto: string };
+  return { ok: true, id: salvo.id, versao: salvo.versao, texto: salvo.texto };
 }

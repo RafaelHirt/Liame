@@ -210,3 +210,28 @@ body {
     padding-inline: 0;
   }
 }
+
+/* Documento com formatação (editor da Figma etapa 2): folha e leitura usam a mesma tipografia. */
+.texto-liame { white-space: normal; font-size: 15px; line-height: 1.65; }
+.texto-liame > * + * { margin-top: 0.75em; }
+.texto-liame h2 { font-size: 1.15em; font-weight: 800; margin-top: 1.4em; }
+.texto-liame h3 { font-size: 1.02em; font-weight: 700; margin-top: 1.1em; }
+.texto-liame ol, .texto-liame ul { padding-left: 1.75em; }
+/* "type" em <ol> casa sem diferenciar maiúsculas no CSS: o formato vem em data-formato. */
+@counter-style liame-alinea { system: extends lower-alpha; suffix: ") "; }
+@counter-style liame-alinea-maiuscula { system: extends upper-alpha; suffix: ") "; }
+@counter-style liame-inciso { system: extends upper-roman; suffix: " – "; }
+@counter-style liame-inciso-minusculo { system: extends lower-roman; suffix: " – "; }
+.texto-liame ol { list-style: decimal; }
+.texto-liame ol[data-formato="a"] { list-style: liame-alinea; }
+.texto-liame ol[data-formato="A"] { list-style: liame-alinea-maiuscula; }
+.texto-liame ol[data-formato="i"] { list-style: liame-inciso-minusculo; }
+.texto-liame ol[data-formato="I"] { list-style: liame-inciso; padding-left: 2.5em; }
+.texto-liame ul { list-style: disc; }
+.texto-liame li > * + * { margin-top: 0.35em; }
+.texto-liame table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.texto-liame th, .texto-liame td { border: 1px solid #b8b8b8; padding: 0.35em 0.55em; vertical-align: top; }
+.texto-liame th { background: #f1f1f1; font-weight: 700; text-align: left; }
+.texto-liame .selectedCell { background: #d9ecea; }
+.texto-liame.ProseMirror:focus, .texto-liame.ProseMirror:focus-visible { outline: none; box-shadow: none; }
+.texto-liame p:empty::before { content: "\00a0"; }
