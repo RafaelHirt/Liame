@@ -43,6 +43,9 @@ export type AreaFunil = {
 };
 export type CargoPadrao = { id: string; nome: string };
 export type CargoFunil = { id: string; unidade_id: string | null; corporativo: boolean; nome: string; cargo_padrao_id: string | null; ativo: boolean };
+/** Conta de teste com perfil numa caixa (não é pessoa do funil: só aparece com o selo "teste"). */
+export type ContaTesteNaCaixa = { area_id: string; user_id: string; nome: string };
+
 export type PessoaFunil = {
   id: string;
   nome: string;
@@ -89,7 +92,7 @@ export type Resumo = {
 export async function carregarImplantacao(id: string) {
   const supabase = await criarClienteServidor();
   const inicioDaCarga = Date.now();
-  const [entidade, painel, resumo, unidades, areas, padroes, cargos, pessoas, convites, temas, destinos, acompanham, importacoes, entradaLigada] =
+  const [entidade, painel, resumo, unidades, areas, padroes, cargos, pessoas, convites, temas, destinos, acompanham, importacoes, entradaLigada, contasTeste] =
     await Promise.all([
       supabase.from("entidade").select("id, sigla, nome, cnpj, portal_transparencia, situacao, implantacao_etapa, criado_em, caixa_maxima_id, caixa_protocolo_id").eq("id", id).maybeSingle(),
       supabase.rpc("painel_implantacao", { p_entidade: id }),
@@ -147,6 +150,11 @@ export async function carregarImplantacao(id: string) {
         .limit(20),
       // Entrada simulada: o seletor da caixa do protocolo só aparece com ela ligada (I2 do PR #20).
       supabase.rpc("entrada_simulada_ligada").then(({ data }) => data === true),
+      // Contas de teste marcadas para a entidade, na caixa em que estão (só exibição, selo "teste").
+      // Paginada (S1 da auditoria do PR #34); se falhar, fica nula e a tela avisa, sem travar (S2).
+      todasAsLinhas<ContaTesteNaCaixa>((de, ate) =>
+        supabase.rpc("contas_de_teste_nas_caixas", { p_entidade: id }).order("area_id").order("user_id").range(de, ate),
+      ).catch(() => null),
     ]).catch(() => {
       throw new Error("Não foi possível carregar a implantação.");
     });
@@ -179,6 +187,7 @@ export async function carregarImplantacao(id: string) {
     // Preenchido pela página nas etapas que mostram quem recebe (I7 da auditoria do PR #17).
     contagem: {} as Record<string, ContagemCaixa>,
     entradaLigada,
+    contasTeste,
     importacoes: (importacoes.data ?? []).map(({ tentativa, ...i }) => {
       const prazo = prazoDe(tentativa);
       return { ...i, prazo, vencida: vencidaNoServidor(i.situacao as string, prazo, inicioDaCarga) };

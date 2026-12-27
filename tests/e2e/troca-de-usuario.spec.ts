@@ -106,6 +106,15 @@ test("equipe marca as contas, entra como protocolo, troca para a área e volta c
     await expect(contas.getByRole("button", { name: `Conta de teste: ${c.nome}` })).toHaveAttribute("aria-pressed", "true");
   }
 
+  // Organograma da implantação: a conta de teste aparece na caixa dela, com o selo (não conta como pessoa).
+  await page.goto(`/liame/entidades/${HMTJ}?etapa=4&quadro=${HEAL}`);
+  // No seed, a GEMOD da HEAL pode estar solta ou no desenho: o selo aparece nos dois.
+  const gemod = page.locator('[data-caixa="GEMOD"]').first();
+  await expect(gemod.getByTestId("selo-teste")).toHaveText(/conta(s)? de teste/);
+  await gemod.click();
+  await expect(page.locator(`[data-conta-teste="${AREA.nome}"]`)).toContainText("teste");
+  await page.screenshot({ path: "test-results/telas/57-organograma-contas-de-teste.png" });
+
   // Entrar como… (um clique): a faixa mostra quem, a entidade, a caixa, quem testa e o fim.
   await page.getByRole("link", { name: "Entrar como…" }).click();
   await page.getByRole("button", { name: `Entrar como ${PROTOCOLO.nome}` }).click();
