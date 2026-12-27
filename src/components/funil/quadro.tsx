@@ -410,7 +410,7 @@ export function Quadro({
                 type="button"
                 {...arrastavel(a)}
                 onClick={() => setSel(a.id)}
-                aria-label={`${a.sigla} · ${a.nome}, solta. Arraste para o lugar ou escolha "Fica abaixo de" no painel.`}
+                aria-label={`${a.sigla} · ${a.nome}, solta${rotuloTestes((dados.contasTeste ?? []).filter((t) => t.area_id === a.id).length)}. Arraste para o lugar ou escolha "Fica abaixo de" no painel.`}
                 data-caixa={a.sigla}
                 className={`flex cursor-grab flex-col rounded-lg border bg-cartao px-2.5 py-1.5 text-left active:cursor-grabbing ${sel === a.id ? "border-2 border-alerta" : "border-linha"}`}
               >
@@ -543,7 +543,7 @@ export function Quadro({
                         etapa === 4 &&
                         setPedidoCaixa({ tipo: "editar", caixa: a })
                       }
-                      aria-label={`${a.sigla} · ${a.nome}${topo ? " (diretoria)" : ""}, ${gente.length} ${gente.length === 1 ? "pessoa" : "pessoas"}`}
+                      aria-label={`${a.sigla} · ${a.nome}${topo ? " (diretoria)" : ""}, ${gente.length} ${gente.length === 1 ? "pessoa cadastrada" : "pessoas cadastradas"}${rotuloTestes(testes.length)}`}
                       aria-pressed={etapa === 4 ? sel === a.id : undefined}
                       className={`flex size-full flex-col gap-1 overflow-hidden rounded-xl px-3 py-2.5 text-left transition-shadow ${estiloCaixa(a)} ${podeArrastar(a) ? "cursor-grab active:cursor-grabbing" : ""}`}
                     >
@@ -656,6 +656,11 @@ export function Quadro({
           </div>
         </div>
 
+        {dados.contasTeste === null && (
+          <p className={dica} data-testid="contas-teste-indisponiveis">
+            Contas de teste indisponíveis no momento: as caixas podem ter contas de teste que não aparecem aqui.
+          </p>
+        )}
         {etapa === 4 && (
           <p className={dica}>
             Clique numa caixa para ver e mudar no painel ao lado; passe o mouse
@@ -749,6 +754,11 @@ export function Quadro({
       </Janela>
     </div>
   );
+}
+
+/** Para leitores de tela: ", 3 contas de teste" (S3 da auditoria do PR #34). */
+function rotuloTestes(n: number) {
+  return n ? `, ${n} ${n === 1 ? "conta de teste" : "contas de teste"}` : "";
 }
 
 /** Contas de teste da caixa: não são pessoas do funil; aparecem com o selo, sem contar como pessoa. */

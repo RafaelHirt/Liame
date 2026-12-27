@@ -151,7 +151,10 @@ export async function carregarImplantacao(id: string) {
       // Entrada simulada: o seletor da caixa do protocolo só aparece com ela ligada (I2 do PR #20).
       supabase.rpc("entrada_simulada_ligada").then(({ data }) => data === true),
       // Contas de teste marcadas para a entidade, na caixa em que estão (só exibição, selo "teste").
-      supabase.rpc("contas_de_teste_nas_caixas", { p_entidade: id }).then(({ data }) => (data ?? []) as ContaTesteNaCaixa[]),
+      // Paginada (S1 da auditoria do PR #34); se falhar, fica nula e a tela avisa, sem travar (S2).
+      todasAsLinhas<ContaTesteNaCaixa>((de, ate) =>
+        supabase.rpc("contas_de_teste_nas_caixas", { p_entidade: id }).order("area_id").order("user_id").range(de, ate),
+      ).catch(() => null),
     ]).catch(() => {
       throw new Error("Não foi possível carregar a implantação.");
     });
