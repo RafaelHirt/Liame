@@ -75,6 +75,8 @@ language plpgsql security definer set search_path = '' as $$
 declare
   v_r jsonb;
 begin
+  -- Quem age vem primeiro (entidade suspensa recusa antes de olhar o conteúdo, como as demais).
+  perform privado.perfil_atuante(p_perfil);
   if p_conteudo is null or not privado.conteudo_valido(p_conteudo) then
     raise exception 'Formatação do documento inválida' using errcode = 'check_violation', hint = 'conteudo_invalido';
   end if;
