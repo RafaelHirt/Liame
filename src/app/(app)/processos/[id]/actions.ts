@@ -7,6 +7,7 @@ import { perfisAtuantes } from "@/lib/atuacao";
 import { mensagemDoEnvio, type ResultadoEnvio } from "@/lib/envio";
 import { mensagemDeErro, mensagemJaAtribuido } from "@/lib/erros";
 import { AVISO_ENTIDADE_TROCADA, perfilDeOutraEntidade } from "@/lib/entidade-do-formulario";
+import { conteudoValido, textoDe } from "@/lib/documento-formatado";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
@@ -207,4 +208,55 @@ export async function minutaProcesso(_: EstadoForm, dados: FormData): Promise<Es
   if (error) return { mensagem: mensagemDeErro(error) };
   refresh();
   return { ok: true, mensagem: "Despacho finalizado e incluído no processo." };
+}
+
+/**
+ * Editor em tela inteira (Figma etapa 2): Salvar grava a mesma minuta, com a formatação, e o
+ * editor continua aberto. Devolve a nova versão para o próximo Salvar; se falhar, nada muda na
+ * tela (o texto fica no editor para tentar de novo).
+ */
+export async function salvarMinutaFormatada(entrada: {
+  perfil_id: string;
+  processo_id: string;
+  tipo: "despacho" | "oficio_resposta";
+  rascunho_id: string | null;
+  versao: number | null;
+  /** JSON do editor, em texto (chega ao servidor como dado puro, sem objetos do navegador). */
+  conteudo: string;
+}): Promise<{ ok: true; id: string; versao: number; texto: string } | { ok: false; mensagem: string }> {
+  const dados = new FormData();
+  dados.set("perfil_id", entrada.perfil_id);
+  dados.set("processo_id", entrada.processo_id);
+  const { ids, supabase, erro } = await preparar(dados);
+  if (!ids) return { ok: false, mensagem: erro?.mensagem ?? "Pedido inválido." };
+  const r = z
+    .object({
+      tipo: z.enum(["despacho", "oficio_resposta"]),
+      rascunho_id: z.uuid().nullable(),
+      versao: z.number().int().positive().nullable(),
+    })
+    .safeParse(entrada);
+  let conteudo: unknown = null;
+  try {
+    conteudo = typeof entrada.conteudo === "string" && entrada.conteudo.length <= 1_000_000 ? JSON.parse(entrada.conteudo) : null;
+  } catch {
+    conteudo = null;
+  }
+  if (!r.success || !conteudoValido(conteudo)) return { ok: false, mensagem: "Não foi possível salvar: formatação inválida." };
+  // O texto simples sai da formatação aqui no servidor: é o mesmo que a busca e a finalização usam.
+  const texto = textoDe(conteudo).slice(0, 100000);
+  if (texto.length < 3) return { ok: false, mensagem: "Escreva o texto antes de salvar." };
+  const { data, error } = await supabase.rpc("salvar_minuta_formatada", {
+    p_perfil: ids.perfil_id,
+    p_processo: ids.processo_id,
+    p_tipo: r.data.tipo,
+    p_texto: texto,
+    p_conteudo: conteudo,
+    p_rascunho: r.data.rascunho_id,
+    p_versao: r.data.rascunho_id ? r.data.versao : null,
+  });
+  if (error) return { ok: false, mensagem: mensagemDeErro(error) };
+  const salvo = data as { id: string; versao: number };
+  refresh();
+  return { ok: true, id: salvo.id, versao: salvo.versao, texto: texto.trim() };
 }

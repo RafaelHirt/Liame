@@ -1,4 +1,5 @@
 import "server-only";
+import type { ConteudoDocumento } from "@/lib/documento-formatado";
 import type { AcaoAndamento } from "@/lib/andamento";
 import type { PrazoTipo } from "@/lib/prazo";
 import { chaveBusca } from "@/lib/busca";
@@ -101,6 +102,8 @@ export type RascunhoItem = {
   autor_nome: string;
   atualizado_em: string;
   versao: number;
+  /** Formatação do editor (nula: minuta só com texto). */
+  conteudo: ConteudoDocumento | null;
 };
 
 export const ROTULO_DOCUMENTO: Record<DocumentoItem["tipo"], string> = {
@@ -251,11 +254,11 @@ export async function abrirDocumento(
   processoId: string,
   documentoId: string,
   perfilId: string | null,
-): Promise<{ texto: string } | { restrito: true } | null> {
+): Promise<{ texto: string; conteudo: ConteudoDocumento | null } | { restrito: true } | null> {
   // Sem área em uso (admin sem área, monitora): só metadados, nada a registrar.
   if (!perfilId) return { restrito: true };
   const supabase = await criarClienteServidor(perfilId);
-  const { data, error } = await supabase.rpc("ler_documento", {
+  const { data, error } = await supabase.rpc("ler_documento_formatado", {
     p_processo: processoId,
     p_documento: documentoId,
     p_perfil: perfilId,
@@ -264,7 +267,8 @@ export async function abrirDocumento(
   // Decisão a (SEI): o texto é só das áreas por onde o processo passou. Nada é registrado.
   if (error?.hint === "conteudo_restrito") return { restrito: true };
   if (error) throw new Error("Não foi possível abrir o documento.");
-  return { texto: data as string };
+  const lido = data as { texto: string; conteudo: ConteudoDocumento | null };
+  return { texto: lido.texto, conteudo: lido.conteudo ?? null };
 }
 
 const CAMPOS_CONTROLE =
