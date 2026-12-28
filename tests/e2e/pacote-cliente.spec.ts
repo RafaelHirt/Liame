@@ -308,7 +308,6 @@ test("I5 da auditoria do PR #35: o Para do ofício lista os setores do ente alé
 
 test("S2 da reauditoria do PR #35: o bloco de assinatura lista as pessoas da entidade além de 1.000", async ({ page }) => {
   test.setTimeout(120_000);
-  const AREA = "30000000-0000-4000-8000-000000000002"; // HEAL · DIR (área do Carlos no seed)
   const marca = `assin${Date.now() % 100000}`;
   // Só as pessoas criadas aqui (ids guardados), para a limpeza não depender de prefixo.
   const criados = (
@@ -321,11 +320,13 @@ test("S2 da reauditoria do PR #35: o bloco de assinatura lista as pessoas da ent
   ).map((r) => r.id);
   try {
     await banco(
+      // Na área atual do Carlos (a suíte completa pode ter trocado a diretoria da HEAL antes).
       `insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao)
-         select u.id, '10000000-0000-4000-8000-000000000001', 'area', '20000000-0000-4000-8000-000000000001', $1,
+         select u.id, c.entidade_id, 'area', a.unidade_id, a.id,
                 'Pessoa fictícia ' || lpad(split_part(split_part(u.email, '@', 1), '-', 2), 4, '0')
-           from auth.users u where u.id = any ($2::uuid[])`,
-      [AREA, criados],
+           from auth.users u, perfil c join area a on a.id = c.area_id and a.ativa
+          where c.id = $1 and u.id = any ($2::uuid[])`,
+      [PERFIL_CARLOS, criados],
     );
     await entrar(page, "carlos@hmtj.liame.test");
     await page.goto(`/processos/${INVENTARIO}?como=${PERFIL_CARLOS}`);
