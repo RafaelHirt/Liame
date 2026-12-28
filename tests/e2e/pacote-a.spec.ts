@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { Client } from "pg";
+import { documentoAssinadoEEnviado, minutaSalva } from "./apoio-documentos";
 
 // Pacote A do plano de melhorias da homologação: ver a senha (C1), máscara do CNPJ (C4), erro que
 // não apaga o formulário (U15) e copiar o link do processo (U4). O segundo convite no mesmo
@@ -58,19 +59,18 @@ test("C1 e U15: o olho mostra a senha, e a senha errada não apaga o que foi dig
 test("U15: em Iniciar processo, o erro do servidor mantém tudo o que foi digitado", async ({ page }) => {
   await entrar(page, "juliana@hmtj.liame.test");
   await page.goto("/processos/novo");
-  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
-  await page.getByLabel("Nº do documento").fill("Ofício nº 9.001/2026");
   await page.getByLabel("Assunto").fill("Assunto fictício que não pode sumir");
-  // Texto curto demais: o servidor recusa ("Cole o texto do documento recebido.").
-  await page.getByLabel("Texto do documento").fill("curto");
-  await page.getByLabel("Prazo em dias").fill("7");
+  await page.getByLabel("Objeto (opcional)").fill("Objeto fictício que também fica");
+  // Prazo fora do limite, passando da checagem do navegador: o servidor recusa.
+  await page.getByRole("radio", { name: "Dias corridos" }).check();
+  await page.getByLabel("Prazo em dias").evaluate((e) => e.removeAttribute("max"));
+  await page.getByLabel("Prazo em dias").fill("400");
   await page.getByRole("button", { name: "Iniciar processo" }).click();
 
-  await expect(page.locator("form").getByRole("alert")).toContainText("Cole o texto do documento recebido.");
+  await expect(page.locator("form").getByRole("alert")).toContainText("Prazo em dias: de 1 a 365.");
   await expect(page.getByLabel("Assunto")).toHaveValue("Assunto fictício que não pode sumir");
-  await expect(page.getByLabel("Nº do documento")).toHaveValue("Ofício nº 9.001/2026");
-  await expect(page.getByLabel("Órgão de origem").locator("option:checked")).toHaveText("SES/COFIN · Coordenação Financeira");
-  await expect(page.getByLabel("Prazo em dias")).toHaveValue("7");
+  await expect(page.getByLabel("Objeto (opcional)")).toHaveValue("Objeto fictício que também fica");
+  await expect(page.getByLabel("Prazo em dias")).toHaveValue("400");
   await expect(page).toHaveURL(/\/processos\/novo/);
 });
 
@@ -103,9 +103,8 @@ test("I3 e I4 (auditoria do PR #23): duplo clique com servidor lento cria um pro
   await entrar(page, "juliana@hmtj.liame.test");
   const assunto = `Duplo clique fictício ${Date.now() % 100000}`;
   await page.goto("/processos/novo");
-  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
   await page.getByLabel("Assunto").fill(assunto);
-  await page.getByLabel("Texto do documento").fill("Texto fictício do documento recebido para o teste de duplo clique.");
+  await page.getByRole("radio", { name: "Dias corridos" }).check();
   await page.getByLabel("Prazo em dias").fill("5");
   await servidorLento(page, 1500);
   await page.getByRole("button", { name: "Iniciar processo" }).dblclick();
@@ -163,14 +162,13 @@ test("U15: Formulario limpa depois do sucesso e mantém o digitado no erro (cada
   await expect(page.getByLabel("Nome do órgão")).toHaveValue("Órgão fictício repetido");
 });
 
-test("despacho: salvar e excluir minuta não criam documento nem concluem; finalizar cria um despacho só", async ({ page }) => {
+test("despacho: salvar e excluir minuta não criam documento nem concluem; assinar e enviar cria um despacho só", async ({ page }) => {
   await entrar(page, "juliana@hmtj.liame.test");
   // Processo novo do próprio teste (não mexe nos processos do seed que outros testes usam).
   const assunto = `Minuta fictícia ${Date.now() % 100000}`;
   await page.goto("/processos/novo");
-  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
   await page.getByLabel("Assunto").fill(assunto);
-  await page.getByLabel("Texto do documento").fill("Texto fictício do documento recebido para o teste da minuta.");
+  await page.getByRole("radio", { name: "Dias corridos" }).check();
   await page.getByLabel("Prazo em dias").fill("5");
   await page.getByRole("button", { name: "Iniciar processo" }).click();
   await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
@@ -183,26 +181,20 @@ test("despacho: salvar e excluir minuta não criam documento nem concluem; final
   const antes = await contar();
   expect(antes.concluido).toBe(false);
 
-  await page.getByRole("button", { name: /^Elaborar despacho/ }).click();
-  let form = page.getByRole("form", { name: "Elaborar despacho" });
-  await form.getByLabel("Texto do despacho").fill("Minuta fictícia de despacho.");
-  await form.getByRole("button", { name: "Salvar minuta" }).click();
-  await expect(page.getByRole("status")).toHaveText("Minuta salva. Só a sua área vê.");
+  // Minuta salva: não é documento dos autos nem conclui.
+  await minutaSalva(page, { tipo: "Despacho", texto: "Minuta fictícia de despacho." });
+  expect(await contar()).toEqual(antes);
+  const minuta = page.getByTestId("minuta").filter({ visible: true });
+  await minuta.getByRole("button", { name: "Continuar editando" }).click();
+  await expect(page.getByTestId("editor-minuta").getByRole("textbox", { name: "Texto: Despacho" })).toContainText("Minuta fictícia de despacho.");
+  await page.getByTestId("editor-minuta").getByRole("button", { name: "Salvar e sair" }).click();
+  page.once("dialog", (d) => d.accept());
+  await minuta.getByRole("button", { name: "Excluir" }).click();
+  await expect(page.getByTestId("minuta")).toHaveCount(0);
   expect(await contar()).toEqual(antes);
 
-  await page.getByRole("button", { name: "Elaborar despacho (minuta salva)" }).click();
-  form = page.getByRole("form", { name: "Elaborar despacho" });
-  await expect(form.getByLabel("Texto do despacho")).toHaveValue("Minuta fictícia de despacho.");
-  await form.getByRole("button", { name: "Excluir minuta" }).click();
-  await expect(page.getByRole("status")).toContainText("Minuta excluída.");
-  expect(await contar()).toEqual(antes);
-
-  // Espera a tela refletir a exclusão (o botão perde o "(minuta salva)") antes de reabrir.
-  await page.getByRole("button", { name: "Elaborar despacho", exact: true }).click();
-  form = page.getByRole("form", { name: "Elaborar despacho" });
-  await form.getByLabel("Texto do despacho").fill("Despacho fictício finalizado no teste.");
-  await form.getByRole("button", { name: "Finalizar despacho" }).click();
-  await expect(page.getByRole("status")).toHaveText("Despacho finalizado e incluído no processo.");
+  // Assinado e enviado: entra um despacho só nos autos, e o processo não é concluído.
+  await documentoAssinadoEEnviado(page, { tipo: "Despacho", texto: "Despacho fictício enviado no teste.", assunto: "Teste", para: "HMTJ/HEAL/GEPES" });
   await expect.poll(contar).toEqual({ docs: antes.docs + 1, concluido: false });
 });
 

@@ -202,8 +202,12 @@ export function Quadro({
   const [temaTeste, setTemaTeste] = useState<string>(dados.temas[0]?.id ?? "");
 
   const ids = new Set(ativas.map((a) => a.id));
+  // O Protocolo fica no topo ao lado da Diretoria por desenho (I7 do PR #35): não é caixa solta.
+  const protocolos = new Set(
+    [dados.entidade.caixa_protocolo_id, ...dados.unidades.map((u) => u.caixa_protocolo_id)].filter((x): x is string => !!x),
+  );
   const soltas = ativas.filter(
-    (a) => !a.ligada_a_id && !a.e_diretoria && !a.e_diretoria_executiva,
+    (a) => !a.ligada_a_id && !a.e_diretoria && !a.e_diretoria_executiva && !protocolos.has(a.id),
   );
   const noQuadro = ativas.filter((a) => !soltas.includes(a));
   const desenho = desenharQuadro(

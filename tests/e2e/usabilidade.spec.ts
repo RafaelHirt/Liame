@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { mensagemNaEntrada } from "./apoio-documentos";
 
 // Fase 2.3 · Usabilidade do dia a dia (precisa do Supabase local). Roda por último (ordem
 // alfabética): depois de estrutura.spec.ts, que move o Roberto para a HMTJ/HEAL/GEMOD e troca a
@@ -6,6 +7,8 @@ import { expect, type Page, test } from "@playwright/test";
 test.skip(!process.env.E2E_SUPABASE, "requer Supabase local em execução (npx supabase start)");
 
 const SENHA = "LiameDemo2026"; // senha FICTÍCIA do seed local
+const HEAL = "20000000-0000-4000-8000-000000000001";
+const CARLOS_DIR = "60000000-0000-4000-8000-000000000002"; // Diretoria da HEAL: confere o ofício da HEAL (Protocolo da HEAL vazio)
 const METAS = "Relatório de metas quantitativas do 3º trimestre";
 const sufixo = Date.now() % 100000;
 
@@ -73,18 +76,17 @@ test.describe.serial("processo do dia a dia: busca por número, assumir e devolv
   let urlProcesso = "";
   let nup = "";
 
-  test("Iniciar: prazo sem valor padrão; data fixa já vencida (depois do recebimento) nasce vencida", async ({ page }) => {
-    await entrar(page, "juliana@hmtj.liame.test");
-    await page.goto("/processos/novo");
+  test("Iniciar pelo ofício da Entrada: prazo sem valor padrão; data fixa já vencida (depois do recebimento) nasce vencida", async ({ page }) => {
+    // O ofício fictício para a HEAL, recebido há 10 dias, vai ao Protocolo da HEAL; sem ninguém lá,
+    // a Diretoria da HEAL (Carlos) confere e inicia para a GEMOD (I7 do PR #35).
+    const mensagem = await mensagemNaEntrada({ assunto, unidade: HEAL, numero: "Ofício nº 2.184/2026", diasAtras: 10 });
+    await entrar(page, "carlos@hmtj.liame.test");
+    await page.goto(`/processos/novo?mensagem=${mensagem}&como=${CARLOS_DIR}`);
     await page.getByLabel("Dias corridos").check();
     await expect(page.getByLabel("Prazo em dias")).toHaveValue("");
     await expect(page.getByTestId("orientacao-dados-pessoais")).toContainText("Não escreva neles nome, CPF");
 
-    await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
-    await page.getByLabel("Nº do documento").fill("Ofício nº 2.184/2026");
-    await page.getByLabel("Recebido em").fill(daquiA(-10));
-    await page.getByLabel("Assunto").fill(assunto);
-    await page.getByLabel("Texto do documento").fill("Solicitamos esclarecimentos sobre glosas do período (texto fictício).");
+    await page.getByRole("checkbox", { name: "Providências: HMTJ/HEAL/GEMOD" }).check();
     await page.getByLabel("Data fixa").check();
     await page.getByLabel("Data final do prazo").fill(daquiA(-3));
     await page.getByRole("button", { name: "Iniciar processo" }).click();
@@ -110,14 +112,11 @@ test.describe.serial("processo do dia a dia: busca por número, assumir e devolv
     await expect(page.locator(`[data-nup="${nup}"]`).filter({ visible: true })).toBeVisible();
   });
 
-  test("área tira a atribuição e envia à diretoria com retorno programado, mantendo aberto", async ({ page }) => {
+  test("área sem responsável envia à diretoria com retorno programado, mantendo aberto", async ({ page }) => {
     await entrar(page, "juliana@hmtj.liame.test");
     await page.goto(urlProcesso);
-    await page.getByRole("button", { name: "Reatribuir" }).click();
-    const form = page.getByRole("form", { name: "Reatribuir processo" });
-    await form.getByLabel("Pessoa da área").selectOption({ label: "Ninguém (tirar atribuição)" });
-    await form.getByRole("button", { name: "Reatribuir" }).click();
-    await expect(page.getByRole("status")).toHaveText("Atribuição removida.");
+    // Chegou do protocolo sem responsável na GEMOD.
+    await expect(page.getByTestId("barra-acoes")).toHaveAttribute("data-proxima-acao", "assumir");
 
     await page.getByRole("button", { name: "Encaminhar para outra área" }).click();
     const enviar = page.getByRole("form", { name: "Encaminhar para outra área" });
@@ -206,9 +205,8 @@ test("encaminhar para três áreas escolhidas em três buscas diferentes: as tr�
   const assunto = `Levantamento de leitos (teste ${sufixo})`;
   await entrar(page, "juliana@hmtj.liame.test");
   await page.goto("/processos/novo");
-  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
   await page.getByLabel("Assunto").fill(assunto);
-  await page.getByLabel("Texto do documento").fill("Solicitamos o levantamento de leitos (texto fictício).");
+  await page.getByRole("radio", { name: "Dias corridos" }).check();
   await page.getByLabel("Prazo em dias").fill("15");
   await page.getByRole("button", { name: "Iniciar processo" }).click();
   await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
@@ -250,9 +248,8 @@ test("Enter na busca de áreas não encaminha; vários retornos aguardados avisa
   const assunto = `Conferência de escalas (teste ${sufixo})`;
   await entrar(page, "juliana@hmtj.liame.test");
   await page.goto("/processos/novo");
-  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
   await page.getByLabel("Assunto").fill(assunto);
-  await page.getByLabel("Texto do documento").fill("Solicitamos a conferência das escalas (texto fictício).");
+  await page.getByRole("radio", { name: "Dias corridos" }).check();
   await page.getByLabel("Prazo em dias").fill("15");
   await page.getByRole("button", { name: "Iniciar processo" }).click();
   await expect(page.getByRole("heading", { name: assunto })).toBeVisible();

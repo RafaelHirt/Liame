@@ -228,6 +228,10 @@ body {
 .texto-liame ol[data-formato="i"] { list-style: liame-inciso-minusculo; }
 .texto-liame ol[data-formato="I"] { list-style: liame-inciso; padding-left: 2.5em; }
 .texto-liame ul { list-style: disc; }
+/* Numeração da folha: lista numerada dentro de item numerado continua o número (1.1., 1.1.1.),
+   igual ao texto derivado (privado.texto_blocos_n e textoDe). */
+.texto-liame :is(ol:not([data-formato]), ol[data-formato="1"]) > li > :is(ol:not([data-formato]), ol[data-formato="1"]) { padding-left: 2.6em; }
+.texto-liame :is(ol:not([data-formato]), ol[data-formato="1"]) > li > :is(ol:not([data-formato]), ol[data-formato="1"]) > li::marker { content: counters(list-item, ".") ". "; }
 .texto-liame li > * + * { margin-top: 0.35em; }
 .texto-liame table { border-collapse: collapse; width: 100%; table-layout: fixed; }
 .texto-liame th, .texto-liame td { border: 1px solid #b8b8b8; padding: 0.35em 0.55em; vertical-align: top; }

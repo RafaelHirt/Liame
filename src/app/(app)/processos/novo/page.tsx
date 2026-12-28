@@ -11,8 +11,9 @@ import { hojeISO } from "@/lib/prazo";
 import { obterSessao } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import { autuarProcesso } from "../actions";
-import { diaDaMensagem, type MensagemAberta } from "@/lib/entrada";
+import { diaDaMensagem, type MensagemAberta, type ProcessoParaJuntar } from "@/lib/entrada";
 import { FormNovoProcesso, type MensagemOrigem } from "./form-nova";
+import { Juntada } from "./juntada";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -24,7 +25,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
   const s = await obterSessao();
   const perfil = perfilEmUso(s, como);
   const supabase = await criarClienteServidor();
-  const [{ unidades, areas, orgaos }, temas] = await Promise.all([
+  const [{ unidades, areas }, temas] = await Promise.all([
     carregarEstrutura(s.entidade.id),
     supabase.from("especialidade").select("id, nome").eq("ativa", true).order("nome").order("id").limit(1000),
   ]);
@@ -47,6 +48,7 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
   const idMensagem = typeof params.mensagem === "string" && UUID.test(params.mensagem) ? params.mensagem : null;
   let mensagem: MensagemOrigem | undefined;
   let unidadeInicial: string | undefined;
+  let sugestoes: ProcessoParaJuntar[] = [];
   if (idMensagem) {
     // Pelo perfil em uso (B2 da auditoria do PR #20): o mesmo que vai iniciar o processo.
     const doPerfil = await criarClienteServidor(perfil.id);
@@ -66,13 +68,17 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
     mensagem = {
       id: msg.id,
       orgao_id: msg.orgao?.id ?? null,
+      orgao: msg.orgao?.sigla ?? null,
       numero_documento: msg.numero_documento,
+      numero_processo_ente: msg.numero_processo_ente ?? null,
       assunto: msg.assunto,
       texto: msg.texto,
       dia: diaDaMensagem(msg.recebida_em),
       remetente: `${msg.remetente_nome} <${msg.remetente_email}>`,
     };
     if (msg.para && unidadesPermitidas.some((u) => u.id === msg.para!.id)) unidadeInicial = msg.para.id;
+    const { data: achados } = await doPerfil.rpc("processos_para_juntar", { p_perfil: perfil.id, p_mensagem: msg.id });
+    sugestoes = (achados ?? []) as ProcessoParaJuntar[];
   }
   // Mesma regra do Testar da implantação (I3): unidade + tema → caixa que recebe. Unidade única:
   // já vem carregada; com várias, o formulário pede a da unidade escolhida.
@@ -97,13 +103,13 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
         contexto={caminhoAtual}
         titulo="Iniciar processo"
       />
+      {mensagem && <Juntada perfilId={perfil.id} mensagemId={mensagem.id} sugestoes={sugestoes} />}
       <FormNovoProcesso
         acao={autuarProcesso}
         perfilId={perfil.id}
         minhaArea={caminhoAtual}
         hoje={hojeISO()}
         unidades={unidadesPermitidas.map((u) => ({ id: u.id, rotulo: `${s.entidade.sigla}/${u.sigla} · ${u.nome}` }))}
-        orgaos={orgaos.filter((o) => o.ativo).map((o) => ({ id: o.id, rotulo: `${o.sigla} · ${o.nome}` }))}
         temas={(temas.data ?? []) as { id: string; nome: string }[]}
         rotas={rotas}
         mensagem={mensagem}

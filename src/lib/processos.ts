@@ -1,26 +1,32 @@
 import "server-only";
+import type { SituacaoMinuta } from "@/lib/situacao-minuta";
 import type { ConteudoDocumento } from "@/lib/documento-formatado";
 import type { AcaoAndamento } from "@/lib/andamento";
 import type { PrazoTipo } from "@/lib/prazo";
 import { chaveBusca } from "@/lib/busca";
-import { ABAS_CAIXA, type AbaCaixa, type AbaConsulta, abaAberta, type Condicao, condicoesDaAba, condicoesDoFiltro, type FiltroConsulta, FILTROS_RAPIDOS, type FiltroRapido } from "@/lib/caixa-abas";
+import { type AbaCaixa, type AbaConsulta, abaAberta, type Condicao, condicoesDaAba, condicoesDoFiltro, type FiltroConsulta, type FiltroRapido } from "@/lib/caixa-abas";
 import { type ContagemPrazos, type FiltroCaixa, POR_PAGINA, somarDias, termoBusca } from "@/lib/caixa";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
 export type ProcessoResumo = {
   id: string;
   nup: string;
+  /** Número principal: o do processo no ente (SEI), senão o LIA. */
+  numero: string;
+  numero_ente: string | null;
   tipo: string;
   assunto: string;
   objeto: string | null;
   numero_documento: string | null;
-  orgao_id: string;
-  orgao_sigla: string;
+  /** Nulo: processo interno (criado na entidade, sem ofício do ente). */
+  orgao_id: string | null;
+  orgao_sigla: string | null;
   unidade_id: string;
   unidade_sigla: string;
   recebido_em: string;
-  prazo: string;
-  prazo_tipo: PrazoTipo;
+  /** Processo interno pode não ter prazo. */
+  prazo: string | null;
+  prazo_tipo: PrazoTipo | null;
   prazo_dias: number | null;
   risco: string | null;
   concluido_em: string | null;
@@ -32,7 +38,7 @@ export type ProcessoResumo = {
 
 export type DocumentoItem = {
   id: string;
-  tipo: "oficio_recebido" | "despacho" | "oficio_resposta";
+  tipo: "oficio_recebido" | "despacho" | "oficio_resposta" | "oficio";
   titulo: string;
   autor_caminho: string;
   autor_nome: string | null;
@@ -64,6 +70,8 @@ export type LinhaArea = {
 /** Linha do Controle de Processos de uma área (vw_controle). */
 export type ControleItem = {
   id: string;
+  /** Número principal: o do processo no ente (SEI), senão o LIA. */
+  numero?: string;
   papel: "providencias" | "conhecimento";
   origem: "gerado" | "recebido";
   recebida_em: string | null;
@@ -97,23 +105,35 @@ export type RetornoItem = {
 /** Minuta da área em que se está (public.minutas). `versao` avisa de gravação concorrente. */
 export type RascunhoItem = {
   id: string;
-  tipo: "despacho" | "oficio_resposta";
+  tipo: "despacho" | "oficio_resposta" | "oficio";
   texto: string;
   autor_nome: string;
   atualizado_em: string;
   versao: number;
   /** Formatação do editor (nula: minuta só com texto). */
   conteudo: ConteudoDocumento | null;
+  assunto: string | null;
+  para_setor_id: string | null;
+  /** "SIGLA · Nome" do setor do ente (ofício). */
+  para_setor: string | null;
+  /** Áreas do Para (despacho). */
+  para_areas: string[] | null;
+  situacao: SituacaoMinuta;
+  assinaturas: { perfil_id: string; nome: string; rotulo: string; assinada_em: string | null }[];
+  criado_em: string;
 };
+
+export type { SituacaoMinuta } from "@/lib/situacao-minuta";
 
 export const ROTULO_DOCUMENTO: Record<DocumentoItem["tipo"], string> = {
   oficio_recebido: "Documento recebido",
   despacho: "Despacho",
   oficio_resposta: "Ofício de resposta",
+  oficio: "Ofício",
 };
 
 const CAMPOS =
-  "id, nup, tipo, assunto, objeto, numero_documento, orgao_id, orgao_sigla, unidade_id, unidade_sigla, recebido_em, prazo, prazo_tipo, prazo_dias, risco, concluido_em, providencias, conhecimento, areas_abertas, ultima_movimentacao";
+  "id, nup, numero, numero_ente, tipo, assunto, objeto, numero_documento, orgao_id, orgao_sigla, unidade_id, unidade_sigla, recebido_em, prazo, prazo_tipo, prazo_dias, risco, concluido_em, providencias, conhecimento, areas_abertas, ultima_movimentacao";
 
 /**
  * Uma página da Pesquisa (toda a entidade, no que o RLS deixa ver). Filtros, busca e ordenação rodam no banco (o RLS decide o que é visível),
@@ -136,8 +156,8 @@ export async function listarProcessos(
       // Busca normalizada por número (Fase 2.3): "2184/2026" acha "Ofício nº 2.184/2026". A chave
       // só tem letras e dígitos; sem ela (termo só de pontuação), vale só a busca textual.
       const chave = chaveBusca(termo);
-      const normalizada = chave ? `,nup_busca.ilike.*${chave}*,numero_busca.ilike.*${chave}*` : "";
-      c = c.or(`nup.ilike.${v},numero_documento.ilike.${v},assunto.ilike.${v},orgao_sigla.ilike.${v}${normalizada}`);
+      const normalizada = chave ? `,nup_busca.ilike.*${chave}*,numero_busca.ilike.*${chave}*,numero_ente_busca.ilike.*${chave}*` : "";
+      c = c.or(`nup.ilike.${v},numero_ente.ilike.${v},numero_documento.ilike.${v},assunto.ilike.${v},orgao_sigla.ilike.${v}${normalizada}`);
     }
     return c;
   };
@@ -272,7 +292,7 @@ export async function abrirDocumento(
 }
 
 const CAMPOS_CONTROLE =
-  "id, papel, origem, recebida_em, atribuida_a, atribuida_nome, nup, tipo, assunto, numero_documento, orgao_sigla, prazo, retorno_data, retorno_origem, providencias_abertas, parado_desde";
+  "id, papel, origem, recebida_em, atribuida_a, atribuida_nome, nup, numero, tipo, assunto, numero_documento, orgao_sigla, prazo, retorno_data, retorno_origem, providencias_abertas, parado_desde";
 
 export const FILTROS_PRAZO = ["vencidos", "vence_hoje", "proximos"] as const;
 export type FiltroPrazo = (typeof FILTROS_PRAZO)[number];
@@ -353,7 +373,7 @@ export type ItemCaixa = ControleItem & {
 };
 
 const CAMPOS_CAIXA =
-  "id, papel, origem, recebida_em, atribuida_a, atribuida_nome, nup, tipo, assunto, numero_documento, orgao_sigla, prazo, retorno_data, retorno_origem, providencias_abertas, aberta, aberta_em, encaminhado, enviado_em, enviado_para, aguardando_data, aguardando_de, concluido_em";
+  "id, papel, origem, recebida_em, atribuida_a, atribuida_nome, nup, numero, tipo, assunto, numero_documento, orgao_sigla, prazo, retorno_data, retorno_origem, providencias_abertas, aberta, aberta_em, encaminhado, enviado_em, enviado_para, aguardando_data, aguardando_de, concluido_em";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- construtor do PostgREST de duas fontes com as mesmas colunas
 function aplicar<Q extends Record<string, any>>(c: Q, condicoes: Condicao[]): Q {
@@ -427,57 +447,32 @@ export async function listarCaixa(
   return { itens: (r.data ?? []) as unknown as ItemCaixa[], total: r.count ?? 0, pagina: n };
 }
 
-/** Contagens das abas (sem filtro nem marcador) e dos filtros rápidos na aba atual. */
+/**
+ * Números da caixa numa ida só ao banco (public.contagens_caixa, mega pacote · desempenho): abas
+ * (sem filtro; com marcador, Entrada e Gerados contam só os marcados), filtros rápidos da aba atual
+ * (endereço antigo "abertos" conta como a Entrada) e alertas de prazo e retorno da área. Mesmas
+ * regras das consultas separadas de antes (condicoesDaAba e condicoesDoFiltro); o teste de banco
+ * compara os dois.
+ */
 export async function contarCaixa(
   entidadeId: string,
   o: OpcoesCaixa,
-): Promise<{ abas: Record<AbaCaixa, number>; filtros: Record<FiltroRapido, number> }> {
+): Promise<{
+  abas: Record<AbaCaixa, number>;
+  filtros: Record<FiltroRapido, number>;
+  alertas: ContagemPrazos & { retornosVencidos: number };
+}> {
   const supabase = await criarClienteServidor(o.perfilId);
-  const contar = async (x: OpcoesCaixa, comFiltro: boolean) => {
-    const r = await consultaCaixa(supabase, x, entidadeId, true, comFiltro);
-    if (r.error) throw new Error("Não foi possível contar os processos.");
-    return r.count ?? 0;
-  };
-  const [abas, filtros] = await Promise.all([
-    // Com marcador escolhido, Entrada e Gerados contam só os marcados (o marcador vale nas duas;
-    // assim quem chega de Marcadores vê em qual aba estão). Encaminhados e Todos ignoram o marcador.
-    Promise.all(
-      ABAS_CAIXA.map((a) => contar({ ...o, aba: a.chave, filtro: null, meus: false, marcadorId: abaAberta(a.chave) ? o.marcadorId : null }, false)),
-    ),
-    // Cada número conta o que o botão abre (reauditoria do PR #28, I2): vindo de um endereço
-    // antigo ("abertos", talvez com ?ver=meus), o botão leva à Entrada, sem a restrição antiga.
-    Promise.all(
-      FILTROS_RAPIDOS.map((f) => contar({ ...o, aba: o.aba === "abertos" ? "entrada" : o.aba, meus: false, filtro: f.chave }, true)),
-    ),
-  ]);
-  return {
-    abas: Object.fromEntries(ABAS_CAIXA.map((a, i) => [a.chave, abas[i]])) as Record<AbaCaixa, number>,
-    filtros: Object.fromEntries(FILTROS_RAPIDOS.map((f, i) => [f.chave, filtros[i]])) as Record<FiltroRapido, number>,
-  };
-}
-
-/**
- * Alertas da área: prazo do órgão das providências abertas (vencidos, vencem hoje, próximos 3
- * dias, como os contadores do Início) e retornos programados vencidos que a área deve.
- */
-export async function contarAlertasArea(
-  entidadeId: string,
-  perfilId: string,
-  areaId: string,
-  hoje: string,
-): Promise<ContagemPrazos & { retornosVencidos: number }> {
-  const supabase = await criarClienteServidor(perfilId);
-  const daArea = () =>
-    supabase.from("vw_controle").select("id", { count: "exact", head: true }).eq("entidade_id", entidadeId).eq("area_id", areaId);
-  const prov = () => daArea().eq("papel", "providencias");
-  const [v, h, r, rv] = await Promise.all([
-    prov().lt("prazo", hoje),
-    prov().eq("prazo", hoje),
-    prov().gt("prazo", hoje).lte("prazo", somarDias(hoje, 3)),
-    daArea().lt("retorno_data", hoje),
-  ]);
-  if (v.error || h.error || r.error || rv.error) throw new Error("Não foi possível carregar os alertas de prazo.");
-  return { vencidos: v.count ?? 0, venceHoje: h.count ?? 0, proximos: r.count ?? 0, retornosVencidos: rv.count ?? 0 };
+  const { data, error } = await supabase.rpc("contagens_caixa", {
+    p_perfil: o.perfilId,
+    p_entidade: entidadeId,
+    p_area: o.areaId,
+    p_aba: o.aba,
+    p_hoje: o.hoje,
+    p_marcador: o.marcadorId ?? null,
+  });
+  if (error || !data) throw new Error("Não foi possível contar os processos.");
+  return data as { abas: Record<AbaCaixa, number>; filtros: Record<FiltroRapido, number>; alertas: ContagemPrazos & { retornosVencidos: number } };
 }
 
 export const FILTROS_PENDENCIA = [

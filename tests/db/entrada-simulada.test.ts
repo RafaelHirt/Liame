@@ -113,7 +113,11 @@ describe("quem simula e quem confere", () => {
       expect(e.contagem.nova).toBe(1);
       expect(e.itens[0]).toMatchObject({ remetente_nome: "Remetente Fictício", orgao: { sigla: expect.any(String) } });
       expect(e.itens[0].texto).toBeUndefined(); // a lista não traz o texto
-      for (const [usuario, aal] of [[U.juliana, "aal1"], [U.carlos, "aal1"], [U.bianca, "aal1"], [EQUIPE, "aal2"], [U.helena, "aal1"]] as const) {
+      // O diretor da HEAL confere os ofícios da HEAL (Protocolo da HEAL vazio, sobe para a Diretoria
+      // da HEAL: I7 do PR #35), mas não vê os do Corporativo.
+      await quem(U.carlos);
+      expect(await entrada()).toMatchObject({ itens: [], total: 0 });
+      for (const [usuario, aal] of [[U.juliana, "aal1"], [U.bianca, "aal1"], [EQUIPE, "aal2"], [U.helena, "aal1"]] as const) {
         await quem(usuario, undefined, aal);
         expect(await entrada()).toBeNull();
         expect((await c.query("select public.entrada_novas($1) as n", [HMTJ])).rows[0].n).toBeNull();
@@ -156,8 +160,10 @@ describe("quem simula e quem confere", () => {
       await quem(U.marta, PF.marta_direx);
       await c.query("select public.marcar_nao_processo($1, $2, 'outro')", [PF.marta_direx, id2]);
       // Registro da troca (antes e depois).
+      // Antes: o Protocolo que o Corporativo ganhou sozinho (I7 do PR #35).
+      const automatico = (await dono("select id from area where entidade_id = $1 and unidade_id is null and sigla = 'PROTOCOLO'", [HMTJ]))[0].id;
       expect(await dono("select antes->>'caixa_protocolo_id' as antes, depois->>'caixa_protocolo_id' as depois from registro_administrativo where alvo_tabela = 'entidade' and alvo_id = $1 order by id desc limit 1", [HMTJ]))
-        .toEqual([{ antes: null, depois: prot }]);
+        .toEqual([{ antes: automatico, depois: prot }]);
     });
   });
 });
@@ -344,7 +350,8 @@ describe("auditoria do PR #20", () => {
       expect((await c.query("select public.entrada_novas($1) as n", [HMTJ])).rows[0].n).toBeNull();
       await recusa("select public.abrir_mensagem($1, $2)", [HMTJ, id], "sem_permissao");
       await recusa("select public.marcar_nao_processo($1, $2, 'duplicada')", [dir, id], "sem_permissao");
-      expect((await c.query("select public.entrada_perfis($1) as p", [HMTJ])).rows[0].p).toEqual([]);
+      // Só o perfil de diretor da HEAL, que confere os ofícios da HEAL (I7 do PR #35); o sem área, não.
+      expect((await c.query("select public.entrada_perfis($1) as p", [HMTJ])).rows[0].p).toEqual([PF.carlos]);
     });
   });
 

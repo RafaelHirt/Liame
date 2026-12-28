@@ -10,7 +10,7 @@ export const MAX_CARGOS = 300;
 export const TIPOS_ACEITOS = ["application/pdf", "image/png", "image/jpeg", "image/webp"] as const;
 export type TipoArquivo = (typeof TIPOS_ACEITOS)[number];
 export type Papel = "organograma" | "cargos";
-export type Destino = "corporativo" | "unidade" | "nova_unidade";
+export type Destino = "corporativo" | "unidade" | "nova_unidade" | "ente";
 
 // ---------------------------------------------------------------- proposta da IA
 
@@ -203,7 +203,8 @@ Regras:
 - cargos: os cargos do plano de cargos ou do organograma, sem nomes de pessoas e sem valores. caixa_ref só quando o documento liga o cargo a uma caixa.
 - unidade_sugerida: nome e sigla da unidade a que o documento se refere, quando pedido; senão null.
 - titulo: o título do documento. observacoes: até 5 avisos curtos úteis para quem vai conferir.
-- Não invente setores que não estão no documento.`;
+- Não invente setores que não estão no documento.
+- Quando o pedido for o organograma de um órgão público (ente), devolva só os setores do órgão: cargos vazio, e_diretoria_sugerida false em todas as caixas e unidade_sugerida null.`;
 
 export type ArquivoLido = { papel: Papel; tipo: TipoArquivo; base64: string };
 
@@ -219,7 +220,9 @@ export function montarConteudo(arquivos: ArquivoLido[], destino: Destino, siglas
     );
   });
   const lugar =
-    destino === "corporativo"
+    destino === "ente"
+      ? "o organograma de um órgão público (ente), só os setores"
+      : destino === "corporativo"
       ? "a estrutura corporativa (Corporativo) da entidade"
       : destino === "nova_unidade"
         ? "uma unidade nova (preencha unidade_sugerida)"

@@ -20,6 +20,7 @@ const esquemaSimular = z.object({
   assunto: z.string().trim().min(3, "Informe o assunto.").max(200, "Assunto com até 200 caracteres."),
   numero_documento: z.string().trim().max(80, "Nº do documento com até 80 caracteres.").transform((v) => v || null),
   texto: z.string().trim().min(10, "Escreva o texto do ofício (fictício).").max(100000),
+  numero_processo_ente: z.string().trim().max(60, "Nº do processo no ente com até 60 caracteres.").transform((v) => v || null),
 });
 
 /**
@@ -36,6 +37,7 @@ export async function simularMensagem(_: EstadoForm, dados: FormData): Promise<E
     assunto: dados.get("assunto"),
     numero_documento: dados.get("numero_documento") ?? "",
     texto: dados.get("texto"),
+    numero_processo_ente: dados.get("numero_processo_ente") ?? "",
   });
   if (!r.success) return { mensagem: r.error.issues[0]?.message ?? "Confira os campos." };
   const supabase = await criarClienteServidor();
@@ -47,6 +49,7 @@ export async function simularMensagem(_: EstadoForm, dados: FormData): Promise<E
     p_remetente_email: r.data.remetente_email,
     p_assunto: r.data.assunto,
     p_numero_documento: r.data.numero_documento,
+    p_numero_processo_ente: r.data.numero_processo_ente,
     p_texto: r.data.texto,
   });
   if (error) return { mensagem: mensagemDeErro(error) };

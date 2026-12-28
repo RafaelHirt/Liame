@@ -1,289 +1,142 @@
 import { expect, type Page, test } from "@playwright/test";
 
-// Figma etapa 2 · Editor em tela inteira (precisa do Supabase local). Usa um processo novo da
-// GEMOD (dados fictícios), para não mexer nos processos do seed.
+// Editor de documentos em tela cheia (docs/PLANO-documentos.md): seção, alíneas e tabela com a
+// pergunta de linhas e colunas; Ctrl+S salva sem fechar; "Salvar e sair" guarda a minuta, que
+// reabre com a formatação; "Consultar processo" abre ao lado; conexão instável não perde texto
+// nem sobrescreve outra aba. Processos novos, dados fictícios.
 test.skip(!process.env.E2E_SUPABASE, "requer Supabase local em execução (npx supabase start)");
 
 const SENHA = "LiameDemo2026"; // senha FICTÍCIA do seed local
-const sufixo = Date.now() % 100000;
-
-async function tela(page: Page, nome: string, inteira = true) {
-  await page.screenshot({ path: `test-results/telas/${nome}.png`, fullPage: inteira });
-}
+const ROBERTO = "60000000-0000-4000-8000-000000000004"; // HMTJ/HEAL/GEFIN
+const sufixo = Date.now().toString(36);
 
 async function entrar(page: Page, email: string) {
   await page.goto("/login");
   await page.getByLabel("E-mail").fill(email);
   await page.getByLabel("Senha").fill(SENHA);
   await page.getByRole("button", { name: "Entrar" }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await page.waitForURL((url) => url.pathname !== "/login");
 }
 
-test("editor: escreve na folha com seção, numeração, alíneas e tabela; salva sem fechar; o despacho finalizado mantém a formatação", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await entrar(page, "juliana@hmtj.liame.test");
-  const assunto = `Editor de documentos (teste ${sufixo})`;
-  await page.goto("/processos/novo");
-  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
-  await page.getByLabel("Assunto").fill(assunto);
-  await page.getByLabel("Texto do documento").fill("Texto fictício para o teste do editor.");
-  await page.getByLabel("Prazo em dias").fill("10");
-  await page.getByRole("button", { name: "Iniciar processo" }).click();
+async function iniciar(page: Page, assunto: string) {
+  await page.goto(`/processos/novo?como=${ROBERTO}`);
+  await page.locator('input[name="assunto"]').filter({ visible: true }).fill(assunto);
+  await page.getByRole("button", { name: "Iniciar processo" }).filter({ visible: true }).click();
   await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
+}
 
-  await page.getByRole("button", { name: /^Elaborar despacho/ }).click();
-  const form = page.getByRole("form", { name: "Elaborar despacho" });
-  await form.getByRole("button", { name: "Escrever na folha (com formatação)" }).click();
+async function novoDespacho(page: Page) {
+  await page.getByTestId("incluir-documento").filter({ visible: true }).click();
+  const escolha = page.getByRole("dialog", { name: "Incluir documento" });
+  await escolha.getByRole("radio", { name: /^Despacho/ }).check();
+  await escolha.getByRole("button", { name: "Abrir editor" }).click();
+  const editor = page.getByTestId("editor-minuta");
+  return { editor, texto: editor.getByRole("textbox", { name: "Texto: Despacho" }) };
+}
 
-  const editor = page.getByRole("dialog", { name: "Editor: Despacho" });
-  await expect(editor).toBeVisible();
-  await expect(editor.getByTestId("folha")).toContainText("GEMOD");
-  const texto = editor.getByRole("textbox", { name: "Texto: Despacho" });
-  await texto.click();
-  const barra = editor.getByRole("toolbar", { name: "Formatação" });
+test("seção, alíneas e tabela; Ctrl+S salva sem fechar; Salvar e sair; reabre com a formatação; consulta o processo", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await entrar(page, "roberto@hmtj.liame.test");
+  await iniciar(page, `Editor completo ${sufixo}`);
+  const { editor, texto } = await novoDespacho(page);
 
-  await barra.getByRole("button", { name: "Seção", exact: true }).click();
-  await page.keyboard.type("Análise do pedido");
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("Após conferência dos documentos fictícios, a área registra:");
-  await page.keyboard.press("Enter");
-  await barra.getByRole("button", { name: "1. Numeração" }).click();
-  await page.keyboard.type("As planilhas estão completas.");
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("Faltam dois anexos:");
-  await page.keyboard.press("Enter");
-  await barra.getByRole("button", { name: "Subitem →" }).click();
-  await barra.getByRole("button", { name: "a) Alíneas" }).click();
-  await page.keyboard.type("relatório de metas;");
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("comprovante de envio.");
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Enter");
-  await barra.getByRole("button", { name: "Seção", exact: true }).click();
-  await page.keyboard.type("Quadro de pendências");
-  await page.keyboard.press("Enter");
-  // Os comandos da tabela só aparecem dentro de uma célula.
-  await expect(barra.getByRole("group", { name: "Tabela" })).toHaveCount(0);
-  await barra.getByRole("button", { name: "Inserir tabela" }).click();
-  await expect(barra.getByRole("group", { name: "Tabela" })).toBeVisible();
-  await page.keyboard.type("Item");
-  await page.keyboard.press("Tab");
-  await page.keyboard.type("Situação");
-  await page.keyboard.press("Tab");
-  await page.keyboard.type("Prazo");
-  await page.keyboard.press("Tab");
-  await page.keyboard.type("Anexo 1");
-  await page.keyboard.press("Tab");
-  await page.keyboard.type("Pendente");
-  await page.keyboard.press("Tab");
-  await page.keyboard.type("5 dias");
+  await texto.pressSequentially("Objeto");
+  await texto.press("Enter");
+  await editor.getByRole("button", { name: "a)" }).click();
+  await texto.pressSequentially("Primeira alínea");
+  // a) troca o estilo da lista toda: "Objeto" e a nova linha viram alíneas.
+  await expect(texto.locator('ol[data-formato="a"] li')).toHaveCount(2);
+  await texto.press("Enter");
+  await editor.getByRole("button", { name: "Sem número" }).click();
+  await editor.getByRole("button", { name: "Seção" }).click();
+  await page.keyboard.type("Valores");
+  await texto.press("Enter");
+  await editor.getByRole("button", { name: "Tabela" }).click();
+  const pergunta = page.getByRole("dialog", { name: "Inserir tabela" });
+  await pergunta.getByLabel("Linhas").fill("2");
+  await pergunta.getByLabel("Colunas").fill("4");
+  await pergunta.getByRole("button", { name: "Inserir" }).click();
+  await expect(texto.locator("table tr")).toHaveCount(2);
+  await expect(texto.locator("table tr").first().locator("th, td")).toHaveCount(4);
+  await page.keyboard.type("Valor");
+  await expect(texto.getByRole("heading", { name: "Valores" })).toBeVisible();
 
-  // Sumário com busca de seção.
-  const sumario = editor.getByRole("complementary", { name: "Sumário e dados do documento" });
-  await expect(sumario.getByRole("button", { name: "Análise do pedido" })).toBeVisible();
-  await sumario.getByLabel("Buscar seção").fill("quadro");
-  await expect(sumario.getByRole("button", { name: "Análise do pedido" })).toHaveCount(0);
-  await expect(sumario.getByRole("button", { name: "Quadro de pendências" })).toBeVisible();
-  await sumario.getByLabel("Buscar seção").fill("");
-  await expect(editor.getByText("Mudanças sem salvar")).toBeVisible();
-  await tela(page, "54-editor-na-folha", false);
+  await editor.getByLabel("Assunto").fill(`Editor ${sufixo}`);
+  await page.keyboard.press("Control+s");
+  await expect(editor.getByTestId("rodape-editor")).toContainText("Salvo");
+  await expect(editor).toBeVisible(); // Ctrl+S não fecha
 
-  // Lista numerada pela digitação ("1. " + espaço), com a numeração padrão (I1 da auditoria).
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("End");
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("1. Encaminhar à diretoria.");
-  await expect(texto.locator("ol").last()).toContainText("Encaminhar à diretoria.");
+  // Consultar o processo: abre o painel ao lado sem mexer no texto.
+  await editor.getByRole("button", { name: "Consultar processo" }).click();
+  await expect(editor.getByRole("complementary", { name: "Consultar processo" })).toContainText("Ainda não há documentos no processo.");
 
-  // Sem conexão: o salvamento falha, avisa e o texto continua no editor; com a conexão de volta,
-  // salvar de novo funciona (S2).
-  await page.context().setOffline(true);
-  await editor.getByRole("button", { name: "Salvar", exact: true }).click();
-  await expect(editor.getByRole("alert")).toContainText("O texto continua aqui: tente salvar de novo.");
-  await expect(texto).toContainText("Encaminhar à diretoria.");
-  await page.context().setOffline(false);
-
-  // Salvar grava a mesma minuta e o editor continua aberto.
-  await editor.getByRole("button", { name: "Salvar", exact: true }).click();
-  await expect(editor.getByRole("status")).toHaveText("Salvo.");
-  await expect(editor).toBeVisible();
-  await expect(editor.getByText("Mudanças sem salvar")).toHaveCount(0);
-
-  await editor.getByRole("button", { name: "Prévia do documento" }).click();
-  await expect(editor.getByRole("toolbar", { name: "Formatação" })).toHaveCount(0);
-  await expect(editor.getByTestId("folha").locator("ol[data-formato='a'] li")).toHaveCount(2);
-  await editor.getByRole("button", { name: "Focar no texto" }).click();
-  await editor.getByLabel("Escala").selectOption("125");
-  await tela(page, "55-editor-previa-foco", false);
-  await editor.getByRole("button", { name: "Prévia do documento" }).click();
-
-  // Fechar sem mudanças: não pergunta, e o foco volta para o botão que abriu o editor (S2).
-  await editor.getByRole("button", { name: "Fechar o editor" }).click();
-  await expect(editor).toHaveCount(0);
-  await expect(form.getByRole("button", { name: "Escrever na folha (com formatação)" })).toBeFocused();
-  await expect(form.getByLabel("Texto do despacho")).toHaveValue(/1\. As planilhas estão completas\./);
-  await expect(form.getByLabel("Texto do despacho")).toHaveValue(/a\) relatório de metas;/);
-
-  // Reabrir traz a formatação salva; uma mudança sem salvar faz o × perguntar.
-  await form.getByRole("button", { name: "Escrever na folha (com formatação)" }).click();
-  await expect(editor.locator("table")).toBeVisible();
-  // Só abrir a minuta salva (que voltou do banco) não conta como mudança (I4).
-  await expect(editor.getByText("Mudanças sem salvar")).toHaveCount(0);
-  // O foco do teclado fica dentro do editor a cada Tab e Shift+Tab (S2; S3 da reauditoria).
-  const dentro = () => editor.evaluate((el) => el.contains(document.activeElement));
-  for (let i = 0; i < 30; i++) {
-    await page.keyboard.press("Tab");
-    expect(await dentro(), `Tab ${i + 1}`).toBe(true);
-  }
-  for (let i = 0; i < 30; i++) {
-    await page.keyboard.press("Shift+Tab");
-    expect(await dentro(), `Shift+Tab ${i + 1}`).toBe(true);
-  }
-  await editor.getByRole("textbox", { name: "Texto: Despacho" }).press("End");
-  await page.keyboard.type(" (revisar)");
-  let perguntou = false;
-  page.once("dialog", (d) => {
-    perguntou = true;
-    void d.dismiss();
-  });
-  await editor.getByRole("button", { name: "Fechar o editor" }).click();
-  expect(perguntou).toBe(true);
-  await expect(editor).toBeVisible();
-  page.once("dialog", (d) => void d.accept());
-  await editor.getByRole("button", { name: "Fechar o editor" }).click();
-  await expect(editor).toHaveCount(0);
-
-  // Finalizado, o despacho entra no processo com a formatação.
-  await form.getByRole("button", { name: "Finalizar despacho" }).click();
-  await expect(page.getByRole("status")).toHaveText("Despacho finalizado e incluído no processo.");
-  await page.getByRole("link", { name: /Despacho/ }).first().click();
-  const doc = page.getByTestId("texto-documento");
-  await expect(doc.getByRole("heading", { name: "Análise do pedido" })).toBeVisible();
-  await expect(doc.locator("ol[data-formato='a'] li")).toHaveCount(2);
-  await expect(doc.locator("table td", { hasText: "Pendente" })).toBeVisible();
-  await tela(page, "56-despacho-formatado");
+  await editor.getByRole("button", { name: "Salvar e sair" }).click();
+  await expect(editor).toBeHidden();
+  // I6 da reauditoria: a lista mostra a última gravação sem recarregar a página…
+  await expect(page.getByText("Nada foi salvo")).toHaveCount(0);
+  const minuta = page.getByTestId("minuta").filter({ visible: true }).first();
+  await expect(minuta).toContainText(`Editor ${sufixo}`);
+  await minuta.getByRole("button", { name: "Continuar editando" }).click();
+  const reaberto = page.getByTestId("editor-minuta").getByRole("textbox", { name: "Texto: Despacho" });
+  await expect(reaberto.locator("table tr")).toHaveCount(2);
+  await expect(reaberto.locator('ol[data-formato="a"] li')).toHaveCount(2);
+  // …e o banco confirma (recarrega e abre de novo).
+  await page.getByTestId("editor-minuta").getByRole("button", { name: "Salvar e sair" }).click();
+  await expect(page.getByTestId("editor-minuta")).toBeHidden();
+  await page.reload();
+  const deNovo = page.getByTestId("minuta").filter({ visible: true }).first();
+  await expect(deNovo).toContainText(`Editor ${sufixo}`);
+  await deNovo.getByRole("button", { name: "Continuar editando" }).click();
+  await expect(reaberto.locator("table tr")).toHaveCount(2);
+  await expect(reaberto.locator('ol[data-formato="a"] li')).toHaveCount(2);
+  await expect(reaberto.getByRole("heading", { name: "Valores" })).toBeVisible();
+  await expect(page.getByTestId("editor-minuta").getByLabel("Assunto")).toHaveValue(`Editor ${sufixo}`);
 });
 
-const PERFIL_CARLOS = "60000000-0000-4000-8000-000000000002"; // diretor fictício (HEAL · DIR)
-
-test("ofício de resposta formatado, do começo à conclusão: cabeçalho em negrito trocado pelos campos; tabela e seção ficam no documento", async ({ page }) => {
+test("I2 da reauditoria: Salvar e sair durante o primeiro salvamento automático lento grava uma única minuta com o texto todo", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await entrar(page, "carlos@hmtj.liame.test");
-  // Processo fictício próprio (o do seed não é respondido).
-  const assunto = `Ofício formatado (teste ${sufixo})`;
-  await page.goto(`/processos/novo?como=${PERFIL_CARLOS}`);
-  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
-  await page.getByLabel("Assunto").fill(assunto);
-  await page.getByLabel("Texto do documento").fill("Texto fictício para o teste da resposta formatada.");
-  await page.getByLabel("Prazo em dias").fill("10");
-  await page.getByRole("button", { name: "Iniciar processo" }).click();
-  await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
+  await entrar(page, "roberto@hmtj.liame.test");
+  await iniciar(page, `Primeiro salvamento lento ${sufixo}`);
+  const { editor, texto } = await novoDespacho(page);
+  await editor.getByLabel("Assunto").fill(`Lento ${sufixo}`);
 
-  await page.getByRole("button", { name: /^Responder ao órgão/ }).click();
-  const form = page.getByRole("form", { name: "Responder ao órgão" });
-  const textoCaixa = form.getByLabel("Texto do ofício de resposta");
-  await textoCaixa.fill("");
-  await form.getByLabel("Área destinatária no órgão (opcional)").fill("COFIN · Coordenação Financeira");
-  await form.getByLabel("Número do processo no órgão").fill("42");
+  // A primeira gravação chega ao servidor, mas a resposta demora 4 segundos para voltar.
+  let atrasar = true;
+  await page.route("**/*", async (route) => {
+    const r = route.request();
+    if (atrasar && r.method() === "POST" && r.headers()["next-action"]) {
+      atrasar = false;
+      const resposta = await route.fetch();
+      await new Promise((ok) => setTimeout(ok, 4000));
+      await route.fulfill({ response: resposta });
+      return;
+    }
+    await route.fallback();
+  });
+  await texto.pressSequentially("Parte um.");
+  await expect(editor.getByTestId("rodape-editor")).toContainText("Salvando");
+  await texto.pressSequentially(" Parte dois.");
+  await editor.getByRole("button", { name: "Salvar e sair" }).click();
+  await expect(editor).toBeHidden({ timeout: 15000 });
+  await expect(page.getByText("Nada foi salvo")).toHaveCount(0);
 
-  await form.getByRole("button", { name: "Escrever na folha (com formatação)" }).click();
-  const editor = page.getByRole("dialog", { name: "Editor: Ofício de resposta" });
-  const texto = editor.getByRole("textbox", { name: "Texto: Ofício de resposta" });
-  const barra = editor.getByRole("toolbar", { name: "Formatação" });
-  // Cabeçalho em duas linhas com Shift+Enter (um parágrafo só), todo em negrito (I1 da reauditoria).
-  await texto.locator("p").nth(1).click();
-  await page.keyboard.press("Home");
-  await page.keyboard.press("Backspace");
-  await page.keyboard.press("Shift+Enter");
-  await expect(texto.locator("p").first().locator("br")).toHaveCount(1);
-  await texto.locator("p").first().click({ clickCount: 3 });
-  await page.keyboard.press("Control+b");
-  await expect(texto.locator("p").first().locator("strong").first()).toHaveText(/^Área destinatária/);
-  await expect(texto.locator("p").first().locator("strong").last()).toContainText("Processo no órgão");
-  await texto.press("Control+End");
-  await barra.getByRole("button", { name: "Seção", exact: true }).click();
-  await page.keyboard.type("Resposta fictícia");
-  await page.keyboard.press("Enter");
-  // Negrito em duas linhas (Shift+Enter): salva normalmente (I1 da reauditoria).
-  await barra.getByTitle(/^Negrito/).click();
-  await page.keyboard.type("Primeira linha em negrito");
-  await page.keyboard.press("Shift+Enter");
-  await page.keyboard.type("Segunda linha em negrito");
-  await barra.getByTitle(/^Negrito/).click();
-  await page.keyboard.press("Enter");
-  await barra.getByRole("button", { name: "Inserir tabela" }).click();
-  await page.keyboard.type("Documento");
-  await page.keyboard.press("Tab");
-  await page.keyboard.type("Situação");
-  await page.keyboard.press("Tab");
-  await page.keyboard.type("Prazo");
-  await page.keyboard.press("Tab");
-  await page.keyboard.type("Relatório");
-  await page.keyboard.press("Tab");
-  await page.keyboard.type("Enviado");
-  await editor.getByRole("button", { name: "Salvar", exact: true }).click();
-  await expect(editor.getByRole("status")).toHaveText("Salvo.");
-  await expect(editor.locator("strong", { hasText: "Área destinatária" })).toBeVisible();
-  await editor.getByRole("button", { name: "Fechar o editor" }).click();
-
-  // Muda só o número pelos campos: a linha muda e a formatação acompanha (cabeçalho em negrito).
-  await form.getByLabel("Número do processo no órgão").fill("43");
-  await expect(textoCaixa).toHaveValue(/^Área destinatária: .*\nProcesso no órgão: incluir no processo nº 43\n\nResposta fictícia\n/);
-  await form.getByRole("button", { name: "Escrever na folha (com formatação)" }).click();
-  await expect(editor.locator("table td", { hasText: "Enviado" })).toBeVisible();
-  await expect(editor.getByRole("heading", { name: "Resposta fictícia" })).toBeVisible();
-  await expect(editor.locator("strong", { hasText: "Área destinatária" })).toBeVisible();
-  await expect(editor.locator("strong", { hasText: "incluir no processo nº 43" })).toBeVisible();
-  await expect(texto.locator("p").first().locator("br")).toHaveCount(1);
-  await expect(editor.getByText("Mudanças sem salvar")).toHaveCount(0);
-  await tela(page, "57-oficio-formatado-cabecalho", false);
-  await editor.getByRole("button", { name: "Fechar o editor" }).click();
-
-  // Muda de novo e conclui direto pela caixa: a resposta leva a formatação com o cabeçalho novo.
-  await form.getByLabel("Número do processo no órgão").fill("44");
-  await form.getByRole("button", { name: "Registrar resposta e concluir" }).click();
-  await expect(page.getByRole("status")).toHaveText("Resposta registrada. Processo concluído.");
-  await page.getByRole("link", { name: /Ofício nº/ }).first().click();
-  const doc = page.getByTestId("texto-documento");
-  await expect(doc).toContainText("incluir no processo nº 44");
-  await expect(doc).not.toContainText("nº 43");
-  await expect(doc.locator("strong", { hasText: "Área destinatária" })).toBeVisible();
-  // A linha trocada continua em negrito e o cabeçalho continua em duas linhas com Shift+Enter (S1 da conferência).
-  await expect(doc.locator("strong", { hasText: "incluir no processo nº 44" })).toBeVisible();
-  await expect(doc.locator("p").first().locator("br")).toHaveCount(1);
-  await expect(doc.getByRole("heading", { name: "Resposta fictícia" })).toBeVisible();
-  await expect(doc.locator("table td", { hasText: "Enviado" })).toBeVisible();
-  await expect(doc.locator("strong", { hasText: "Segunda linha em negrito" })).toBeVisible();
-  await tela(page, "58-oficio-respondido-formatado");
+  await page.reload();
+  const minutas = page.getByTestId("minuta").filter({ visible: true });
+  await expect(minutas).toHaveCount(1);
+  await minutas.first().getByRole("button", { name: "Continuar editando" }).click();
+  await expect(page.getByTestId("editor-minuta").getByRole("textbox", { name: "Texto: Despacho" })).toHaveText("Parte um. Parte dois.");
 });
 
 test("conexão instável: a resposta se perde duas vezes, a pessoa continua escrevendo e a edição mais recente é salva; outra aba fica protegida", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await entrar(page, "carlos@hmtj.liame.test");
-  const assunto = `Conexão instável (teste ${sufixo})`;
-  await page.goto(`/processos/novo?como=${PERFIL_CARLOS}`);
-  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
-  await page.getByLabel("Assunto").fill(assunto);
-  await page.getByLabel("Texto do documento").fill("Texto fictício para o teste de conexão.");
-  await page.getByLabel("Prazo em dias").fill("10");
-  await page.getByRole("button", { name: "Iniciar processo" }).click();
-  await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
+  await entrar(page, "roberto@hmtj.liame.test");
+  await iniciar(page, `Conexão instável ${sufixo}`);
   const endereco = page.url();
-
-  const abrir = async (p: Page) => {
-    await p.getByRole("button", { name: /^Responder ao órgão/ }).click();
-    const form = p.getByRole("form", { name: "Responder ao órgão" });
-    await form.getByRole("button", { name: "Escrever na folha (com formatação)" }).click();
-    const editor = p.getByRole("dialog", { name: "Editor: Ofício de resposta" });
-    return { form, editor, texto: editor.getByRole("textbox", { name: "Texto: Ofício de resposta" }) };
-  };
-  const { form, editor, texto } = await abrir(page);
-  const salvar = () => editor.getByRole("button", { name: "Salvar", exact: true }).click();
-  await texto.press("Control+End");
-  await page.keyboard.type("Primeira versão.");
+  const { editor, texto } = await novoDespacho(page);
+  const salvar = () => page.keyboard.press("Control+s");
+  await texto.pressSequentially("Primeira versão.");
   await salvar();
-  await expect(editor.getByRole("status")).toHaveText("Salvo.");
+  await expect(editor.getByTestId("rodape-editor")).toContainText("Salvo às");
 
   // O servidor recebe e grava, mas a resposta não chega ao navegador (as próximas N gravações).
   let perder = 0;
@@ -302,73 +155,38 @@ test("conexão instável: a resposta se perde duas vezes, a pessoa continua escr
     await texto.press("Control+End");
     await page.keyboard.type(trecho);
     await salvar();
-    await expect(editor.getByRole("alert")).toContainText("O texto continua aqui: tente salvar de novo.");
+    await expect(editor.getByRole("alert")).toContainText("O texto continua aqui.");
   }
-  // Conexão de volta: a pessoa escreve mais e salva; grava por cima das próprias gravações perdidas.
+  // Conexão de volta: grava por cima das próprias gravações perdidas.
   await texto.press("Control+End");
   await page.keyboard.type(" Quarta.");
   await salvar();
-  await expect(editor.getByRole("status")).toHaveText("Salvo.");
-  await expect(editor.getByText("Mudanças sem salvar")).toHaveCount(0);
-  await editor.getByRole("button", { name: "Fechar o editor" }).click();
-  await expect(form.getByLabel("Texto do ofício de resposta")).toHaveValue(/Primeira versão\. Segunda\. Terceira\. Quarta\.$/);
-
-  // Documento grande e válido (formatação perto de 1 MB): salva pelo percurso completo (I3 da reauditoria).
-  await form.getByRole("button", { name: "Escrever na folha (com formatação)" }).click();
-  const bytes = await texto.evaluate((el) => {
-    // Marcas alternadas (o editor junta trechos vizinhos com as mesmas marcas): muitos bytes por letra.
-    const marcas = [[{ type: "bold" }, { type: "italic" }, { type: "underline" }], [{ type: "italic" }, { type: "underline" }]];
-    const paragrafo = (i: number) => ({ type: "paragraph", content: Array.from({ length: 12 }, (_, k) => ({ type: "text", text: k ? "ab " : `${i} `, marks: marcas[k % 2] })) });
-    const doc = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Documento fictício grande." }] }] as unknown[] };
-    // Tamanho como o banco mede (JSON com espaço depois de ":" e ","), igual a tamanhoNoBanco.
-    const medir = (v: unknown): number => {
-      let n = 0;
-      const contar = (x: unknown) => {
-        if (Array.isArray(x)) {
-          n += Math.max(0, x.length - 1);
-          x.forEach(contar);
-        } else if (x && typeof x === "object") {
-          const vs = Object.values(x);
-          n += vs.length + Math.max(0, vs.length - 1);
-          vs.forEach(contar);
-        }
-      };
-      contar(v);
-      return new TextEncoder().encode(JSON.stringify(v)).length + n;
-    };
-    let tamanho = 0;
-    while (tamanho < 960_000) {
-      for (let k = 0; k < 10; k++) doc.content.push(paragrafo(doc.content.length));
-      tamanho = medir(doc);
-    }
-    (el as unknown as { editor: { commands: { setContent: (c: unknown) => void } } }).editor.commands.setContent(doc);
-    return medir((el as unknown as { editor: { getJSON: () => unknown } }).editor.getJSON());
-  });
-  expect(bytes).toBeGreaterThan(950_000);
-  expect(bytes).toBeLessThan(1_000_000);
-  await salvar();
-  await expect(editor.getByRole("status")).toHaveText("Salvo.");
-  await editor.getByRole("button", { name: "Fechar o editor" }).click();
-  await expect(form.getByLabel("Texto do ofício de resposta")).toHaveValue(/^Documento fictício grande\.\n1 ab ab /);
+  await expect(editor.getByTestId("rodape-editor")).toContainText("Salvo às");
+  await editor.getByRole("button", { name: "Salvar e sair" }).click();
+  await expect(page.getByTestId("minuta").filter({ visible: true })).toHaveCount(1);
 
   // Mais uma resposta perdida; enquanto isso, outra aba da mesma pessoa grava outro texto.
-  await form.getByRole("button", { name: "Escrever na folha (com formatação)" }).click();
+  await page.getByTestId("minuta").filter({ visible: true }).getByRole("button", { name: "Continuar editando" }).click();
+  const aberto = page.getByTestId("editor-minuta");
+  const textoAberto = aberto.getByRole("textbox", { name: "Texto: Despacho" });
+  await expect(textoAberto).toContainText("Primeira versão. Segunda. Terceira. Quarta.");
   perder = 1;
-  await texto.press("Control+End");
+  await textoAberto.press("Control+End");
   await page.keyboard.type(" Quinta.");
   await salvar();
-  await expect(editor.getByRole("alert")).toContainText("O texto continua aqui: tente salvar de novo.");
+  await expect(aberto.getByRole("alert")).toContainText("O texto continua aqui.");
   const aba = await page.context().newPage();
   await aba.goto(endereco);
-  const outra = await abrir(aba);
-  await outra.texto.press("Control+End");
+  await aba.getByTestId("minuta").filter({ visible: true }).getByRole("button", { name: "Continuar editando" }).click();
+  const outra = aba.getByTestId("editor-minuta").getByRole("textbox", { name: "Texto: Despacho" });
+  await outra.press("Control+End");
   await aba.keyboard.type(" Da outra aba.");
-  await outra.editor.getByRole("button", { name: "Salvar", exact: true }).click();
-  await expect(outra.editor.getByRole("status")).toHaveText("Salvo.");
+  await aba.keyboard.press("Control+s");
+  await expect(aba.getByTestId("editor-minuta").getByTestId("rodape-editor")).toContainText("Salvo às");
   await aba.close();
   // A primeira aba tenta de novo: recusa e avisa; o texto dela continua na tela, nada é sobrescrito.
   await salvar();
-  await expect(editor.getByRole("alert")).toContainText("Outra pessoa da área criou, alterou ou excluiu esta minuta");
-  await expect(texto).toContainText("Quinta.");
+  await expect(aberto.getByRole("alert")).toContainText("Outra pessoa da área criou, alterou ou excluiu esta minuta");
+  await expect(textoAberto).toContainText("Quinta.");
   await page.unroute("**/*");
 });

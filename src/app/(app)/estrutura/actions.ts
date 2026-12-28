@@ -37,12 +37,22 @@ async function exigirAdmin(dados: FormData) {
 export async function criarUnidade(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
   const { sessao, erro } = await exigirAdmin(dados);
   if (!sessao) return erro;
-  const r = z.object({ sigla, nome }).safeParse({ sigla: dados.get("sigla"), nome: dados.get("nome") });
+  const r = z
+    .object({ sigla, nome, ente_id: z.union([z.uuid(), z.literal("")]).transform((v) => v || null) })
+    .safeParse({ sigla: dados.get("sigla"), nome: dados.get("nome"), ente_id: dados.get("ente_id") ?? "" });
   if (!r.success) return { mensagem: primeiraMensagem(r.error) };
 
   const supabase = await criarClienteServidor();
-  const { error } = await supabase.from("unidade").insert({ entidade_id: sessao.entidade.id, ...r.data });
+  // criar_unidade já cria a Diretoria e vincula ao ente público escolhido.
+  const { data, error } = await supabase.rpc("criar_unidade", {
+    p_entidade: sessao.entidade.id,
+    p_sigla: r.data.sigla,
+    p_nome: r.data.nome,
+    p_ente: r.data.ente_id,
+  });
   if (error) return { mensagem: mensagemDeErro(error) };
+  const res = data as { ok: boolean; erro?: string } | null;
+  if (!res?.ok) return { mensagem: mensagemDeErro({ hint: res?.erro ?? "sem_permissao" }) };
   refresh();
   return { ok: true, mensagem: `Unidade ${r.data.sigla} criada.` };
 }
@@ -270,4 +280,36 @@ export async function definirCaixaProtocolo(_: EstadoForm, dados: FormData): Pro
   if (!res?.ok) return { mensagem: mensagemDeErro({ hint: res?.erro ?? "sem_permissao" }) };
   refresh();
   return { ok: true, mensagem: "Caixa do protocolo salva." };
+}
+
+const idOuVazio = z.union([z.uuid(), z.literal("")]).transform((v) => v || null);
+
+/** Ente público da Unidade: para quem ela envia os ofícios (os setores vêm do organograma do ente). */
+export async function definirEnteUnidade(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
+  const { sessao, erro } = await exigirAdmin(dados);
+  if (!sessao) return erro;
+  const r = z.object({ unidade_id: z.uuid(), ente_id: idOuVazio }).safeParse({ unidade_id: dados.get("unidade_id"), ente_id: dados.get("ente_id") ?? "" });
+  if (!r.success) return { mensagem: "Pedido inválido." };
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("definir_ente_unidade", { p_unidade: r.data.unidade_id, p_ente: r.data.ente_id });
+  if (error) return { mensagem: mensagemDeErro(error) };
+  const res = data as { ok: boolean; erro?: string } | null;
+  if (!res?.ok) return { mensagem: mensagemDeErro({ hint: res?.erro ?? "sem_permissao" }) };
+  refresh();
+  return { ok: true, mensagem: "Ente público salvo." };
+}
+
+/** Protocolo da Unidade (entrada simulada): uma área da própria Unidade; vazio = usa o do Corporativo. */
+export async function definirProtocoloUnidade(_: EstadoForm, dados: FormData): Promise<EstadoForm> {
+  const { sessao, erro } = await exigirAdmin(dados);
+  if (!sessao) return erro;
+  const r = z.object({ unidade_id: z.uuid(), area_id: idOuVazio }).safeParse({ unidade_id: dados.get("unidade_id"), area_id: dados.get("area_id") ?? "" });
+  if (!r.success) return { mensagem: "Pedido inválido." };
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("definir_protocolo_unidade", { p_unidade: r.data.unidade_id, p_area: r.data.area_id });
+  if (error) return { mensagem: mensagemDeErro(error) };
+  const res = data as { ok: boolean; erro?: string } | null;
+  if (!res?.ok) return { mensagem: mensagemDeErro({ hint: res?.erro ?? "sem_permissao" }) };
+  refresh();
+  return { ok: true, mensagem: "Protocolo da unidade salvo." };
 }

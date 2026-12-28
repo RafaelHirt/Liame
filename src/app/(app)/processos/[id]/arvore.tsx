@@ -40,16 +40,23 @@ export function ArvoreProcesso({
   documentos,
   selecionado,
   href,
+  geradoEm,
 }: {
   nup: string;
   documentos: DocumentoItem[];
+  /** Caixa onde o processo interno nasceu: mostrada na raiz enquanto não há documento. */
+  geradoEm?: string | null;
   /** id do documento aberto, ou "raiz" quando o número do processo está selecionado. */
   selecionado: string;
   href: (doc: string) => string;
 }) {
   const { pastas, semPastas, total } = montarArvore(documentos, selecionado);
   const primeiro = documentos[0];
-  const origem = primeiro ? { recebido: primeiro.tipo === "oficio_recebido", caixa: primeiro.autor_caminho } : null;
+  const origem = primeiro
+    ? { recebido: primeiro.tipo === "oficio_recebido", caixa: primeiro.autor_caminho }
+    : geradoEm
+      ? { recebido: false, caixa: geradoEm }
+      : null;
   // Visual do protótipo do Figma (pacote UX): linhas da árvore, item com título, autor e número.
   const item =
     "flex min-h-12 w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-tinta hover:bg-linha-2 aria-[current=true]:bg-marca-suave aria-[current=true]:font-bold aria-[current=true]:text-marca-escura aria-[current=true]:ring-1 aria-[current=true]:ring-inset aria-[current=true]:ring-[#c8e4dc]";

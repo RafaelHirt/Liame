@@ -70,9 +70,9 @@ export function rotuloProximaAcao(a: ProximaAcao): string | null {
     case "devolver":
       return `Devolver para ${a.para.join(", ")}`;
     case "responder":
-      return "Responder ao órgão";
+      return "Enviar o ofício e concluir";
     case "despacho":
-      return "Elaborar despacho";
+      return "Incluir documento";
     default:
       return null;
   }

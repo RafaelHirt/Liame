@@ -36,6 +36,16 @@ describe("todasAsLinhas", () => {
     expect(f.chamadas).toHaveLength(3);
   });
 
+  it("S2 da reauditoria: falha na segunda página não devolve a primeira como se fosse tudo", async () => {
+    const f = fonte(1500);
+    // A segunda página (a partir da linha 1.000) sempre falha.
+    const pagina = async (de: number, ate: number) => (de >= 1000 ? { data: null, error: { message: "tempo esgotado" } } : f.pagina(de, ate));
+    await expect(todasAsLinhas(pagina)).rejects.toThrow("Não foi possível carregar a lista completa.");
+    // Na tela, a falha vira null ("indisponível"), diferente de [] ("ninguém").
+    expect(await todasAsLinhas(pagina).catch(() => null)).toBeNull();
+    expect(await todasAsLinhas(fonte(0).pagina).catch(() => null)).toEqual([]);
+  });
+
   it("erro do banco não vira lista parcial", async () => {
     await expect(todasAsLinhas(async () => ({ data: null, error: { message: "x" } }))).rejects.toThrow();
   });

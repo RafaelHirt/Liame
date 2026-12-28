@@ -176,6 +176,7 @@ describe("estados da entidade: regra central em cada operação", () => {
       // Exceções: o primeiro argumento não é o perfil de quem age, ou a função não decide acesso.
       const EXCECOES: Record<string, string> = {
         controle_com_marcador: "security invoker: recusa ou devolve vazio conforme o plano; conferido abaixo",
+        contagens_caixa: "security invoker, só contagens: recusa ou devolve zeros (RLS); conferido abaixo",
         desativar_admin_emergencia: "p_perfil é o administrador-alvo; a função é da equipe Liame",
       };
       const fora: string[] = [];
@@ -198,6 +199,11 @@ describe("estados da entidade: regra central em cada operação", () => {
         (e: { hint?: string }) => e.hint,
       );
       expect([[], "entidade_indisponivel"]).toContainEqual(viaMarcador);
+      const contagens = await tenta("select public.contagens_caixa($1, $2, $3, 'todos', current_date) as r", [PF.juliana, HMTJ, A.HEAL_GEFIN]).then(
+        (r) => Object.values(r.rows[0].r as Record<string, Record<string, number>>).every((g) => Object.values(g).every((n) => n === 0)),
+        (e: { hint?: string }) => e.hint === "entidade_indisponivel",
+      );
+      expect(contagens).toBe(true);
       // ler_documento recebe o perfil no 3º argumento: documento de quem estava logado também é recusado.
       await recusa("select public.ler_documento($1, null, $2)", [P.METAS, PF.juliana], "entidade_indisponivel");
     });
@@ -259,8 +265,9 @@ describe("estados da entidade: regra central em cada operação", () => {
       await quem(adm);
       expect((await q("select situacao from entidade")).map((r) => r.situacao)).toEqual(["implantacao"]);
       expect((await c.query("update area set nome = 'Gerência renomeada' where id = $1", [ger])).rowCount).toBe(1);
-      // A gerência e a Diretoria Executiva, que nasce com a entidade (2.5b1).
-      expect((await q("select id from area where entidade_id = $1", [ent])).length).toBe(3);
+      // A gerência, a Diretoria Executiva, que nasce com a entidade (2.5b1), e os Protocolos do
+      // Corporativo e da Unidade, que nascem sozinhos (I7 do PR #35).
+      expect((await q("select id from area where entidade_id = $1", [ent])).length).toBe(5);
 
       await quem(area);
       expect(await q("select id from entidade")).toEqual([]);
@@ -289,7 +296,8 @@ describe("estados da entidade: regra central em cada operação", () => {
       expect((await um("select public.mudar_situacao_entidade($1, 'suspensa', $2) as r", [ent, JUSTIFICATIVA])).r).toEqual({ ok: true });
       expect((await um("select public.mudar_situacao_entidade($1, 'ativa', $2) as r", [ent, JUSTIFICATIVA])).r).toEqual({ ok: true });
       const reg = await q(
-        "select justificativa from registro_administrativo where entidade_id = $1 and operacao = 'entidade.alterar' order by id",
+        // Sem o registro do Protocolo criado sozinho com a entidade (I7 do PR #35).
+        "select justificativa from registro_administrativo where entidade_id = $1 and operacao = 'entidade.alterar' and justificativa is distinct from 'Protocolo criado automaticamente (I7 do PR #35).' order by id",
         [ent],
       );
       expect(reg.map((r) => r.justificativa)).toEqual([JUSTIFICATIVA, JUSTIFICATIVA, JUSTIFICATIVA]);
@@ -788,9 +796,9 @@ describe("teste de catálogo (proteção complementar dos testes funcionais)", (
       select table_name || ' ' || string_agg(privilege_type, ',' order by privilege_type) as p
       from information_schema.role_table_grants
       where table_schema = 'public' and grantee = 'authenticated'
-        and table_name in ('equipe_liame', 'registro_administrativo', 'especialidade', 'pedido_especialidade', 'ideia')
+        and table_name in ('equipe_liame', 'registro_administrativo', 'especialidade', 'pedido_especialidade', 'ideia', 'ente_publico', 'ente_setor')
       group by table_name order by 1`);
-    expect(plataforma.map((r) => r.p)).toEqual(["especialidade SELECT", "ideia SELECT", "pedido_especialidade SELECT", "registro_administrativo SELECT"]);
+    expect(plataforma.map((r) => r.p)).toEqual(["ente_publico SELECT", "ente_setor SELECT", "especialidade SELECT", "ideia SELECT", "pedido_especialidade SELECT", "registro_administrativo SELECT"]);
     const funcoesAnon = await q(`
       select p.oid::regprocedure::text as f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute') order by 1`);

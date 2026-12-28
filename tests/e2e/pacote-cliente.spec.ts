@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { Client } from "pg";
+import { incluirDocumento } from "./apoio-documentos";
 
 // Pacote Cliente, etapa 1 (docs/PLANO-pacote-cliente.md): caixa com abas Entrada · Gerados ·
 // Encaminhados · Todos e filtros rápidos, compartilhar, modo escuro, origem na raiz da árvore e
@@ -41,14 +42,13 @@ test("caixa: gerado fica em Gerados; encaminhado sem manter aberto sai e vai par
   for (const t of await visivel(page, "recebidos").getByTestId("cartao-com-quem-esta").allTextContents()) expect(t).not.toContain("HMTJ/HEAL/GEMOD");
 
   await visivel(page, "iniciar-processo").click();
-  await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
   await page.getByLabel("Assunto").fill(assunto);
-  await page.getByLabel("Texto do documento").fill("Solicitamos o levantamento de equipamentos (texto fictício).");
+  await page.getByRole("radio", { name: "Dias corridos" }).check();
   await page.getByLabel("Prazo em dias").fill("15");
   await page.getByRole("button", { name: "Iniciar processo" }).click();
   await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
-  // Raiz da árvore com a origem.
-  await expect(visivel(page, "arvore-origem")).toContainText("Recebido de");
+  // Raiz da árvore com a origem: processo interno, gerado na própria caixa.
+  await expect(visivel(page, "arvore-origem")).toContainText("Gerado em");
 
   await page.goto("/processos?caixa=gerados");
   await expect(visivel(page, "gerados").locator("li", { hasText: assunto })).toBeVisible();
@@ -101,9 +101,8 @@ test("endereço antigo ?ver=meus&prazo=vencidos: recebidos e gerados da pessoa; 
   // dois com prazo vencido (ajuste direto no banco local, só para o teste).
   const criar = async (assunto: string) => {
     await page.goto("/processos/novo");
-    await page.getByLabel("Órgão de origem").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
     await page.getByLabel("Assunto").fill(assunto);
-    await page.getByLabel("Texto do documento").fill("Texto fictício para o teste dos endereços antigos.");
+    await page.getByRole("radio", { name: "Dias corridos" }).check();
     await page.getByLabel("Prazo em dias").fill("10");
     await page.getByRole("button", { name: "Iniciar processo" }).click();
     await expect(page.getByRole("heading", { name: assunto })).toBeVisible();
@@ -245,116 +244,112 @@ test("aparência: outra aba acompanha, a impressão volta ao padrão e o painel 
   await (await painel()).getByLabel("Escala").selectOption("100");
 });
 
-test("ofício ao ente: área destinatária e processo no órgão vão para o topo do texto, sem duplicar", async ({ page }) => {
+test("ofício ao ente: o Para lista os setores do ente; Para e Assunto ficam na minuta; Enter no Assunto não envia", async ({ page }) => {
   await entrar(page, "carlos@hmtj.liame.test");
   await page.goto(`/processos/${INVENTARIO}?como=${PERFIL_CARLOS}`);
-  await page.getByRole("button", { name: /^Responder ao órgão/ }).click();
-  const form = page.getByRole("form", { name: "Responder ao órgão" });
-  const texto = form.getByLabel("Texto do ofício de resposta");
-  const area = form.getByLabel("Área destinatária no órgão (opcional)");
-  const numero = form.getByLabel("Número do processo no órgão");
-  const vezes = (t: string, trecho: string) => t.split(trecho).length - 1;
-  await texto.fill("Rascunho fictício de teste.");
-  await area.fill("COFIN · Coordenação Financeira");
-  await numero.fill("2026.0042");
-  expect(await texto.inputValue()).toBe(
-    "Área destinatária: SES/SUPLAN — COFIN · Coordenação Financeira\nProcesso no órgão: incluir no processo nº 2026.0042\n\nRascunho fictício de teste.",
-  );
-
-  // B1: Enter nesses campos não envia (o primeiro botão do formulário registra e conclui).
   const estado = async () =>
     (await banco<{ docs: number; concluido: boolean }>(
       "select (select count(*)::int from documento where processo_id = $1) as docs, (select concluido_em is not null from processo where id = $1) as concluido",
       [INVENTARIO],
     ))[0]!;
   const antes = await estado();
-  await numero.press("Enter");
-  await area.press("Enter");
-  await form.getByLabel("Incluir no processo nº").press("Enter");
-  await page.waitForTimeout(800);
-  await expect(form).toBeVisible();
-  expect(await estado()).toEqual({ ...antes, concluido: false });
+  const { editor, texto } = await incluirDocumento(page, "Ofício");
+  const para = editor.getByLabel("Para");
+  // Setores do organograma do ente, agrupados pela área de cima.
+  await expect(para.locator("optgroup")).not.toHaveCount(0);
+  await expect(para.locator("option", { hasText: "COFIN · Coordenação de Finanças" })).toHaveCount(1);
+  await para.selectOption({ label: "COFIN · Coordenação de Finanças" });
+  await editor.getByLabel("Assunto").fill("Inventário fictício");
+  await editor.getByLabel("Assunto").press("Enter");
+  await texto.pressSequentially("Minuta fictícia.");
+  await page.keyboard.press("Control+s");
+  await expect(editor.getByTestId("rodape-editor")).toContainText("Salvo às");
+  expect(await estado()).toEqual(antes);
+  await editor.getByRole("button", { name: "Salvar e sair" }).click();
 
-  await form.getByLabel("Novo processo").check();
-  expect(await texto.inputValue()).toBe("Área destinatária: SES/SUPLAN — COFIN · Coordenação Financeira\nProcesso no órgão: novo processo\n\nRascunho fictício de teste.");
-
-  // I3: substituir de fato pelo modelo ("Sim, substituir"): o texto anterior sai, o modelo entra e
-  // o cabeçalho fica no topo uma vez só.
-  const modelo = form.getByLabel("Modelo de ofício de resposta");
-  await modelo.selectOption({ index: 1 });
-  await form.getByRole("button", { name: "Usar modelo" }).click();
-  await form.getByRole("button", { name: "Substituir o texto" }).click();
-  await form.getByRole("button", { name: "Sim, substituir" }).click();
-  const comModelo = await texto.inputValue();
-  expect(comModelo).not.toContain("Rascunho fictício de teste.");
-  expect(comModelo).toMatch(/^Área destinatária: SES\/SUPLAN — COFIN · Coordenação Financeira\nProcesso no órgão: novo processo\n\n\S/);
-  expect(vezes(comModelo, "Área destinatária:")).toBe(1);
-  const corpoModelo = comModelo.split("\n\n").slice(1).join("\n\n");
-
-  // I2: inserir no cursor com o cursor antes do cabeçalho: o modelo entra no corpo e o cabeçalho
-  // continua uma vez só, no topo.
-  await modelo.selectOption({ index: 1 });
-  await form.getByRole("button", { name: "Usar modelo" }).click();
-  await texto.evaluate((t: HTMLTextAreaElement) => t.setSelectionRange(0, 0));
-  await form.getByRole("button", { name: "Inserir no cursor" }).click();
-  const inserido = await texto.inputValue();
-  expect(vezes(inserido, "Área destinatária:")).toBe(1);
-  expect(vezes(inserido, "Processo no órgão:")).toBe(1);
-  expect(inserido.startsWith("Área destinatária: SES/SUPLAN — COFIN · Coordenação Financeira\nProcesso no órgão: novo processo\n\n")).toBe(true);
-  // O modelo entrou de fato, no começo do corpo (S2 da reauditoria).
-  expect(inserido).toBe(`Área destinatária: SES/SUPLAN — COFIN · Coordenação Financeira\nProcesso no órgão: novo processo\n\n${corpoModelo}${corpoModelo}`);
-
-  // Conferência do PR #28 (I1): inserir no fim com uma linha em branco entre a área e um número
-  // escrito à mão não apaga o número (o corpo não é lido de novo como cabeçalho).
-  const manual = "Área destinatária: SES/SUPLAN — COFIN\n\nProcesso no órgão: 2026/42\n\nCorpo";
-  await texto.fill(manual);
-  await modelo.selectOption({ index: 1 });
-  await form.getByRole("button", { name: "Usar modelo" }).click();
-  await texto.evaluate((t: HTMLTextAreaElement) => t.setSelectionRange(t.value.length, t.value.length));
-  await form.getByRole("button", { name: "Inserir no cursor" }).click();
-  expect(await texto.inputValue()).toBe(`${manual}${corpoModelo}`);
-
-  // Reauditoria do PR #28, I1: o texto é a única fonte do cabeçalho.
-  const CAB = (a: string, n: string) => `Área destinatária: SES/SUPLAN — ${a}\nProcesso no órgão: incluir no processo nº ${n}\n\n`;
-  // (a) Mudar a área direto no texto e depois só o número: a edição manual fica.
-  await texto.fill(`${CAB("COFIN", "42")}Corpo fictício.`);
-  await expect(area).toHaveValue("COFIN");
-  await texto.fill(`${CAB("JUR", "42")}Corpo fictício.`);
-  await expect(area).toHaveValue("JUR");
-  await numero.fill("43");
-  expect(await texto.inputValue()).toBe(`${CAB("JUR", "43")}Corpo fictício.`);
-  // (b) Linha do cabeçalho apagada à mão não volta ao mudar outro campo.
-  await texto.fill("Processo no órgão: incluir no processo nº 43\n\nCorpo fictício.");
-  await expect(area).toHaveValue("");
-  await numero.fill("44");
-  expect(await texto.inputValue()).toBe("Processo no órgão: incluir no processo nº 44\n\nCorpo fictício.");
-  // (c) Fechar sem salvar, reabrir e usar um modelo: nada da edição descartada volta.
-  await area.fill("Área descartada");
-  await page.getByRole("button", { name: /^Responder ao órgão/ }).click();
-  await expect(form).toBeHidden();
-  await page.getByRole("button", { name: /^Responder ao órgão/ }).click();
-  await expect(area).toHaveValue("");
-  await modelo.selectOption({ index: 1 });
-  await form.getByRole("button", { name: "Usar modelo" }).click();
-  await form.getByRole("button", { name: "Substituir o texto" }).click();
-  await form.getByRole("button", { name: "Sim, substituir" }).click();
-  expect(await texto.inputValue()).not.toContain("descartada");
-  expect(await texto.inputValue()).not.toContain("Área destinatária:");
-
-  // I1: salvar a minuta, reabrir e mudar só o número: a área destinatária continua.
-  await texto.fill("Área destinatária: SES/SUPLAN — COFIN · Coordenação Financeira\nProcesso no órgão: incluir no processo nº 42\n\nMinuta fictícia.");
-  await form.getByRole("button", { name: "Salvar minuta" }).click();
-  await expect(page.getByRole("status")).toHaveText("Minuta salva. Só a sua área vê.");
   await page.reload();
-  await page.getByRole("button", { name: "Responder ao órgão (minuta salva)" }).click();
-  const reaberto = page.getByRole("form", { name: "Responder ao órgão" });
-  await expect(reaberto.getByLabel("Área destinatária no órgão (opcional)")).toHaveValue("COFIN · Coordenação Financeira");
-  await expect(reaberto.getByLabel("Número do processo no órgão")).toHaveValue("42");
-  await reaberto.getByLabel("Número do processo no órgão").fill("43");
-  expect(await reaberto.getByLabel("Texto do ofício de resposta").inputValue()).toBe(
-    "Área destinatária: SES/SUPLAN — COFIN · Coordenação Financeira\nProcesso no órgão: incluir no processo nº 43\n\nMinuta fictícia.",
-  );
+  const minuta = page.getByTestId("minuta").filter({ visible: true }).filter({ hasText: "Inventário fictício" });
+  await expect(minuta).toContainText("COFIN");
+  await minuta.getByRole("button", { name: "Continuar editando" }).click();
+  await expect(editor.getByLabel("Para").locator("option:checked")).toHaveText("COFIN · Coordenação de Finanças");
+  await expect(editor.getByLabel("Assunto")).toHaveValue("Inventário fictício");
+  await expect(texto).toContainText("Minuta fictícia.");
+  await editor.getByRole("button", { name: "Salvar e sair" }).click();
   // Limpa: exclui a minuta de teste.
-  await reaberto.getByRole("button", { name: "Excluir minuta" }).click();
-  await expect(page.getByRole("status")).toContainText("Minuta excluída.");
+  page.once("dialog", (d) => d.accept());
+  await minuta.getByRole("button", { name: "Excluir" }).click();
+  await expect(visivel(page, "aviso-documentos")).toContainText("Minuta excluída.");
+});
+
+test("I5 da auditoria do PR #35: o Para do ofício lista os setores do ente além de 1.000", async ({ page }) => {
+  const ENTE = "80000000-0000-4000-8000-000000000001"; // ente fictício da HEAL no seed
+  const prefixo = `L${Date.now() % 100000}X`;
+  await banco(
+    `insert into ente_setor (ente_id, sigla, nome)
+       select $1, $2 || lpad(g::text, 4, '0'), 'Setor fictício ' || g from generate_series(1, 1005) g`,
+    [ENTE, prefixo],
+  );
+  try {
+    await entrar(page, "carlos@hmtj.liame.test");
+    await page.goto(`/processos/${INVENTARIO}?como=${PERFIL_CARLOS}`);
+    const { editor } = await incluirDocumento(page, "Ofício");
+    const para = editor.getByLabel("Para");
+    await expect(para.locator("option", { hasText: `${prefixo}1005 · Setor fictício 1005` })).toHaveCount(1);
+    await expect(para.locator("option", { hasText: "COFIN · Coordenação de Finanças" })).toHaveCount(1);
+    await expect(page.getByTestId("falha-listas")).toHaveCount(0);
+  } finally {
+    // Só a limpeza do teste passa por cima da regra "só complementa" (setores fictícios criados aqui).
+    await banco(
+      `begin; set local session_replication_role = replica;
+       delete from ente_setor where ente_id = '${ENTE}' and sigla like '${prefixo}%'; commit;`,
+    );
+  }
+});
+
+test("S2 da reauditoria do PR #35: o bloco de assinatura lista as pessoas da entidade além de 1.000", async ({ page }) => {
+  test.setTimeout(120_000);
+  const marca = `assin${Date.now() % 100000}`;
+  // Só as pessoas criadas aqui (ids guardados), para a limpeza não depender de prefixo.
+  const criados = (
+    await banco<{ id: string }>(
+      `insert into auth.users (id, email)
+         select gen_random_uuid(), $1 || '-' || g || '@ficticio.liame.test' from generate_series(1, 1005) g
+       returning id`,
+      [marca],
+    )
+  ).map((r) => r.id);
+  try {
+    await banco(
+      // Na área atual do Carlos (a suíte completa pode ter trocado a diretoria da HEAL antes).
+      `insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao)
+         select u.id, c.entidade_id, 'area', a.unidade_id, a.id,
+                'Pessoa fictícia ' || lpad(split_part(split_part(u.email, '@', 1), '-', 2), 4, '0')
+           from auth.users u, perfil c join area a on a.id = c.area_id and a.ativa
+          where c.id = $1 and u.id = any ($2::uuid[])`,
+      [PERFIL_CARLOS, criados],
+    );
+    await entrar(page, "carlos@hmtj.liame.test");
+    await page.goto(`/processos/${INVENTARIO}?como=${PERFIL_CARLOS}`);
+    await expect(page.getByTestId("falha-listas")).toHaveCount(0);
+    const { editor, texto } = await incluirDocumento(page, "Ofício");
+    await texto.pressSequentially("Minuta fictícia para assinatura.");
+    await editor.getByLabel("Para").selectOption({ label: "COFIN · Coordenação de Finanças" });
+    await editor.getByLabel("Assunto").fill(`Bloco grande ${marca}`);
+    await expect(editor.getByTestId("rodape-editor")).toContainText("Salvo às", { timeout: 10_000 });
+    await editor.getByRole("button", { name: "Assinar" }).click();
+    const quem = page.getByRole("dialog", { name: "Quem vai assinar?" });
+    await quem.getByRole("radio", { name: /Colocar no bloco/ }).check();
+    const adicionar = quem.getByLabel("Adicionar pessoa");
+    await expect(adicionar.locator("option", { hasText: "Pessoa fictícia 1005" })).toHaveCount(1);
+    await expect(adicionar.locator("option", { hasText: "Pessoa fictícia 0001" })).toHaveCount(1);
+    await quem.getByRole("button", { name: "Voltar ao texto" }).click();
+    await editor.getByRole("button", { name: "Salvar e sair" }).click();
+    const minuta = page.getByTestId("minuta").filter({ visible: true }).filter({ hasText: `Bloco grande ${marca}` });
+    page.once("dialog", (d) => d.accept());
+    await minuta.getByRole("button", { name: "Excluir" }).click();
+    await expect(visivel(page, "aviso-documentos")).toContainText("Minuta excluída.");
+  } finally {
+    // Apaga só as pessoas criadas neste teste (o perfil sai junto, em cascata).
+    await banco("delete from auth.users where id = any ($1::uuid[])", [criados]);
+  }
 });

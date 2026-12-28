@@ -11,14 +11,15 @@ export function diasEntre(de: string, ate: string): number {
 }
 
 /** Data sem hora (coluna date do banco) em dd/mm/aaaa, sem conversão de fuso. */
-export function formatarDia(iso: string): string {
+export function formatarDia(iso: string | null): string {
+  if (!iso) return "—";
   const [a, m, d] = iso.slice(0, 10).split("-");
   return `${d}/${m}/${a}`;
 }
 
 export type TomSituacao = "perigo" | "alerta" | "marca" | "neutro";
 export type Situacao = {
-  chave: "vencido" | "hoje" | "risco" | "no_prazo" | "respondido" | "respondido_atraso";
+  chave: "vencido" | "hoje" | "risco" | "no_prazo" | "respondido" | "respondido_atraso" | "sem_prazo";
   rotulo: string;
   tom: TomSituacao;
 };
@@ -29,7 +30,8 @@ const plural = (n: number, s: string, p: string) => `${n} ${n === 1 ? s : p}`;
  * Situação do prazo, como na caixa do protótipo: vencido, vence hoje, até 3 dias, no prazo ou
  * respondido. Vermelho só para atraso (Fase 2.3): vencer hoje é alerta.
  */
-export function situacao(prazo: string, concluidoEm: string | null, hoje: string): Situacao {
+export function situacao(prazo: string | null, concluidoEm: string | null, hoje: string): Situacao {
+  if (!prazo) return concluidoEm ? { chave: "respondido", rotulo: "Concluído", tom: "neutro" } : { chave: "sem_prazo", rotulo: "Sem prazo", tom: "neutro" };
   if (concluidoEm) {
     return diasEntre(prazo, concluidoEm) > 0
       ? { chave: "respondido_atraso", rotulo: "Respondido com atraso", tom: "neutro" }
@@ -44,7 +46,8 @@ export function situacao(prazo: string, concluidoEm: string | null, hoje: string
 
 export type PrazoTipo = "corridos" | "uteis" | "data_fixa";
 
-export function rotuloPrazo(tipo: PrazoTipo, dias: number | null): string {
+export function rotuloPrazo(tipo: PrazoTipo | null, dias: number | null): string {
+  if (!tipo) return "sem prazo";
   if (tipo === "data_fixa" || dias === null) return "data fixa";
   return `${plural(dias, "dia", "dias")} ${tipo === "uteis" ? (dias === 1 ? "útil" : "úteis") : dias === 1 ? "corrido" : "corridos"}`;
 }
@@ -52,7 +55,8 @@ export function rotuloPrazo(tipo: PrazoTipo, dias: number | null): string {
 export type Restante = { dias: number; texto: string; tom: TomSituacao };
 
 /** Quanto falta para uma data (prazo do órgão ou devolução): "vencido há 2 dias", "vence hoje", "faltam 8 dias". */
-export function restante(data: string, hoje: string): Restante {
+export function restante(data: string | null, hoje: string): Restante {
+  if (!data) return { dias: Number.POSITIVE_INFINITY, texto: "sem prazo", tom: "neutro" };
   const n = diasEntre(hoje, data);
   if (n < 0) return { dias: n, texto: `vencido há ${plural(-n, "dia", "dias")}`, tom: "perigo" };
   if (n === 0) return { dias: 0, texto: "vence hoje", tom: "alerta" };

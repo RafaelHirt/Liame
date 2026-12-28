@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { COOKIE_ENTIDADE, escolherEntidade } from "@/lib/escolha-entidade";
@@ -40,6 +41,17 @@ export type Sessao = {
  * tem perfil: vai para o /liame, com sessão própria.
  */
 export async function obterSessao(opcoes: { uso?: "operacao" | "estrutura" } = {}): Promise<Sessao> {
+  const s = await sessaoDaRequisicao();
+  // Em implantação, só a estrutura (a administração configura; nada operacional até a ativação).
+  if (s.entidade.situacao !== "ativa" && (opcoes.uso ?? "operacao") === "operacao") redirect("/estrutura");
+  return s;
+}
+
+/**
+ * A sessão é lida uma vez por requisição (mega pacote · desempenho): menu, topo e página pediam a
+ * mesma coisa ao banco, cada um com suas consultas. React cache vale só dentro da requisição.
+ */
+const sessaoDaRequisicao = cache(async (): Promise<Sessao> => {
   const supabase = await criarClienteServidor();
   const { data } = await supabase.auth.getClaims();
   const claims = data?.claims;
@@ -70,8 +82,6 @@ export async function obterSessao(opcoes: { uso?: "operacao" | "estrutura" } = {
     redirect("/login?erro=sem-perfil");
   }
 
-  // Em implantação, só a estrutura (a administração configura; nada operacional até a ativação).
-  if (entidade.situacao !== "ativa" && (opcoes.uso ?? "operacao") === "operacao") redirect("/estrutura");
   const perfisNaEntidade = lista.filter((p) => p.entidade_id === entidade.id);
   return {
     userId: claims.sub,
@@ -83,4 +93,4 @@ export async function obterSessao(opcoes: { uso?: "operacao" | "estrutura" } = {
     eAdmin: perfisNaEntidade.some((p) => p.papel === "admin_entidade"),
     nome: perfisNaEntidade[0]?.nome_exibicao ?? lista[0]!.nome_exibicao,
   };
-}
+});

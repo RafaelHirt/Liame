@@ -196,3 +196,26 @@ describe("reauditoria do PR #33", () => {
   });
 });
 
+
+describe("documentos do mega pacote: numeração 1.1. e alinhamento", () => {
+  const item = (texto: string, ...filhos: object[]) => ({ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: texto }] }, ...filhos] });
+  const lista = (...itens: object[]) => ({ type: "orderedList", attrs: { start: 1, type: null }, content: itens });
+
+  it("lista numerada dentro de item numerado continua o número, igual ao banco", () => {
+    const c = {
+      type: "doc",
+      content: [lista(item("Objeto", lista(item("Escopo", lista(item("Detalhe"))), item("Prazo"))), item("Valores", { type: "orderedList", attrs: { type: "a" }, content: [item("Custeio")] }))],
+    };
+    expect(conteudoValido(c)).toBe(true);
+    expect(textoDe(c)).toBe(["1. Objeto", "   1.1. Escopo", "      1.1.1. Detalhe", "   1.2. Prazo", "2. Valores", "   a) Custeio"].join("\n"));
+  });
+
+  it("alinhamento: só os valores conhecidos, em parágrafo e seção", () => {
+    const com = (attrs: object) => ({ type: "doc", content: [{ type: "paragraph", attrs, content: [{ type: "text", text: "x" }] }] });
+    expect(conteudoValido(com({ textAlign: "center" }))).toBe(true);
+    expect(conteudoValido(com({ textAlign: null }))).toBe(true);
+    expect(conteudoValido(com({ textAlign: "meio" }))).toBe(false);
+    expect(conteudoValido(com({ cor: "red" }))).toBe(false);
+    expect(conteudoValido({ type: "doc", content: [{ type: "heading", attrs: { level: 2, textAlign: "right" }, content: [{ type: "text", text: "x" }] }] })).toBe(true);
+  });
+});

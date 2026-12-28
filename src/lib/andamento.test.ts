@@ -56,6 +56,11 @@ describe("andamento", () => {
   it("relacionar e desfazer citam o NUP do outro processo", () => {
     expect(textoAndamento("relacionado", { nup: "LIA-2026.000431" })).toBe("Relacionado ao processo LIA-2026.000431.");
     expect(textoAndamento("relacionamento_desfeito", { nup: "LIA-2026.000431" })).toBe("Desfeito o vínculo com o processo LIA-2026.000431.");
+    expect(textoAndamento("oficio_juntado", { documento: "Ofício nº 12/2027", orgao: "SUPLAN" })).toBe("Ofício nº 12/2027 de SUPLAN juntado ao processo.");
+    expect(textoAndamento("numero_ente_definido", { numero: "00010-00000010/2027-11", nup: "LIA-2027.000001" })).toBe(
+      "Número do processo no ente: 00010-00000010/2027-11. O número do Liame continua LIA-2027.000001.",
+    );
+    expect(textoAndamento("autuado", { nup: "LIA-2027.000001", interno: true })).toBe("Processo interno iniciado na área.");
   });
 
   describe("caixa sem ninguém", () => {

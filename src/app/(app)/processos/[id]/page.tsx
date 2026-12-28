@@ -1,3 +1,4 @@
+import { todasAsLinhas } from "@/lib/paginacao";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -38,6 +39,7 @@ import { obterSessao, type Perfil } from "@/lib/sessao";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import { DocumentoLido } from "@/components/documento-lido";
 import { AcoesProcesso } from "./acoes";
+import { DocumentosDoProcesso } from "./documentos";
 import type { AreaDestino } from "./destinos";
 import { FerramentasDaArea } from "./ferramentas";
 import { ArvoreProcesso } from "./arvore";
@@ -92,8 +94,8 @@ async function Documento({ processoId, doc, perfilId, nup, numero, assunto }: {
         {aberto.conteudo ? <DocumentoLido conteudo={aberto.conteudo} texto={aberto.texto} /> : aberto.texto}
       </div>
       <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-linha pt-3 text-sm text-apagado">
-        <span>
-          <strong className="font-mono text-tinta">{nup}</strong> · Documento {numero}
+        <span data-testid="rodape-documento">
+          Processo nº <strong className="font-mono text-tinta">{nup}</strong> · Documento nº {numero}
         </span>
         <span className="text-xs">Seu acesso a este documento foi registrado.</span>
       </div>
@@ -194,9 +196,10 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
       { id: a.id, caminho: a.caminho, nome: a.nome, devolver: pedidos.has(a.id), semPessoas, vaiPara },
     ]);
   }
-  const minuta = (tipo: "despacho" | "oficio_resposta") => rascunhos.find((x) => x.tipo === tipo) ?? null;
   // Pendências que a resposta encerraria (o banco exige justificativa se houver alguma).
   const caminhoArea = (id: string) => areas.find((a) => a.id === id)?.caminho ?? "?";
+  const linhaGerada = linhas.find((l) => l.origem === "gerado");
+  const geradoEm = linhaGerada ? caminhoArea(linhaGerada.area_id) : null;
   const pendencias = podeResponder
     ? [
         ...linhas
@@ -210,9 +213,26 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
     .filter((l) => l.aberta)
     .map((l) => ({ ...l, caminho: caminhoArea(l.area_id) }))
     .sort((a, b) => (a.papel === b.papel ? a.caminho.localeCompare(b.caminho) : a.papel === "providencias" ? -1 : 1));
-  const [pessoas, paradoDesde] = await Promise.all([
+  // Documentos (Para do ofício: setores do ente da unidade; quem pode assinar): só com a área aberta.
+  const [pessoas, paradoDesde, setoresEnte, assinantes] = await Promise.all([
     linha?.recebida_em && perfil ? pessoasDaArea(perfil.id) : null,
     linha && perfil?.area_id ? paradoNaArea(perfil.id, p.id, perfil.area_id) : null,
+    // Listas inteiras, página a página (o PostgREST corta em 1.000); falha vira null (≠ lista vazia).
+    linha && p.unidade_id
+      ? todasAsLinhas<{ id: string; sigla: string; nome: string; caminho: string }>((de, ate) =>
+          supabaseOrigem.rpc("setores_do_ente", { p_unidade: p.unidade_id }).order("caminho").order("id").range(de, ate),
+        ).catch(() => null)
+      : [],
+    linha && perfil
+      ? todasAsLinhas<{ perfil_id: string; nome: string; caminho: string; mesma_area: boolean }>((de, ate) =>
+          supabaseOrigem
+            .rpc("pessoas_para_assinar", { p_perfil: perfil.id })
+            .order("mesma_area", { ascending: false })
+            .order("nome")
+            .order("perfil_id")
+            .range(de, ate),
+        ).catch(() => null)
+      : [],
   ]);
   // Próxima ação (seção 1 do PLANO): uma regra pura; aqui só o destaque do botão.
   const acao = proximaAcao({
@@ -232,7 +252,6 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
   const prazoOrgao = restante(p.prazo, hoje);
   const devolverMaisUrgente = devolver[0] ?? null;
   const caminhoAtual = perfil ? caminhoDe(perfil) : s.entidade.sigla;
-  const respostaPadrao = `Senhor(a),\n\nEm atenção ao ${p.numero_documento ?? "documento recebido"}, encaminhamos as informações solicitadas referentes a: ${p.assunto.toLowerCase()}.\n\nColocamo-nos à disposição.\n\n${perfil?.nome_exibicao ?? s.nome} · ${caminhoAtual}`;
   const parado = p.ultima_movimentacao ? diasEntre(hojeISO(new Date(p.ultima_movimentacao)), hoje) : null;
   const TOM = { perigo: "text-perigo", alerta: "text-alerta", marca: "text-marca", neutro: "text-tinta" } as const;
 
@@ -250,13 +269,18 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
           ← {rotuloVolta(volta)}
         </Link>
         <span aria-hidden>›</span>
-        <span className="font-semibold text-tinta" aria-current="page">{p.nup}</span>
+        <span className="font-semibold text-tinta" aria-current="page">{p.numero}</span>
       </nav>
 
       <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
           <div className="mb-2.5 flex flex-wrap items-center gap-2.5">
-            <span className="font-mono text-sm font-bold text-marca" data-testid="nup">{p.nup}</span>
+            <span className="font-mono text-sm font-bold text-marca" data-testid="nup">{p.numero}</span>
+            {p.numero_ente && (
+              <span className="font-mono text-xs text-apagado" data-testid="nup-liame" title="Número interno do Liame">
+                {p.nup}
+              </span>
+            )}
             <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-bold ${sit.tom === "neutro" ? "bg-linha-2 text-tinta-2" : sit.tom === "marca" ? "bg-marca-suave text-marca-escura" : sit.tom === "alerta" ? "bg-alerta-suave text-alerta" : sit.tom === "perigo" ? "bg-perigo-suave text-perigo" : "bg-info-suave text-info"}`}>
               <span className={`size-1.5 rounded-full ${DOT[sit.tom] ?? "bg-marca"}`} />
               {sit.rotulo}
@@ -297,22 +321,28 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
 
       <section className={`${cartao} mb-4`} aria-label="Resumo do processo" data-testid="resumo-processo">
         {p.concluido_em ? (
-          <p className="px-4 py-3.5 text-sm font-semibold text-marca-escura">Resposta registrada em {formatarDia(p.concluido_em)}. Processo concluído.</p>
+          <p className="px-4 py-3.5 text-sm font-semibold text-marca-escura">Processo concluído em {formatarDia(p.concluido_em)}.</p>
         ) : (
           <dl className="grid gap-y-3 px-4 py-3.5 sm:grid-cols-2 sm:px-0 xl:grid-cols-[1.05fr_1.5fr_1fr_1fr] xl:divide-x xl:divide-linha">
             <div className="min-w-0 sm:px-4">
-              <dt className={rotuloDado}>Prazo do órgão</dt>
+              <dt className={rotuloDado}>{p.orgao_sigla ? "Prazo do órgão" : "Prazo"}</dt>
               <dd className="text-sm font-bold" data-testid="prazo-orgao">
-                <span className="flex flex-wrap items-center gap-2">
-                  <span>{formatarDia(p.prazo)}</span>
-                  <span className={`inline-flex w-fit items-center rounded-md px-2 py-1 text-xs font-bold ${CHIP[prazoOrgao.tom]}`}>{prazoOrgao.texto}</span>
-                </span>
-                <span className="mt-1 block text-xs font-medium text-apagado">{rotuloPrazo(p.prazo_tipo, p.prazo_dias)}</span>
+                {p.prazo ? (
+                  <>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span>{formatarDia(p.prazo)}</span>
+                      <span className={`inline-flex w-fit items-center rounded-md px-2 py-1 text-xs font-bold ${CHIP[prazoOrgao.tom]}`}>{prazoOrgao.texto}</span>
+                    </span>
+                    <span className="mt-1 block text-xs font-medium text-apagado">{rotuloPrazo(p.prazo_tipo, p.prazo_dias)}</span>
+                  </>
+                ) : (
+                  <span className="text-apagado">Sem prazo</span>
+                )}
               </dd>
             </div>
             <div className="min-w-0 sm:px-4">
-              <dt className={rotuloDado}>Órgão de origem</dt>
-              <dd className="text-sm font-bold wrap-anywhere">{p.orgao_sigla}</dd>
+              <dt className={rotuloDado}>Origem</dt>
+              <dd className="text-sm font-bold wrap-anywhere" data-testid="origem">{p.orgao_sigla ?? "Processo interno"}</dd>
             </div>
             <div className="min-w-0 sm:px-4">
               <dt className={rotuloDado}>Área atual</dt>
@@ -405,12 +435,6 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
           processoId={p.id}
           perfilId={perfil.id}
           caminhoAtual={caminhoAtual}
-          timbre={{ entidade: s.entidade.nome, unidade: unidades.find((u) => u.id === p.unidade_id)?.nome ?? null, area: caminhoAtual }}
-          dadosDocumento={[
-            { rotulo: "Processo", valor: p.nup },
-            { rotulo: "Assunto do processo", valor: p.assunto },
-            { rotulo: "Área autora", valor: caminhoAtual },
-          ]}
           podeComandar={podeComandar}
           aberto={!!linha}
           podeResponder={podeResponder}
@@ -419,8 +443,8 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
           avisoConcluir={
             diretoriaSozinha
               ? emSubstituicao
-                ? "Só a sua caixa está com o processo: conclua respondendo ao órgão."
-                : "Só a diretoria está com o processo: conclua respondendo ao órgão."
+                ? "Só a sua caixa está com o processo: envie o ofício e conclua o processo."
+                : "Só a diretoria está com o processo: envie o ofício e conclua o processo."
               : null
           }
           substituicao={
@@ -432,27 +456,39 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
           destinos={[...grupos].map(([grupo, lista]) => ({ grupo, areas: lista }))}
           devolverPara={devolver.map((r) => ({ caminho: r.origem_caminho, data: formatarDia(r.data) }))}
           minimoRetorno={somarDias(hoje, 1)}
-          orgao={p.orgao_sigla}
-          respostaPadrao={respostaPadrao}
-          modelosDespacho={(ferramentas?.[6] ?? []).map(({ id, nome, institucional }) => ({ id, nome, institucional }))}
-          modelosResposta={(ferramentas?.[7] ?? []).map(({ id, nome, institucional }) => ({ id, nome, institucional }))}
-          minutaDespacho={podeComandar || linha ? minuta("despacho") : null}
-          minutaResposta={podeResponder ? minuta("oficio_resposta") : null}
-          minutaSemCompetencia={
-            !podeResponder && linha && minuta("oficio_resposta")
-              ? { minuta: minuta("oficio_resposta")!, quemResponde: competencia?.area_id ? caminhoArea(competencia.area_id) : null }
-              : null
-          }
           pendencias={pendencias}
           atribuicao={pessoas ? { pessoas, atual: linha?.atribuida_a ?? null } : null}
           acao={acao}
         />
       )}
 
+      {!p.concluido_em && perfil && (
+        <DocumentosDoProcesso
+          key={`docs:${p.id}:${perfil.id}`}
+          processoId={p.id}
+          perfilId={perfil.id}
+          numeroProcesso={p.numero}
+          timbre={{ entidade: s.entidade.nome, unidade: unidades.find((u) => u.id === p.unidade_id)?.nome ?? null, area: caminhoAtual }}
+          minutas={rascunhos}
+          podeIncluir={!!linha}
+          falhaListas={setoresEnte === null || assinantes === null}
+          setores={(setoresEnte ?? []).map((x) => ({ id: x.id, rotulo: `${x.sigla} · ${x.nome}`, grupo: x.caminho.split("/").slice(0, -1).join("/") }))}
+          areas={areas
+            .filter((a) => a.disponivel && a.id !== perfil.area_id)
+            .map((a) => ({ id: a.id, rotulo: a.caminho, grupo: a.caminho.split("/").slice(0, -1).join("/") }))}
+          pessoas={assinantes ?? []}
+          documentos={documentos.map((d, i) => ({ id: d.id, titulo: d.titulo || ROTULO_DOCUMENTO[d.tipo], numero: i + 1 }))}
+          modelos={{
+            despacho: (ferramentas?.[6] ?? []).map(({ id, nome, institucional }) => ({ id, nome, institucional })),
+            oficio: (ferramentas?.[7] ?? []).map(({ id, nome, institucional }) => ({ id, nome, institucional })),
+          }}
+        />
+      )}
+
       {/* A árvore ocupa a coluna inteira e acompanha a rolagem; à direita, documento, andamento e ferramentas. */}
       <div className="grid gap-4 md:grid-cols-[260px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]">
         <div className="md:self-stretch">
-          <ArvoreProcesso nup={p.nup} documentos={documentos} selecionado={raiz ? "raiz" : (docAtual?.id ?? "")} href={(doc) => `${qs({ doc })}#documento`} />
+          <ArvoreProcesso nup={p.numero} documentos={documentos} geradoEm={geradoEm} selecionado={raiz ? "raiz" : (docAtual?.id ?? "")} href={(doc) => `${qs({ doc })}#documento`} />
         </div>
 
         <div className="min-w-0 space-y-4">
@@ -498,7 +534,7 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
                   </div>
                 ) : docAtual ? (
                   <Suspense key={docAtual.id} fallback={<div className="p-6"><Carregando texto="Abrindo documento…" /></div>}>
-                    <Documento processoId={p.id} doc={docAtual} perfilId={perfil?.id ?? null} nup={p.nup} numero={documentos.indexOf(docAtual) + 1} assunto={p.assunto} />
+                    <Documento processoId={p.id} doc={docAtual} perfilId={perfil?.id ?? null} nup={p.numero} numero={documentos.indexOf(docAtual) + 1} assunto={p.assunto} />
                   </Suspense>
                 ) : (
                   <p className="p-5 text-sm text-apagado">Sem documentos.</p>
