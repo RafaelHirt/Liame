@@ -72,6 +72,9 @@ test("seção, alíneas e tabela; Ctrl+S salva sem fechar; Salvar e sair; reabre
 
   await editor.getByRole("button", { name: "Salvar e sair" }).click();
   await expect(editor).toBeHidden();
+  // Confere o que ficou no banco (recarrega): duas gravações seguidas podem atualizar a lista fora
+  // de ordem até a próxima visita.
+  await page.reload();
   const minuta = page.getByTestId("minuta").filter({ visible: true }).first();
   await expect(minuta).toContainText(`Editor ${sufixo}`);
   await minuta.getByRole("button", { name: "Continuar editando" }).click();
