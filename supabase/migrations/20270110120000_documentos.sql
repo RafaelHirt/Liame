@@ -675,6 +675,11 @@ declare
   v_nomes text[] := array[]::text[];
 begin
   v_perfil := privado.perfil_atuante(p_perfil);
+  -- I1 da 2ª reauditoria: trava (para leitura) os perfis chamados ANTES do processo e da minuta, na
+  -- mesma ordem da mudança de lotação (perfil, depois processo e minuta no gatilho que invalida os
+  -- pedidos). Transferência em curso: o pedido espera e lê a lotação nova. Pedido em curso: a
+  -- transferência espera e o gatilho já encontra o pedido para cancelar. Sem deadlock.
+  perform 1 from public.perfil p where p.id = any(p_perfis) order by p.id for share;
   v := privado.minuta_da_area(v_perfil, p_rascunho, p_versao);
   if v.situacao <> 'minuta' then
     raise exception 'A minuta já está em assinatura' using errcode = 'check_violation', hint = 'minuta_em_assinatura';

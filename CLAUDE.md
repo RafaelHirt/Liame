@@ -345,6 +345,8 @@ Senha de todos: `LiameDemo2026`.
   (`src/components/editor-minuta.tsx`); minuta só da área até ser assinada (senha de novo, P4) e
   enviada; o envio numera o documento nos autos e **não envia nada** para fora do Liame (envio
   externo precisa de decisão do Rafael). Concluir o processo é ato separado do envio.
+  Editor: toda gravação usa o id e a versão mais recentes (referência `atual`), não os da renderização
+  em que começou; Salvar e sair espera a gravação em curso e grava o que faltar na mesma minuta.
   Assinatura (auditoria do PR #35): a senha é digitada uma vez; o servidor confere com um cliente
   sem sessão gravada e troca por um código de uso único (`preparar_assinatura` →
   `confirmacao_assinatura`, só o hash), preso a pessoa, perfil, minuta e versão e válido por 5
@@ -353,7 +355,9 @@ Senha de todos: `LiameDemo2026`.
   assinatura é recusada (`encerrar_sessao_assinatura` devolve verdadeiro só se a sessão sumiu; erro só
   no log, sem segredo). Toda assinatura reconfere a pessoa e a lotação atual (`privado.pedido_vale`):
   pedido de quem mudou de área deixa de valer e é cancelado de vez (gatilho no perfil; voltar à área
-  não revive); o bloco sem pendentes fica Assinado se alguém já assinou, senão volta a Minuta;
+  não revive; `pedir_assinaturas` trava os perfis chamados antes do processo e da minuta, na mesma
+  ordem da transferência, e assim pedido e transferência simultâneos nunca deixam pedido na lotação
+  antiga); o bloco sem pendentes fica Assinado se alguém já assinou, senão volta a Minuta;
   assinaturas já feitas ficam. A assinatura guarda o assunto e o destino assinados; o envio recusa se mudaram ou se o
   destino deixou de valer (hint `destino_invalido`). Ordem das travas: processo e depois a minuta
   (`privado.minuta_da_area`); excluir só minuta em 'minuta'. Juntada (B2 da reauditoria, regra aprovada pelo
@@ -367,7 +371,8 @@ Senha de todos: `LiameDemo2026`.
   uma caixa Protocolo existente e não duplica), e o Corporativo também (`entidade_nasce_com_protocolo`).
   O Protocolo fica no topo da Unidade, ao lado da Diretoria (sem ligação: trocar ou desativar a
   Diretoria não pede nada a mais). Ofício da Unidade: Protocolo da Unidade → vazio, Diretoria da
-  Unidade → vazia, caixa máxima (`protocolo_da_unidade`); nunca o protocolo do Corporativo só porque o
+  Unidade → vazia ou inexistente (reorganização), caixa máxima → ninguém, sem destino
+  (`protocolo_da_unidade`; o Protocolo nunca sobe pelo organograma); nunca o protocolo do Corporativo só porque o
   da Unidade está vazio. Quando o Protocolo volta a ter alguém, os ofícios seguintes vão para ele; os
   já tratados não se movem. Juntada só em processo que o perfil já vê (ou da mesma Unidade da
   mensagem): `privado.pode_juntar_em` em `juntar_mensagem`, `processos_para_juntar` e

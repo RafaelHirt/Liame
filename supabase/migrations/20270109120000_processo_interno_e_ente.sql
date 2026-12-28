@@ -524,16 +524,18 @@ create trigger unidade_caixa_protocolo before insert or update of caixa_protocol
 --     ela). Nunca volta ao protocolo do Corporativo só porque o da Unidade está vazio. Calculado na
 --     hora: quando o Protocolo volta a ter alguém, os ofícios seguintes vão para ele; os processos já
 --     abertos não mudam de lugar.
+-- I3 da 2ª reauditoria: a sequência vale também sem Diretoria ativa (reorganização em curso): o
+-- Protocolo nunca serve de ponto de partida para subir pelo organograma. Sem ninguém em nenhum
+-- dos três degraus, nula (o tratamento já existente de "sem destino").
 create function privado.protocolo_da_unidade(p_entidade uuid, p_unidade uuid) returns uuid
 language sql stable security definer set search_path = '' as $$
   select case when p_unidade is null then privado.caixa_do_protocolo(p_entidade) else (
-    select case
-      when u.caixa_protocolo_id is not null
-           and exists (select 1 from privado.areas_com_alguem(array[u.caixa_protocolo_id]) x(id)) then u.caixa_protocolo_id
-      else (select r.efetiva from privado.resolver_caixas(p_entidade, array[coalesce(
-              (select d.id from public.area d where d.unidade_id = u.id and d.e_diretoria and d.ativa),
-              u.caixa_protocolo_id)]) r)
-    end
+    select coalesce(
+      (select x.id from privado.areas_com_alguem(array[u.caixa_protocolo_id]) x(id) where u.caixa_protocolo_id is not null),
+      (select x.id from public.area d cross join lateral privado.areas_com_alguem(array[d.id]) x(id)
+        where d.unidade_id = u.id and d.e_diretoria and d.ativa order by d.id limit 1),
+      (select x.id from privado.areas_com_alguem(array[coalesce(u.caixa_maxima_id,
+         (select dex.id from public.area dex where dex.entidade_id = p_entidade and dex.e_diretoria_executiva and dex.ativa))]) x(id)))
     from public.unidade u
     where u.id = p_unidade and u.entidade_id = p_entidade) end
 $$;

@@ -93,6 +93,40 @@ test("seção, alíneas e tabela; Ctrl+S salva sem fechar; Salvar e sair; reabre
   await expect(page.getByTestId("editor-minuta").getByLabel("Assunto")).toHaveValue(`Editor ${sufixo}`);
 });
 
+test("I2 da reauditoria: Salvar e sair durante o primeiro salvamento automático lento grava uma única minuta com o texto todo", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await entrar(page, "roberto@hmtj.liame.test");
+  await iniciar(page, `Primeiro salvamento lento ${sufixo}`);
+  const { editor, texto } = await novoDespacho(page);
+  await editor.getByLabel("Assunto").fill(`Lento ${sufixo}`);
+
+  // A primeira gravação chega ao servidor, mas a resposta demora 4 segundos para voltar.
+  let atrasar = true;
+  await page.route("**/*", async (route) => {
+    const r = route.request();
+    if (atrasar && r.method() === "POST" && r.headers()["next-action"]) {
+      atrasar = false;
+      const resposta = await route.fetch();
+      await new Promise((ok) => setTimeout(ok, 4000));
+      await route.fulfill({ response: resposta });
+      return;
+    }
+    await route.fallback();
+  });
+  await texto.pressSequentially("Parte um.");
+  await expect(editor.getByTestId("rodape-editor")).toContainText("Salvando");
+  await texto.pressSequentially(" Parte dois.");
+  await editor.getByRole("button", { name: "Salvar e sair" }).click();
+  await expect(editor).toBeHidden({ timeout: 15000 });
+  await expect(page.getByText("Nada foi salvo")).toHaveCount(0);
+
+  await page.reload();
+  const minutas = page.getByTestId("minuta").filter({ visible: true });
+  await expect(minutas).toHaveCount(1);
+  await minutas.first().getByRole("button", { name: "Continuar editando" }).click();
+  await expect(page.getByTestId("editor-minuta").getByRole("textbox", { name: "Texto: Despacho" })).toHaveText("Parte um. Parte dois.");
+});
+
 test("conexão instável: a resposta se perde duas vezes, a pessoa continua escrevendo e a edição mais recente é salva; outra aba fica protegida", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await entrar(page, "roberto@hmtj.liame.test");

@@ -276,6 +276,26 @@ describe("I7 do PR #35: Diretoria e Protocolo em toda Unidade", () => {
     });
   });
 
+  it("I3 da 2ª reauditoria: sem Diretoria ativa (reorganização), Protocolo vazio vai à caixa máxima, não à gerência acima dele", async () => {
+    await cenario(async () => {
+      const protHeal = await caixaProtocolo(ID.unidade.HEAL);
+      await dono("update area set ligada_a_id = $1 where id = $2", [A.HEAL_GEMOD, protHeal]);
+      // A Diretoria antiga sai (sem pessoas, desativada) e a nova ainda não existe.
+      await dono("update perfil set ativo = false where area_id = $1", [A.HEAL_DIR]);
+      // (A trava de processos abertos na área é desligada só para montar este estado intermediário.)
+      await dono("set local session_replication_role = replica");
+      await dono("update area set ativa = false where id = $1", [A.HEAL_DIR]);
+      await dono("set local session_replication_role = origin");
+      // A caixa máxima da HEAL passa a ser a Diretoria Executiva (Marta), como num organograma em troca.
+      await dono("update unidade set caixa_maxima_id = $1 where id = $2", [A.DIREX, ID.unidade.HEAL]);
+      expect(await protocoloDe(ID.unidade.HEAL)).toBe(A.DIREX);
+      expect(await protocoloDe(ID.unidade.HEAL)).not.toBe(A.HEAL_GEMOD);
+      // Ninguém em nenhum dos três degraus: sem destino (nulo), como antes.
+      await dono("update perfil set ativo = false where area_id = $1", [A.DIREX]);
+      expect(await protocoloDe(ID.unidade.HEAL)).toBeNull();
+    });
+  });
+
   it("juntada respeita a permissão: o protocolo da HEAL não acha nem junta processo do HCRI pelo número; acha os da HEAL; a administração acha todos", async () => {
     await cenario(async (quem) => {
       const protHeal = await caixaProtocolo(ID.unidade.HEAL);
