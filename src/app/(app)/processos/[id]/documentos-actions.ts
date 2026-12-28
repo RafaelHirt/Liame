@@ -11,6 +11,7 @@ import { envPublico } from "@/lib/env";
 import { falhaIncerta, mensagemDeErro } from "@/lib/erros";
 import { obterSessao } from "@/lib/sessao";
 import { CABECALHO_PERFIL, criarClienteServidor } from "@/lib/supabase/server";
+import { encerrarSessaoDeAssinatura } from "@/lib/sessao-assinatura";
 
 // Documentos (docs/PLANO-documentos.md): minutas com Assunto e Para, assinatura (com a senha de
 // novo), bloco de assinatura, envio só assinado e concluir o processo. O banco confere tudo.
@@ -172,27 +173,6 @@ export async function assinarMinuta(entrada: { perfil_id: string; rascunho_id: s
     // Encerra a sessão aberta só para assinar. A assinatura (se feita) não se repete aqui.
     await encerrarSessaoDeAssinatura(auth, assinante);
   }
-}
-
-/**
- * Encerra a sessão temporária da assinatura (I2): primeiro pelo Auth; se falhar (erro devolvido ou
- * exceção), pede ao banco para apagar essa sessão. Não registra senha nem token.
- */
-type Cliente = ReturnType<typeof createClient<any>>; // eslint-disable-line @typescript-eslint/no-explicit-any
-async function encerrarSessaoDeAssinatura(auth: Cliente, assinante: Cliente): Promise<void> {
-  try {
-    const { error } = await auth.auth.signOut({ scope: "local" });
-    if (!error) return;
-  } catch {
-    // segue para a recuperação
-  }
-  try {
-    const { error } = await assinante.rpc("encerrar_sessao_assinatura");
-    if (!error) return;
-  } catch {
-    // registra abaixo, sem dados sensíveis
-  }
-  console.error("Assinatura: não foi possível encerrar a sessão temporária; ela expira sozinha.");
 }
 
 export async function cancelarAssinatura(entrada: { perfil_id: string; rascunho_id: string; versao: number }): Promise<Resultado> {

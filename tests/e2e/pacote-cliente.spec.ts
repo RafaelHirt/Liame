@@ -280,3 +280,28 @@ test("ofício ao ente: o Para lista os setores do ente; Para e Assunto ficam na 
   await minuta.getByRole("button", { name: "Excluir" }).click();
   await expect(visivel(page, "aviso-documentos")).toContainText("Minuta excluída.");
 });
+
+test("I5 da auditoria do PR #35: o Para do ofício lista os setores do ente além de 1.000", async ({ page }) => {
+  const ENTE = "80000000-0000-4000-8000-000000000001"; // ente fictício da HEAL no seed
+  const prefixo = `L${Date.now() % 100000}X`;
+  await banco(
+    `insert into ente_setor (ente_id, sigla, nome)
+       select $1, $2 || lpad(g::text, 4, '0'), 'Setor fictício ' || g from generate_series(1, 1005) g`,
+    [ENTE, prefixo],
+  );
+  try {
+    await entrar(page, "carlos@hmtj.liame.test");
+    await page.goto(`/processos/${INVENTARIO}?como=${PERFIL_CARLOS}`);
+    const { editor } = await incluirDocumento(page, "Ofício");
+    const para = editor.getByLabel("Para");
+    await expect(para.locator("option", { hasText: `${prefixo}1005 · Setor fictício 1005` })).toHaveCount(1);
+    await expect(para.locator("option", { hasText: "COFIN · Coordenação de Finanças" })).toHaveCount(1);
+    await expect(page.getByTestId("falha-listas")).toHaveCount(0);
+  } finally {
+    // Só a limpeza do teste passa por cima da regra "só complementa" (setores fictícios criados aqui).
+    await banco(
+      `begin; set local session_replication_role = replica;
+       delete from ente_setor where ente_id = '${ENTE}' and sigla like '${prefixo}%'; commit;`,
+    );
+  }
+});
