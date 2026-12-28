@@ -518,16 +518,23 @@ create trigger unidade_caixa_protocolo before insert or update of caixa_protocol
 
 -- Protocolo que trata a mensagem (I7 do PR #35):
 --   · para a entidade (sem Unidade): o protocolo do Corporativo;
---   · para uma Unidade: o Protocolo da Unidade; sem ninguém habilitado, a regra da caixa sem ninguém
---     (Diretoria da Unidade e, sem ninguém nela, a caixa máxima). Nunca volta ao protocolo do
---     Corporativo só porque o da Unidade está vazio. Calculado na hora: quando o Protocolo volta a
---     ter alguém, os ofícios seguintes vão para ele; os processos já abertos não mudam de lugar.
+--   · para uma Unidade: o Protocolo da Unidade; sem ninguém habilitado nele, a Diretoria da
+--     Unidade e, sem ninguém nela, a caixa máxima. Sequência fixa, qualquer que seja a posição do
+--     Protocolo no organograma (I5 da reauditoria: um Protocolo ligado a uma gerência não passa por
+--     ela). Nunca volta ao protocolo do Corporativo só porque o da Unidade está vazio. Calculado na
+--     hora: quando o Protocolo volta a ter alguém, os ofícios seguintes vão para ele; os processos já
+--     abertos não mudam de lugar.
 create function privado.protocolo_da_unidade(p_entidade uuid, p_unidade uuid) returns uuid
 language sql stable security definer set search_path = '' as $$
   select case when p_unidade is null then privado.caixa_do_protocolo(p_entidade) else (
-    select r.efetiva from public.unidade u,
-      privado.resolver_caixas(p_entidade, array[coalesce(u.caixa_protocolo_id,
-        (select d.id from public.area d where d.unidade_id = u.id and d.e_diretoria and d.ativa))]) r
+    select case
+      when u.caixa_protocolo_id is not null
+           and exists (select 1 from privado.areas_com_alguem(array[u.caixa_protocolo_id]) x(id)) then u.caixa_protocolo_id
+      else (select r.efetiva from privado.resolver_caixas(p_entidade, array[coalesce(
+              (select d.id from public.area d where d.unidade_id = u.id and d.e_diretoria and d.ativa),
+              u.caixa_protocolo_id)]) r)
+    end
+    from public.unidade u
     where u.id = p_unidade and u.entidade_id = p_entidade) end
 $$;
 revoke all on function privado.protocolo_da_unidade(uuid, uuid) from public;
@@ -683,6 +690,61 @@ create trigger entidade_nasce_com_protocolo after insert on public.entidade
   for each row execute function privado.protocolo_ao_criar_entidade();
 
 revoke all on function privado.protocolo_ao_criar_unidade(), privado.protocolo_ao_criar_entidade() from public;
+
+-- I4 da reauditoria · Organograma importado que já traz o Protocolo (sigla PROT/PROTOCOLO ou nome
+-- "Protocolo"), na criação de uma Unidade: a caixa do arquivo passa a ser o Protocolo da Unidade e a
+-- criada automaticamente na mesma transação (ainda vazia, sem ninguém e sem processo) sai. Nunca
+-- ficam duas, e a sigla do arquivo não esbarra na automática.
+create function privado.protocolo_do_arquivo_antes() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_auto uuid;
+  v_just text;
+begin
+  -- O próprio Protocolo automático (criado com a GUC ligada) passa direto.
+  if new.unidade_id is null or coalesce(current_setting('liame.definindo_caixa_protocolo', true), '') = '1'
+     or not (new.sigla in ('PROT', 'PROTOCOLO') or lower(btrim(new.nome)) = 'protocolo') then
+    return new;
+  end if;
+  select a.id into v_auto from public.unidade u join public.area a on a.id = u.caixa_protocolo_id
+   where u.id = new.unidade_id and a.criado_em = now() and a.nome = 'Protocolo' and a.sigla ~ '^PROTOCOLO[0-9]*$'
+     and not exists (select 1 from public.perfil p where p.area_id = a.id)
+     and not exists (select 1 from public.processo_area pa where pa.area_id = a.id);
+  if v_auto is null then
+    return new;
+  end if;
+  v_just := current_setting('liame.justificativa', true);
+  perform set_config('liame.definindo_caixa_protocolo', '1', true);
+  perform set_config('liame.justificativa', 'Protocolo do organograma importado (I4 da reauditoria do PR #35).', true);
+  update public.unidade set caixa_protocolo_id = null where id = new.unidade_id;
+  delete from public.area where id = v_auto;
+  perform set_config('liame.justificativa', coalesce(v_just, ''), true);
+  perform set_config('liame.definindo_caixa_protocolo', '', true);
+  return new;
+end $$;
+
+create function privado.protocolo_do_arquivo_depois() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_just text;
+begin
+  if new.unidade_id is not null and new.ativa and coalesce(current_setting('liame.definindo_caixa_protocolo', true), '') <> '1'
+     and (new.sigla in ('PROT', 'PROTOCOLO') or lower(btrim(new.nome)) = 'protocolo')
+     and exists (select 1 from public.unidade u where u.id = new.unidade_id and u.caixa_protocolo_id is null) then
+    v_just := current_setting('liame.justificativa', true);
+    perform set_config('liame.definindo_caixa_protocolo', '1', true);
+    perform set_config('liame.justificativa', 'Protocolo do organograma importado (I4 da reauditoria do PR #35).', true);
+    update public.unidade set caixa_protocolo_id = new.id where id = new.unidade_id;
+    perform set_config('liame.justificativa', coalesce(v_just, ''), true);
+    perform set_config('liame.definindo_caixa_protocolo', '', true);
+  end if;
+  return null;
+end $$;
+create trigger area_protocolo_do_arquivo_antes before insert on public.area
+  for each row execute function privado.protocolo_do_arquivo_antes();
+create trigger area_protocolo_do_arquivo_depois after insert on public.area
+  for each row execute function privado.protocolo_do_arquivo_depois();
+revoke all on function privado.protocolo_do_arquivo_antes(), privado.protocolo_do_arquivo_depois() from public;
 
 -- O Protocolo automático não conta como "caixa" ao reconhecer a Diretoria Executiva de entidade
 -- antiga (ela é a única caixa no topo do Corporativo além dele).
@@ -976,7 +1038,9 @@ end $$;
 
 -- I7 do PR #35 · Em que processo quem trata a Entrada pode juntar (ou achar pelo número): nos que
 -- já vê (administração; diretor da Unidade; área que participa) e nos da Unidade de destino do ofício
--- (o Protocolo da Unidade trata os processos dela). Saber o número de um processo de outra Unidade
+-- (o Protocolo da Unidade trata os processos dela). REGRA APROVADA pelo Rafael na reauditoria (B2):
+-- o ofício que cita o número de um processo que já existe na Unidade entra nesses autos, mesmo que o
+-- Protocolo nunca tenha trabalhado nele; sem processo, vira processo novo. Saber o número de um processo de outra Unidade
 -- não dá acesso a ele. Sem mensagem (busca pelo número), a Unidade é a da área de quem busca.
 create function privado.pode_juntar_em(v_perfil public.perfil, p_proc public.processo, p_unidade uuid) returns boolean
 language sql stable security definer set search_path = '' as $$

@@ -291,7 +291,8 @@ end $$;
 -- A equipe confere a lista (a proposta vira o texto do "Colar", editável, com a prévia) e clica em
 -- importar. Mesma gravação do "Colar" (importar_setores_ente: setor que existe é atualizado, nada é
 -- apagado) e a importação fica marcada como aplicada, com o registro de quem aplicou.
-create function public.aplicar_importacao_ente(p_importacao uuid, p_setores jsonb) returns jsonb
+-- O ente da tela vai junto (I3 da reauditoria): importação de outro ente é recusada sem gravar.
+create function public.aplicar_importacao_ente(p_importacao uuid, p_ente uuid, p_setores jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   v public.importacao%rowtype := privado.importacao_pode(p_importacao);
@@ -302,6 +303,9 @@ begin
   end if;
   perform 1 from public.importacao where id = v.id for update;
   select * into v from public.importacao where id = v.id;
+  if v.ente_id is distinct from p_ente then
+    return jsonb_build_object('ok', false, 'erro', 'importacao_outro_ente');
+  end if;
   if v.situacao <> 'proposta' then
     return jsonb_build_object('ok', false, 'erro', 'importacao_situacao');
   end if;
@@ -312,8 +316,8 @@ begin
     jsonb_build_object('ente_id', v.ente_id, 'novos', r -> 'novos', 'atualizados', r -> 'atualizados'));
   return r;
 end $$;
-revoke all on function public.aplicar_importacao_ente(uuid, jsonb) from public, anon;
-grant execute on function public.aplicar_importacao_ente(uuid, jsonb) to authenticated;
+revoke all on function public.aplicar_importacao_ente(uuid, uuid, jsonb) from public, anon;
+grant execute on function public.aplicar_importacao_ente(uuid, uuid, jsonb) to authenticated;
 
 -- A aplicação das entidades (caixas e cargos) não serve para ente: recusa sem gravar nada.
 create or replace function privado.importacao_de_entidade() returns trigger

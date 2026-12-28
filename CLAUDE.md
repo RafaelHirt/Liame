@@ -347,13 +347,20 @@ Senha de todos: `LiameDemo2026`.
   externo precisa de decisão do Rafael). Concluir o processo é ato separado do envio.
   Assinatura (auditoria do PR #35): a senha é digitada uma vez; o servidor confere com um cliente
   sem sessão gravada e troca por um código de uso único (`preparar_assinatura` →
-  `confirmacao_assinatura`, só o hash), preso a pessoa, perfil, minuta e versão e válido por 2
-  minutos; `assinar_minuta` exige o código e a sessão temporária é encerrada em seguida
-  (`encerrar_sessao_assinatura`, erro só no log, sem segredo). Toda assinatura reconfere a pessoa e a
-  lotação atual (`privado.pedido_vale`): pedido de quem mudou de área deixa de valer; assinaturas já
-  feitas ficam. A assinatura guarda o assunto e o destino assinados; o envio recusa se mudaram ou se o
+  `confirmacao_assinatura`, só o hash), preso a pessoa, perfil, minuta e versão e válido por 5
+  minutos; uma sessão temporária confirma no máximo um código (índice único em `sessao_uso`);
+  `assinar_minuta` exige o código e a sessão temporária é encerrada em seguida, também quando a
+  assinatura é recusada (`encerrar_sessao_assinatura` devolve verdadeiro só se a sessão sumiu; erro só
+  no log, sem segredo). Toda assinatura reconfere a pessoa e a lotação atual (`privado.pedido_vale`):
+  pedido de quem mudou de área deixa de valer e é cancelado de vez (gatilho no perfil; voltar à área
+  não revive); o bloco sem pendentes fica Assinado se alguém já assinou, senão volta a Minuta;
+  assinaturas já feitas ficam. A assinatura guarda o assunto e o destino assinados; o envio recusa se mudaram ou se o
   destino deixou de valer (hint `destino_invalido`). Ordem das travas: processo e depois a minuta
-  (`privado.minuta_da_area`); excluir só minuta em 'minuta'. Listas da tela do processo e do cadastro
+  (`privado.minuta_da_area`); excluir só minuta em 'minuta'. Juntada (B2 da reauditoria, regra aprovada pelo
+  Rafael): o Protocolo da Unidade junta o ofício em qualquer processo da própria Unidade (o número
+  citado acha os autos); outra Unidade, não. Protocolo vazio: Diretoria da Unidade e depois caixa
+  máxima, nessa ordem fixa, sem subir pelo organograma; organograma importado que já traz o Protocolo
+  (PROT, PROTOCOLO ou nome "Protocolo") reaproveita essa caixa. Listas da tela do processo e do cadastro
   de entes passam de 1.000 linhas por `todasAsLinhas` e mostram aviso quando a consulta falha.
 - Diretoria e Protocolo em toda Unidade (I7 do PR #35): toda Unidade nasce com Diretoria e com a
   caixa "Protocolo" (gatilho `unidade_nasce_com_protocolo`; `privado.garantir_protocolo` reaproveita

@@ -69,6 +69,10 @@ export function EditorMinuta(props: {
   const pendentes = useRef<string[]>([]);
   const modelo = useRef<string | null>(props.modeloVersao ?? null);
   const janela = useRef<HTMLDivElement>(null);
+  // I6 da reauditoria: o que já está gravado, lido na hora (Salvar e sair não depende do estado da última renderização).
+  const idGravado = useRef<string | null>(props.estado.id ?? null);
+  const gravado = useRef<{ doc: NoProsemirror | null; dados: DadosMinuta }>({ doc: null, dados: props.dados });
+  const emCurso = useRef<Promise<boolean> | null>(null);
   const editavel = estado.situacao === "minuta";
 
   const editor = useEditor({
@@ -77,7 +81,10 @@ export function EditorMinuta(props: {
     immediatelyRender: false,
     autofocus: "end",
     editable: editavel,
-    onCreate: ({ editor: e }) => setSalvo(e.state.doc),
+    onCreate: ({ editor: e }) => {
+      setSalvo(e.state.doc);
+      gravado.current = { ...gravado.current, doc: e.state.doc };
+    },
     editorProps: {
       attributes: { class: "texto-liame min-h-[45vh] outline-none", "aria-label": `Texto: ${ROTULO_TIPO[props.tipo]}`, role: "textbox", "aria-multiline": "true" },
     },
@@ -110,7 +117,17 @@ export function EditorMinuta(props: {
 
   const salvar = async (): Promise<boolean> => {
     if (!editor || !editavel) return true;
-    if (aviso?.tipo === "salvando") return false;
+    if (emCurso.current) return false;
+    const p = gravar();
+    emCurso.current = p;
+    try {
+      return await p;
+    } finally {
+      emCurso.current = null;
+    }
+  };
+  const gravar = async (): Promise<boolean> => {
+    if (!editor) return false;
     const json = editor.getJSON();
     const instantaneo = editor.state.doc;
     const dadosAgora = dados;
@@ -132,6 +149,8 @@ export function EditorMinuta(props: {
       return false;
     }
     setEstado((e) => ({ ...e, id: r.id, versao: r.versao }));
+    idGravado.current = r.id;
+    gravado.current = { doc: instantaneo, dados: dadosAgora };
     setSalvo(instantaneo);
     setDadosSalvos(dadosAgora);
     setSalvoEm(new Date());
@@ -150,9 +169,14 @@ export function EditorMinuta(props: {
     // salvo: terminou uma gravação e ainda há mudança feita durante ela; agenda de novo.
   }, [alterado, doc, dados, salvo]);
 
+  // Espera o salvamento automático em curso e grava o que ainda faltar; a mensagem e a lista
+  // do processo usam o que de fato ficou gravado (I6 da reauditoria).
   const salvarESair = async () => {
-    if (alterado && !(await salvar())) return;
-    props.aoFechar(estado.id ? undefined : "Nada foi salvo: a folha estava vazia.");
+    if (emCurso.current) await emCurso.current.catch(() => false);
+    const pendente =
+      editavel && !!editor && ((!!gravado.current.doc && !editor.state.doc.eq(gravado.current.doc)) || !mesmoDados(dados, gravado.current.dados));
+    if (pendente && !(await salvar())) return;
+    props.aoFechar(idGravado.current ? undefined : "Nada foi salvo: a folha estava vazia.");
   };
 
   const tecla = useEffectEvent((e: KeyboardEvent) => {

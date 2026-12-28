@@ -108,7 +108,8 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
               )}
             </Cartao>
             <Cartao titulo="Importar setores">
-              <ColarOrganograma enteId={escolhido.id} />
+              {/* key: trocar de ente recomeça a caixa (leitura em andamento e texto não passam ao outro ente). */}
+              <ColarOrganograma key={escolhido.id} enteId={escolhido.id} />
             </Cartao>
           </div>
         )}

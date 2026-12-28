@@ -30,7 +30,7 @@ const HMTJ = "10000000-0000-4000-8000-000000000001";
 const MODELO = "70000000-0000-4000-8000-000000000003"; // processo do seed usado como molde
 const ROBERTO = { user: "50000000-0000-4000-8000-000000000004", perfil: "60000000-0000-4000-8000-000000000004", area: "30000000-0000-4000-8000-000000000005", email: "roberto@hmtj.liame.test" };
 const JULIANA = { user: "50000000-0000-4000-8000-000000000003", perfil: "60000000-0000-4000-8000-000000000003", area: "30000000-0000-4000-8000-000000000004" };
-const PREFIXO = "LIA-1997."; // número dos processos fictícios desta medição
+const PREFIXO = "LIA-1997."; // número dos processos fictícios desta medição (só identifica; a limpeza usa os ids)
 
 const conectar = async () => {
   const c = new pg.Client({ connectionString: URL_BANCO });
@@ -45,17 +45,26 @@ const estat = (ms) => {
   return { media: media.toFixed(1), p95: p95.toFixed(1), n: v.length };
 };
 
+// S3 da reauditoria: a limpeza apaga só os ids criados por esta execução (guardados aqui), nunca
+// por prefixo. O modo réplica (que desliga os gatilhos de "só complementa") vale só dentro da
+// transação da limpeza e só para esses ids.
+const criados = { processos: [], marcadores: [] };
+const esperado = { sem: 0, com: 0 };
+
 async function limpar(adm) {
   await adm.query("rollback").catch(() => undefined); // se uma etapa falhou no meio
+  if (!criados.processos.length && !criados.marcadores.length) return;
   await adm.query("begin");
-  await adm.query("set local session_replication_role = replica"); // só para apagar o que a medição criou
-  const ids = `(select id from public.processo where nup like '${PREFIXO}%')`;
-  await adm.query(`delete from public.processo_marcador where processo_id in ${ids}`);
-  await adm.query(`delete from public.processo_area where processo_id in ${ids}`);
-  await adm.query(`delete from public.andamento where processo_id in ${ids}`);
-  await adm.query(`delete from public.processo where nup like '${PREFIXO}%'`);
-  await adm.query("delete from public.marcador where nome = 'Medição fictícia'");
+  await adm.query("set local session_replication_role = replica");
+  const ids = criados.processos;
+  await adm.query("delete from public.processo_marcador where processo_id = any ($1::uuid[])", [ids]);
+  await adm.query("delete from public.processo_area where processo_id = any ($1::uuid[])", [ids]);
+  await adm.query("delete from public.andamento where processo_id = any ($1::uuid[])", [ids]);
+  await adm.query("delete from public.processo where id = any ($1::uuid[])", [ids]);
+  await adm.query("delete from public.marcador where id = any ($1::uuid[])", [criados.marcadores]);
   await adm.query("commit");
+  criados.processos = [];
+  criados.marcadores = [];
 }
 
 async function criar(adm, n) {
@@ -70,6 +79,9 @@ async function criar(adm, n) {
       [MODELO, PREFIXO, n],
     )
   ).rows.map((r) => r.id);
+  await adm.query("commit"); // os ids ficam guardados antes de qualquer outra etapa
+  criados.processos.push(...ids);
+  await adm.query("begin");
   // Metade nas providências e metade em ciência, em duas áreas (GEFIN e GEMOD).
   for (const area of [ROBERTO.area, JULIANA.area]) {
     await adm.query(
@@ -82,12 +94,17 @@ async function criar(adm, n) {
   const marcador = (
     await adm.query("insert into public.marcador (entidade_id, area_id, nome, cor, criado_por) values ($1, $2, 'Medição fictícia', 'azul', $3) returning id", [HMTJ, ROBERTO.area, ROBERTO.user])
   ).rows[0].id;
+  criados.marcadores.push(marcador);
   await adm.query(
     `insert into public.processo_marcador (entidade_id, processo_id, area_id, marcador_id, marcado_por)
      select $2, x, $3, $4, $5 from unnest($1::uuid[]) with ordinality as t(x, o) where o % 3 = 0`,
     [ids, HMTJ, ROBERTO.area, marcador, ROBERTO.user],
   );
   await adm.query("commit");
+  // Valor mínimo esperado na página (S3): os processos criados na área do Roberto (todos, e os com
+  // o marcador). O seed pode somar alguns; menos que isso é falha.
+  esperado.sem = ids.length;
+  esperado.com = (await adm.query("select count(*)::int as n from public.processo_marcador where marcador_id = $1", [marcador])).rows[0].n;
   await adm.query("analyze public.processo, public.processo_area, public.processo_marcador");
   return marcador;
 }
@@ -136,7 +153,7 @@ async function medirPagina(marcador) {
     await pagina.getByLabel("Senha").fill("LiameDemo2026"); // senha FICTÍCIA do seed local
     await pagina.getByRole("button", { name: "Entrar" }).click();
     await pagina.waitForURL((u) => u.pathname !== "/login");
-    const medir = async (busca) => {
+    const medir = async (busca, minimo) => {
       const ms = [];
       await pagina.goto(`${BASE_URL}/processos?${busca}`); // aquece
       for (let i = 0; i < RODADAS_PAGINA; i++) {
@@ -144,10 +161,14 @@ async function medirPagina(marcador) {
         await pagina.goto(`${BASE_URL}/processos?${busca}`, { waitUntil: "load" });
         ms.push(performance.now() - t0);
       }
+      // S3: a medição só vale se os números apareceram de fato (e não um aviso de falha).
+      const texto = (await pagina.getByTestId("contagem-aba-entrada").first().textContent({ timeout: 5000 }).catch(() => null)) ?? "";
+      const n = Number(texto.replace(/\D/g, ""));
+      if (!texto || !(n >= minimo)) throw new Error(`Contagem da Entrada não apareceu como esperado (lido "${texto}", mínimo ${minimo}).`);
       return estat(ms);
     };
     const como = `como=${ROBERTO.perfil}&aba=entrada`;
-    return { "página · sem marcador": await medir(como), "página · com marcador": await medir(`${como}&marcador=${marcador}`) };
+    return { "página · sem marcador": await medir(como, esperado.sem), "página · com marcador": await medir(`${como}&marcador=${marcador}`, esperado.com) };
   } finally {
     await navegador.close();
   }

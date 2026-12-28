@@ -266,6 +266,16 @@ describe("I7 do PR #35: Diretoria e Protocolo em toda Unidade", () => {
     });
   });
 
+  it("I5 da reauditoria: Protocolo ligado a uma gerência, vazio, vai direto à Diretoria (não passa pela gerência)", async () => {
+    await cenario(async () => {
+      const protHeal = await caixaProtocolo(ID.unidade.HEAL);
+      // GEMOD tem gente (Juliana); a Diretoria da HEAL tem o Carlos.
+      await dono("update area set ligada_a_id = $1 where id = $2", [A.HEAL_GEMOD, protHeal]);
+      expect(await protocoloDe(ID.unidade.HEAL)).toBe(A.HEAL_DIR);
+      expect(await protocoloDe(ID.unidade.HEAL)).not.toBe(A.HEAL_GEMOD);
+    });
+  });
+
   it("juntada respeita a permissão: o protocolo da HEAL não acha nem junta processo do HCRI pelo número; acha os da HEAL; a administração acha todos", async () => {
     await cenario(async (quem) => {
       const protHeal = await caixaProtocolo(ID.unidade.HEAL);

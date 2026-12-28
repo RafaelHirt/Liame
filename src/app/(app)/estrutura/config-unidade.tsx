@@ -70,7 +70,7 @@ export function SeletorProtocoloUnidade(p: { unidadeId: string; atual: string | 
       unidadeId={p.unidadeId}
       campo="area_id"
       rotulo="Protocolo da unidade: recebe o que o ente envia a ela"
-      vazio="Usa o protocolo do Corporativo"
+      vazio="Usa a Diretoria da unidade"
       atual={p.atual}
       opcoes={p.opcoes}
       teste="protocolo-unidade"

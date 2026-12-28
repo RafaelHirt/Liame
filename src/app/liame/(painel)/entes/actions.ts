@@ -42,7 +42,7 @@ export async function importarOrganogramaEnte(_: EstadoForm, dados: FormData): P
   // Lista vinda da leitura por IA (I3 do PR #35): mesma gravação, e a importação fica como aplicada.
   const importacao = z.uuid().safeParse(dados.get("importacao_id"));
   const { data, error } = importacao.success
-    ? await supabase.rpc("aplicar_importacao_ente", { p_importacao: importacao.data, p_setores: lista })
+    ? await supabase.rpc("aplicar_importacao_ente", { p_importacao: importacao.data, p_ente: ente.data, p_setores: lista })
     : await supabase.rpc("importar_setores_ente", { p_ente: ente.data, p_setores: lista });
   if (error) return { mensagem: mensagemDeErro(error) };
   const r = data as { ok?: boolean; erro?: string; novos: number; atualizados: number };

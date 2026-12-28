@@ -72,13 +72,21 @@ test("seção, alíneas e tabela; Ctrl+S salva sem fechar; Salvar e sair; reabre
 
   await editor.getByRole("button", { name: "Salvar e sair" }).click();
   await expect(editor).toBeHidden();
-  // Confere o que ficou no banco (recarrega): duas gravações seguidas podem atualizar a lista fora
-  // de ordem até a próxima visita.
-  await page.reload();
+  // I6 da reauditoria: a lista mostra a última gravação sem recarregar a página…
+  await expect(page.getByText("Nada foi salvo")).toHaveCount(0);
   const minuta = page.getByTestId("minuta").filter({ visible: true }).first();
   await expect(minuta).toContainText(`Editor ${sufixo}`);
   await minuta.getByRole("button", { name: "Continuar editando" }).click();
   const reaberto = page.getByTestId("editor-minuta").getByRole("textbox", { name: "Texto: Despacho" });
+  await expect(reaberto.locator("table tr")).toHaveCount(2);
+  await expect(reaberto.locator('ol[data-formato="a"] li')).toHaveCount(2);
+  // …e o banco confirma (recarrega e abre de novo).
+  await page.getByTestId("editor-minuta").getByRole("button", { name: "Salvar e sair" }).click();
+  await expect(page.getByTestId("editor-minuta")).toBeHidden();
+  await page.reload();
+  const deNovo = page.getByTestId("minuta").filter({ visible: true }).first();
+  await expect(deNovo).toContainText(`Editor ${sufixo}`);
+  await deNovo.getByRole("button", { name: "Continuar editando" }).click();
   await expect(reaberto.locator("table tr")).toHaveCount(2);
   await expect(reaberto.locator('ol[data-formato="a"] li')).toHaveCount(2);
   await expect(reaberto.getByRole("heading", { name: "Valores" })).toBeVisible();

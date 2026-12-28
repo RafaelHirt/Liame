@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   type DocumentoConsulta,
@@ -60,6 +61,7 @@ export function DocumentosDoProcesso(props: {
   const [escolha, setEscolha] = useState(false);
   const [aberto, setAberto] = useState<Aberto | null>(null);
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
+  const router = useRouter();
   useEffect(() => {
     const abrir = () => {
       setAviso(null);
@@ -209,7 +211,9 @@ export function DocumentosDoProcesso(props: {
           aoFechar={(mensagem) => {
             setAberto(null);
             if (mensagem) setAviso({ ok: true, texto: mensagem });
-            void atualizarProcesso();
+            // I6 da reauditoria: depois da última gravação, um pedido novo da página (o mais recente
+            // vence), para a lista não ficar com a resposta de um salvamento automático anterior.
+            void atualizarProcesso().finally(() => router.refresh());
           }}
         />
       )}

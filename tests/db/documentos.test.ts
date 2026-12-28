@@ -277,10 +277,69 @@ describe("auditoria do PR #35: assinatura, lotação, salvamento e exclusão", (
       await recusa("select public.minuta_para_assinar($1, $2)", [PF.juliana, m.id], "sem_permissao");
       await recusa("select public.preparar_assinatura($1, $2, $3)", [PF.juliana, m.id, v1], "sem_permissao");
       await quem(U.juliana, { senha: "agora" });
-      await recusa(ASSINAR, [PF.juliana, m.id, v1, "0".repeat(64)], "sem_permissao");
+      // O bloco não espera por ela (I1 da reauditoria): já está Assinado pelo Carlos.
+      await recusa(ASSINAR, [PF.juliana, m.id, await versao(m.id), "0".repeat(64)], "ja_assinada");
       // A assinatura de Carlos, feita antes da mudança, continua valendo.
       expect(await dono("select count(*)::int as n from assinatura where rascunho_id = $1 and perfil_id = $2 and assinada_em is not null and cancelada_em is null", [m.id, PF.carlos]))
         .toEqual([{ n: 1 }]);
+      // I1 da reauditoria: o pedido de Juliana ficou cancelado de vez; o bloco não espera por ela e,
+      // como Carlos já assinou, a minuta fica Assinada (o envio continua manual).
+      expect(await dono("select count(*)::int as n from assinatura where rascunho_id = $1 and perfil_id = $2 and cancelada_em is not null and assinada_em is null", [m.id, PF.juliana]))
+        .toEqual([{ n: 1 }]);
+      expect(await dono("select situacao from rascunho where id = $1", [m.id])).toEqual([{ situacao: "assinado" }]);
+      // Juliana volta para a GEMOD com o mesmo perfil: o pedido antigo não reaparece nem serve.
+      await dono("update perfil set area_id = $1 where id = $2", [A.HEAL_GEMOD, PF.juliana]);
+      await quem(U.juliana);
+      expect((await c.query("select count(*)::int as n from public.assinaturas_pendentes($1)", [PF.juliana])).rows[0].n).toBe(0);
+      await recusa("select public.preparar_assinatura($1, $2, $3)", [PF.juliana, m.id, await versao(m.id)], "sem_permissao");
+    });
+  });
+
+  it("I1 da reauditoria: pedido de quem saiu é cancelado de vez; sem ninguém que já assinou, a minuta volta a ser Minuta", async () => {
+    await cenario(async (quem) => {
+      await quem(U.roberto);
+      const p = (await c.query(INICIAR, [PF.roberto, HEAL])).rows[0].id as string;
+      const m = await salvar(PF.roberto, p, "despacho", "Despacho fictício para outra pessoa assinar.", { assunto: "Saída", areas: [A.HEAL_GEMOD] });
+      await c.query("select public.pedir_assinaturas($1, $2, $3, $4)", [PF.roberto, m.id, m.versao, [PF.juliana]]);
+      const antes = await versao(m.id);
+      await dono("update perfil set ativo = false where id = $1", [PF.juliana]);
+      await dono("update perfil set ativo = true where id = $1", [PF.juliana]);
+      expect(await dono("select situacao from rascunho where id = $1", [m.id])).toEqual([{ situacao: "minuta" }]);
+      expect(await versao(m.id)).toBeGreaterThan(antes);
+      await quem(U.juliana);
+      expect((await c.query("select count(*)::int as n from public.assinaturas_pendentes($1)", [PF.juliana])).rows[0].n).toBe(0);
+      // A área autora segue normalmente: pode pedir de novo.
+      await quem(U.roberto);
+      await c.query("select public.pedir_assinaturas($1, $2, $3, $4)", [PF.roberto, m.id, await versao(m.id), [PF.juliana]]);
+      await quem(U.juliana);
+      expect((await c.query("select count(*)::int as n from public.assinaturas_pendentes($1)", [PF.juliana])).rows[0].n).toBe(1);
+    });
+  });
+
+  it("B1 da reauditoria: uma mesma senha digitada (sessão) não assina dois documentos", async () => {
+    await cenario(async (quem) => {
+      await quem(U.roberto);
+      const p = (await c.query(INICIAR, [PF.roberto, HEAL])).rows[0].id as string;
+      const m1 = await salvar(PF.roberto, p, "despacho", "Primeiro despacho fictício.", { assunto: "Um", areas: [A.HEAL_GEMOD] });
+      const m2 = await salvar(PF.roberto, p, "despacho", "Segundo despacho fictício.", { assunto: "Dois", areas: [A.HEAL_GEPES] });
+      const cod1 = await preparar(quem, U.roberto, PF.roberto, m1.id, m1.versao);
+      const cod2 = await preparar(quem, U.roberto, PF.roberto, m2.id, m2.versao);
+      const sessao = randomUUID();
+      await quem(U.roberto, { senha: "agora", sessao });
+      expect((await c.query(ASSINAR, [PF.roberto, m1.id, m1.versao, cod1])).rows[0].r.situacao).toBe("assinado");
+      await quem(U.roberto, { senha: "agora", sessao });
+      await recusa(ASSINAR, [PF.roberto, m2.id, m2.versao, cod2], "senha_necessaria");
+      // Com outra senha digitada (sessão nova), o segundo assina normalmente.
+      expect((await assinar(quem, U.roberto, PF.roberto, m2.id, m2.versao)).situacao).toBe("assinado");
+    });
+  });
+
+  it("I2 da reauditoria: a sessão aberta para assinar é encerrada mesmo se a assinatura foi recusada", async () => {
+    await cenario(async (quem) => {
+      const sessao = randomUUID();
+      await quem(U.roberto, { senha: "agora", sessao });
+      expect((await c.query("select public.encerrar_sessao_assinatura() as r")).rows[0].r).toBe(true);
+      expect(await dono("select count(*)::int as n from auth.sessions where id = $1", [sessao])).toEqual([{ n: 0 }]);
     });
   });
 

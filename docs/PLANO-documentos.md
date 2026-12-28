@@ -36,7 +36,7 @@ Rafael: "Aceito as 4" (P1 a P4).
 Sem etapa, confirmação ou campo novo para quem usa:
 
 - **Assinatura de uso único (B1):** a senha continua digitada uma vez. O servidor confere a senha
-  e troca por um código que vale uma vez, por 2 minutos, só para aquela pessoa, perfil, minuta e
+  e troca por um código que vale uma vez, por 5 minutos, só para aquela pessoa, perfil, minuta e
   versão. Repetir o pedido, trocar a minuta ou a versão no meio é recusado.
 - **Lotação atual (B2):** quem saiu da caixa (ou do perfil) não assina mais o pedido antigo; o pedido
   some de "Para assinar". Assinaturas já feitas ficam valendo.

@@ -305,6 +305,8 @@ create table public.confirmacao_assinatura (
   sessao_uso uuid
 );
 create index confirmacao_assinatura_rascunho on public.confirmacao_assinatura (rascunho_id);
+-- Uma senha digitada (sessão aberta só para assinar) vale para UMA assinatura (B1 da reauditoria).
+create unique index confirmacao_assinatura_sessao_unica on public.confirmacao_assinatura (sessao_uso) where sessao_uso is not null;
 alter table public.confirmacao_assinatura enable row level security;
 revoke all on public.confirmacao_assinatura from anon, authenticated;
 comment on table public.confirmacao_assinatura is
@@ -749,10 +751,16 @@ begin
      or c.user_id is distinct from p_perfil.user_id or c.perfil_id is distinct from p_perfil.id
      or c.rascunho_id is distinct from p_rascunho or c.versao is distinct from p_versao
      or v_sessao is null or v_sessao is not distinct from c.sessao_pedido
-     or v_senha is null or v_senha < date_trunc('second', c.criada_em) then
+     or v_senha is null or v_senha < date_trunc('second', c.criada_em)
+     or exists (select 1 from public.confirmacao_assinatura u where u.sessao_uso = v_sessao) then
     raise exception 'Confirme a senha para assinar' using errcode = 'insufficient_privilege', hint = 'senha_necessaria';
   end if;
-  update public.confirmacao_assinatura set usada_em = now(), sessao_uso = v_sessao where id = c.id;
+  begin
+    update public.confirmacao_assinatura set usada_em = now(), sessao_uso = v_sessao where id = c.id;
+  exception when unique_violation then
+    -- a mesma sessão usada ao mesmo tempo para outra assinatura (B1 da reauditoria)
+    raise exception 'Confirme a senha para assinar' using errcode = 'insufficient_privilege', hint = 'senha_necessaria';
+  end;
 end $$;
 revoke all on function privado.usar_confirmacao(public.perfil, uuid, integer, text) from public;
 
@@ -817,20 +825,59 @@ end $$;
 revoke all on function public.assinar_minuta(uuid, uuid, integer, text) from public, anon;
 grant execute on function public.assinar_minuta(uuid, uuid, integer, text) to authenticated;
 
+-- Pedido que deixou de valer não volta a valer (I1 da reauditoria): quando o perfil muda de área,
+-- é desativado ou muda de entidade, os pedidos PENDENTES incompatíveis ficam cancelados de vez
+-- (voltar para a área depois não ressuscita o pedido). Assinaturas já feitas ficam como estão.
+-- O bloco não espera por quem saiu: sem pedidos pendentes, a minuta fica Assinada se alguém do
+-- bloco já assinou, ou volta a Minuta se ninguém assinou. Nada é enviado: o envio continua manual.
+-- Travas na ordem única: processo, depois a minuta.
+create function privado.invalidar_pedidos_do_perfil() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  r record;
+begin
+  for r in
+    select distinct a.rascunho_id, a.processo_id from public.assinatura a
+     where a.perfil_id = new.id and a.assinada_em is null and a.cancelada_em is null and a.rascunho_id is not null
+       and not privado.pedido_vale(a, new)
+     order by a.processo_id, a.rascunho_id
+  loop
+    perform 1 from public.processo where id = r.processo_id for update;
+    perform 1 from public.rascunho where id = r.rascunho_id for update;
+    update public.assinatura a set cancelada_em = now()
+     where a.rascunho_id = r.rascunho_id and a.perfil_id = new.id and a.assinada_em is null and a.cancelada_em is null;
+    if not exists (select 1 from public.assinatura a where a.rascunho_id = r.rascunho_id and a.assinada_em is null and a.cancelada_em is null) then
+      update public.rascunho x
+         set situacao = case when exists (select 1 from public.assinatura a where a.rascunho_id = x.id
+                                            and a.assinada_em is not null and a.cancelada_em is null)
+                             then 'assinado' else 'minuta' end,
+             versao = versao + 1
+       where x.id = r.rascunho_id and x.situacao = 'aguardando_assinatura';
+    end if;
+  end loop;
+  return null;
+end $$;
+revoke all on function privado.invalidar_pedidos_do_perfil() from public;
+create trigger perfil_invalida_pedidos_de_assinatura after update of area_id, ativo, entidade_id, user_id on public.perfil
+  for each row when (old.area_id is distinct from new.area_id or old.ativo is distinct from new.ativo
+                     or old.entidade_id is distinct from new.entidade_id or old.user_id is distinct from new.user_id)
+  execute function privado.invalidar_pedidos_do_perfil();
+
 -- Recuperação (I2): se o encerramento normal da sessão aberta só para assinar falhar, o app pede
--- ao banco para encerrá-la. Só vale para a sessão desta chamada que já usou uma confirmação.
+-- ao banco para encerrá-la. Encerra só a sessão DESTA chamada (é o mesmo que sair dela), tenha a
+-- assinatura dado certo ou não (I2 da reauditoria: senha aceita e assinatura recusada também
+-- encerra). Devolve true quando a sessão não existe mais.
 create function public.encerrar_sessao_assinatura() returns boolean
 language plpgsql security definer set search_path = '' as $$
 declare
   v_sessao uuid := privado.sessao_atual();
 begin
-  if v_sessao is null or not exists (select 1 from public.confirmacao_assinatura c
-                                       where c.sessao_uso = v_sessao and c.user_id = (select auth.uid())) then
+  if v_sessao is null or (select auth.uid()) is null then
     return false;
   end if;
   perform privado.trava_troca();
   delete from auth.sessions where id = v_sessao and user_id = (select auth.uid());
-  return true;
+  return not exists (select 1 from auth.sessions where id = v_sessao);
 end $$;
 revoke all on function public.encerrar_sessao_assinatura() from public, anon;
 grant execute on function public.encerrar_sessao_assinatura() to authenticated;

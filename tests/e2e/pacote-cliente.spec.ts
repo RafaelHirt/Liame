@@ -305,3 +305,50 @@ test("I5 da auditoria do PR #35: o Para do ofício lista os setores do ente alé
     );
   }
 });
+
+test("S2 da reauditoria do PR #35: o bloco de assinatura lista as pessoas da entidade além de 1.000", async ({ page }) => {
+  test.setTimeout(120_000);
+  const AREA = "30000000-0000-4000-8000-000000000002"; // HEAL · DIR (área do Carlos no seed)
+  const marca = `assin${Date.now() % 100000}`;
+  // Só as pessoas criadas aqui (ids guardados), para a limpeza não depender de prefixo.
+  const criados = (
+    await banco<{ id: string }>(
+      `insert into auth.users (id, email)
+         select gen_random_uuid(), $1 || '-' || g || '@ficticio.liame.test' from generate_series(1, 1005) g
+       returning id`,
+      [marca],
+    )
+  ).map((r) => r.id);
+  try {
+    await banco(
+      `insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao)
+         select u.id, '10000000-0000-4000-8000-000000000001', 'area', '20000000-0000-4000-8000-000000000001', $1,
+                'Pessoa fictícia ' || lpad(split_part(split_part(u.email, '@', 1), '-', 2), 4, '0')
+           from auth.users u where u.id = any ($2::uuid[])`,
+      [AREA, criados],
+    );
+    await entrar(page, "carlos@hmtj.liame.test");
+    await page.goto(`/processos/${INVENTARIO}?como=${PERFIL_CARLOS}`);
+    await expect(page.getByTestId("falha-listas")).toHaveCount(0);
+    const { editor, texto } = await incluirDocumento(page, "Ofício");
+    await texto.pressSequentially("Minuta fictícia para assinatura.");
+    await editor.getByLabel("Para").selectOption({ label: "COFIN · Coordenação de Finanças" });
+    await editor.getByLabel("Assunto").fill(`Bloco grande ${marca}`);
+    await expect(editor.getByTestId("rodape-editor")).toContainText("Salvo às", { timeout: 10_000 });
+    await editor.getByRole("button", { name: "Assinar" }).click();
+    const quem = page.getByRole("dialog", { name: "Quem vai assinar?" });
+    await quem.getByRole("radio", { name: /Colocar no bloco/ }).check();
+    const adicionar = quem.getByLabel("Adicionar pessoa");
+    await expect(adicionar.locator("option", { hasText: "Pessoa fictícia 1005" })).toHaveCount(1);
+    await expect(adicionar.locator("option", { hasText: "Pessoa fictícia 0001" })).toHaveCount(1);
+    await quem.getByRole("button", { name: "Voltar ao texto" }).click();
+    await editor.getByRole("button", { name: "Salvar e sair" }).click();
+    const minuta = page.getByTestId("minuta").filter({ visible: true }).filter({ hasText: `Bloco grande ${marca}` });
+    page.once("dialog", (d) => d.accept());
+    await minuta.getByRole("button", { name: "Excluir" }).click();
+    await expect(visivel(page, "aviso-documentos")).toContainText("Minuta excluída.");
+  } finally {
+    // Apaga só as pessoas criadas neste teste (o perfil sai junto, em cascata).
+    await banco("delete from auth.users where id = any ($1::uuid[])", [criados]);
+  }
+});

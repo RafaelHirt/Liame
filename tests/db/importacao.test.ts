@@ -644,6 +644,32 @@ describe("aplicação", () => {
     });
   });
 
+  it("I4 da reauditoria: organograma que já traz o Protocolo não duplica (PROTOCOLO, PROT ou nome Protocolo)", async () => {
+    await cenario(async (quem) => {
+      const { ent } = await entidade(quem);
+      const casos: [string, string, string][] = [
+        ["HPA", "PROTOCOLO", "Protocolo Geral"],
+        ["HPB", "PROT", "Protocolo e Arquivo"],
+        ["HPC", "PRT", "Protocolo"],
+      ];
+      for (const [sigla, siglaProt, nomeProt] of casos) {
+        const id = await comProposta(ent, null, true);
+        const itens = {
+          ...itensUnidade([{ ref: "c5", nome: nomeProt, sigla: siglaProt, diretoria: false, usar_existente: null, ligada_a_ref: null, ligada_a_id: null }]),
+          unidade: { sigla, nome: `Hospital ${sigla} (fictício)` },
+        };
+        itens.cargos[0] = { ...itens.cargos[0], todos: false, nova_unidade: true };
+        const res = await aplicar(id, itens);
+        expect(res).toMatchObject({ ok: true });
+        const un = res.unidade_id as string;
+        const prot = await q("select a.sigla from area a join unidade u on u.caixa_protocolo_id = a.id where u.id = $1", [un]);
+        expect(prot).toEqual([{ sigla: siglaProt }]);
+        expect(await q("select sigla from area where unidade_id = $1 and (sigla like 'PROT%' or lower(nome) like 'protocolo%') order by sigla", [un]))
+          .toEqual([{ sigla: siglaProt }]);
+      }
+    });
+  });
+
   it("Corporativo: a caixa da diretoria é a Diretoria Executiva", async () => {
     await cenario(async (quem) => {
       const { ent, dex } = await entidade(quem);
@@ -874,9 +900,13 @@ describe("organograma do ente público (I3 do PR #35)", () => {
       // A IA só propôs: o cadastro do ente não mudou.
       expect((await dono("select count(*)::int as n from ente_setor where ente_id = $1", [ente]))[0]!.n).toBe(1);
 
+      // I3 da reauditoria: a importação deste ente não se aplica a outro (tela trocada no meio).
+      const outro = (await dono("insert into ente_publico (sigla, nome) values ('OUTX', 'Outro ente fictício') returning id"))[0]!.id as string;
+      expect(await r("public.aplicar_importacao_ente($1, $2, '[]'::jsonb)", [id, outro])).toMatchObject({ ok: false, erro: "importacao_outro_ente" });
+      expect(await um("select situacao from importacao where id = $1", [id])).toEqual({ situacao: "proposta" });
       // A equipe confere e aplica a lista (que pode ter corrigido): mesma gravação do Colar.
       const lista = [{ sigla: "GABX", nome: "Gabinete", superior: null }, { sigla: "SUPX", nome: "Superintendência corrigida", superior: "GABX" }];
-      expect(await r("public.aplicar_importacao_ente($1, $2::jsonb)", [id, JSON.stringify(lista)])).toEqual({ ok: true, novos: 2, atualizados: 0 });
+      expect(await r("public.aplicar_importacao_ente($1, $2, $3::jsonb)", [id, ente, JSON.stringify(lista)])).toEqual({ ok: true, novos: 2, atualizados: 0 });
       const setores = await dono("select s.sigla, s.nome, p.sigla as sup from ente_setor s left join ente_setor p on p.id = s.superior_id where s.ente_id = $1 order by s.sigla", [ente]);
       expect(setores).toEqual([
         { sigla: "GABX", nome: "Gabinete", sup: null },
@@ -885,7 +915,7 @@ describe("organograma do ente público (I3 do PR #35)", () => {
       ]);
       expect(await um("select situacao, aplicado_por from importacao where id = $1", [id])).toEqual({ situacao: "aplicada", aplicado_por: EQUIPE });
       // Aplicar de novo: a importação já foi aplicada.
-      expect(await r("public.aplicar_importacao_ente($1, $2::jsonb)", [id, JSON.stringify(lista)])).toMatchObject({ ok: false, erro: "importacao_situacao" });
+      expect(await r("public.aplicar_importacao_ente($1, $2, $3::jsonb)", [id, ente, JSON.stringify(lista)])).toMatchObject({ ok: false, erro: "importacao_situacao" });
     });
   });
 
@@ -898,7 +928,7 @@ describe("organograma do ente público (I3 do PR #35)", () => {
         await quem(usuario, aal);
         expect(await r("public.criar_importacao_ente($1)", [ente])).toMatchObject({ ok: false, erro: "sem_permissao" });
         expect(await q("select id from importacao where id = $1", [id])).toEqual([]);
-        expect(await r("public.aplicar_importacao_ente($1, '[]'::jsonb)", [id])).toMatchObject({ ok: false, erro: "sem_permissao" });
+        expect(await r("public.aplicar_importacao_ente($1, $2, '[]'::jsonb)", [id, ente])).toMatchObject({ ok: false, erro: "sem_permissao" });
         expect(await r("public.iniciar_leitura($1)", [id])).toMatchObject({ ok: false, erro: "sem_permissao" });
       }
     });
