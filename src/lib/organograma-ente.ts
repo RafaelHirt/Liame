@@ -36,3 +36,32 @@ export function lerOrganogramaColado(texto: string): Leitura {
   if (setores.length > 2000) erros.push("No máximo 2.000 setores por vez.");
   return { setores, erros };
 }
+
+/** O que a conversão precisa da proposta da IA (mesmo formato da importação da implantação). */
+type CaixaDaProposta = { ref: string; nome: string; sigla_sugerida: string; ligada_a_ref: string | null };
+
+/**
+ * Proposta da IA → texto no formato do "Colar" (I3 do PR #35): uma linha por setor, recuo pela
+ * hierarquia. O texto vai para a mesma caixa do "Colar", editável e com a mesma prévia; nada é
+ * gravado até a equipe clicar em importar. Caixa ligada a uma ref inexistente fica no topo.
+ */
+export function textoDaProposta(caixas: CaixaDaProposta[]): string {
+  const refs = new Set(caixas.map((c) => c.ref));
+  const filhos = new Map<string | null, CaixaDaProposta[]>();
+  for (const c of caixas) {
+    const pai = c.ligada_a_ref && refs.has(c.ligada_a_ref) && c.ligada_a_ref !== c.ref ? c.ligada_a_ref : null;
+    filhos.set(pai, [...(filhos.get(pai) ?? []), c]);
+  }
+  const linhas: string[] = [];
+  const vistos = new Set<string>();
+  const visitar = (c: CaixaDaProposta, nivel: number) => {
+    if (vistos.has(c.ref)) return;
+    vistos.add(c.ref);
+    linhas.push(`${"  ".repeat(nivel)}${c.sigla_sugerida} - ${c.nome.replace(/\s+/g, " ").trim().slice(0, 200)}`);
+    for (const f of filhos.get(c.ref) ?? []) visitar(f, nivel + 1);
+  };
+  for (const c of filhos.get(null) ?? []) visitar(c, 0);
+  // Ciclo (a proposta já é conferida contra ciclos; isto é só garantia): o que sobrou vai ao topo.
+  for (const c of caixas) visitar(c, 0);
+  return linhas.join("\n");
+}

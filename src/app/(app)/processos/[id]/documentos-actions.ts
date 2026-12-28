@@ -133,18 +133,32 @@ export async function assinarMinuta(entrada: { perfil_id: string; rascunho_id: s
   const r = z.object({ rascunho_id: uuid, versao, senha: z.string().min(1, "Digite a sua senha.").max(200) }).safeParse(entrada);
   if (!r.success) return { ok: false, mensagem: r.error.issues[0]?.message ?? "Pedido inválido." };
   if (!p.s.email) return { ok: false, mensagem: "Não foi possível confirmar a sua senha. Entre de novo e tente outra vez." };
+  // 1. Pede a confirmação com a sessão em uso (código de uso único para esta minuta e versão).
+  const { data: codigo, error: erroPreparo } = await p.supabase.rpc("preparar_assinatura", {
+    p_perfil: p.perfilId,
+    p_rascunho: r.data.rascunho_id,
+    p_versao: r.data.versao,
+  });
+  if (erroPreparo || typeof codigo !== "string") return erroPreparo ? falha(erroPreparo) : { ok: false, mensagem: "Pedido inválido." };
+  // 2. Confere a senha abrindo uma sessão nova, só para assinar (nada é guardado em cookie).
   const { NEXT_PUBLIC_SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: chave } = envPublico();
   const semGuardar = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false };
   const auth = createClient(url, chave, { auth: semGuardar });
   const { data: entrou, error: erroSenha } = await auth.auth.signInWithPassword({ email: p.s.email, password: r.data.senha });
   if (erroSenha || !entrou.session) return { ok: false, mensagem: "Senha incorreta. Confira e tente de novo." };
+  const assinante = createClient(url, chave, {
+    auth: semGuardar,
+    global: { headers: { Authorization: `Bearer ${entrou.session.access_token}`, [CABECALHO_PERFIL]: p.perfilId } },
+  });
   try {
     if (entrou.user.id !== p.s.userId) return { ok: false, mensagem: "A senha é de outra conta." };
-    const assinante = createClient(url, chave, {
-      auth: semGuardar,
-      global: { headers: { Authorization: `Bearer ${entrou.session.access_token}`, [CABECALHO_PERFIL]: p.perfilId } },
+    // 3. Assina com o código; o banco confere sessão nova, senha depois do pedido e uso único.
+    const { data, error } = await assinante.rpc("assinar_minuta", {
+      p_perfil: p.perfilId,
+      p_rascunho: r.data.rascunho_id,
+      p_versao: r.data.versao,
+      p_confirmacao: codigo,
     });
-    const { data, error } = await assinante.rpc("assinar_minuta", { p_perfil: p.perfilId, p_rascunho: r.data.rascunho_id, p_versao: r.data.versao });
     if (error) return falha(error);
     refresh();
     const feito = (data ?? {}) as { situacao?: "minuta" | "aguardando_assinatura" | "assinado"; versao?: number };
@@ -155,9 +169,30 @@ export async function assinarMinuta(entrada: { perfil_id: string; rascunho_id: s
       mensagem: feito.situacao === "assinado" ? "Documento assinado." : "Sua assinatura foi registrada. Faltam outras pessoas do bloco.",
     };
   } finally {
-    // Encerra a sessão aberta só para assinar (não deixa outra sessão ativa na conta).
-    await auth.auth.signOut({ scope: "local" }).catch(() => undefined);
+    // Encerra a sessão aberta só para assinar. A assinatura (se feita) não se repete aqui.
+    await encerrarSessaoDeAssinatura(auth, assinante);
   }
+}
+
+/**
+ * Encerra a sessão temporária da assinatura (I2): primeiro pelo Auth; se falhar (erro devolvido ou
+ * exceção), pede ao banco para apagar essa sessão. Não registra senha nem token.
+ */
+type Cliente = ReturnType<typeof createClient<any>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+async function encerrarSessaoDeAssinatura(auth: Cliente, assinante: Cliente): Promise<void> {
+  try {
+    const { error } = await auth.auth.signOut({ scope: "local" });
+    if (!error) return;
+  } catch {
+    // segue para a recuperação
+  }
+  try {
+    const { error } = await assinante.rpc("encerrar_sessao_assinatura");
+    if (!error) return;
+  } catch {
+    // registra abaixo, sem dados sensíveis
+  }
+  console.error("Assinatura: não foi possível encerrar a sessão temporária; ela expira sozinha.");
 }
 
 export async function cancelarAssinatura(entrada: { perfil_id: string; rascunho_id: string; versao: number }): Promise<Resultado> {

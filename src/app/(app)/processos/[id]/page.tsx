@@ -1,3 +1,4 @@
+import { todasAsLinhas } from "@/lib/paginacao";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -216,15 +217,21 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
   const [pessoas, paradoDesde, setoresEnte, assinantes] = await Promise.all([
     linha?.recebida_em && perfil ? pessoasDaArea(perfil.id) : null,
     linha && perfil?.area_id ? paradoNaArea(perfil.id, p.id, perfil.area_id) : null,
+    // Listas inteiras, página a página (o PostgREST corta em 1.000); falha vira null (≠ lista vazia).
     linha && p.unidade_id
-      ? supabaseOrigem
-          .rpc("setores_do_ente", { p_unidade: p.unidade_id })
-          .then(({ data }) => (data as { id: string; sigla: string; nome: string; caminho: string }[] | null) ?? [])
+      ? todasAsLinhas<{ id: string; sigla: string; nome: string; caminho: string }>((de, ate) =>
+          supabaseOrigem.rpc("setores_do_ente", { p_unidade: p.unidade_id }).order("caminho").order("id").range(de, ate),
+        ).catch(() => null)
       : [],
     linha && perfil
-      ? supabaseOrigem
-          .rpc("pessoas_para_assinar", { p_perfil: perfil.id })
-          .then(({ data }) => (data as { perfil_id: string; nome: string; caminho: string; mesma_area: boolean }[] | null) ?? [])
+      ? todasAsLinhas<{ perfil_id: string; nome: string; caminho: string; mesma_area: boolean }>((de, ate) =>
+          supabaseOrigem
+            .rpc("pessoas_para_assinar", { p_perfil: perfil.id })
+            .order("mesma_area", { ascending: false })
+            .order("nome")
+            .order("perfil_id")
+            .range(de, ate),
+        ).catch(() => null)
       : [],
   ]);
   // Próxima ação (seção 1 do PLANO): uma regra pura; aqui só o destaque do botão.
@@ -464,11 +471,12 @@ async function Conteudo({ parametros, busca }: { parametros: Promise<{ id: strin
           timbre={{ entidade: s.entidade.nome, unidade: unidades.find((u) => u.id === p.unidade_id)?.nome ?? null, area: caminhoAtual }}
           minutas={rascunhos}
           podeIncluir={!!linha}
-          setores={setoresEnte.map((x) => ({ id: x.id, rotulo: `${x.sigla} · ${x.nome}`, grupo: x.caminho.split("/").slice(0, -1).join("/") }))}
+          falhaListas={setoresEnte === null || assinantes === null}
+          setores={(setoresEnte ?? []).map((x) => ({ id: x.id, rotulo: `${x.sigla} · ${x.nome}`, grupo: x.caminho.split("/").slice(0, -1).join("/") }))}
           areas={areas
             .filter((a) => a.disponivel && a.id !== perfil.area_id)
             .map((a) => ({ id: a.id, rotulo: a.caminho, grupo: a.caminho.split("/").slice(0, -1).join("/") }))}
-          pessoas={assinantes}
+          pessoas={assinantes ?? []}
           documentos={documentos.map((d, i) => ({ id: d.id, titulo: d.titulo || ROTULO_DOCUMENTO[d.tipo], numero: i + 1 }))}
           modelos={{
             despacho: (ferramentas?.[6] ?? []).map(({ id, nome, institucional }) => ({ id, nome, institucional })),

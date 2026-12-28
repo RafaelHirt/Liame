@@ -265,8 +265,9 @@ describe("estados da entidade: regra central em cada operação", () => {
       await quem(adm);
       expect((await q("select situacao from entidade")).map((r) => r.situacao)).toEqual(["implantacao"]);
       expect((await c.query("update area set nome = 'Gerência renomeada' where id = $1", [ger])).rowCount).toBe(1);
-      // A gerência e a Diretoria Executiva, que nasce com a entidade (2.5b1).
-      expect((await q("select id from area where entidade_id = $1", [ent])).length).toBe(3);
+      // A gerência, a Diretoria Executiva, que nasce com a entidade (2.5b1), e os Protocolos do
+      // Corporativo e da Unidade, que nascem sozinhos (I7 do PR #35).
+      expect((await q("select id from area where entidade_id = $1", [ent])).length).toBe(5);
 
       await quem(area);
       expect(await q("select id from entidade")).toEqual([]);
@@ -295,7 +296,8 @@ describe("estados da entidade: regra central em cada operação", () => {
       expect((await um("select public.mudar_situacao_entidade($1, 'suspensa', $2) as r", [ent, JUSTIFICATIVA])).r).toEqual({ ok: true });
       expect((await um("select public.mudar_situacao_entidade($1, 'ativa', $2) as r", [ent, JUSTIFICATIVA])).r).toEqual({ ok: true });
       const reg = await q(
-        "select justificativa from registro_administrativo where entidade_id = $1 and operacao = 'entidade.alterar' order by id",
+        // Sem o registro do Protocolo criado sozinho com a entidade (I7 do PR #35).
+        "select justificativa from registro_administrativo where entidade_id = $1 and operacao = 'entidade.alterar' and justificativa is distinct from 'Protocolo criado automaticamente (I7 do PR #35).' order by id",
         [ent],
       );
       expect(reg.map((r) => r.justificativa)).toEqual([JUSTIFICATIVA, JUSTIFICATIVA, JUSTIFICATIVA]);

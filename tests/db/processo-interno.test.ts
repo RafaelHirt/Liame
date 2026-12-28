@@ -21,6 +21,7 @@ const A = ID.area;
 const HMTJ = ID.entidade.HMTJ;
 const HEAL = ID.unidade.HEAL;
 const EQUIPE = "50000000-0000-4000-8000-000000000009"; // implantacao@liame.test (seed)
+const HCRI_DIR_USUARIO = "50000000-0000-4000-8000-000000000013"; // diretor do HCRI (seed, fictício)
 
 type Quem = (usuario: string, perfil?: string | null, aal?: "aal1" | "aal2") => Promise<void>;
 async function cenario(fn: (quem: Quem) => Promise<void>) {
@@ -109,13 +110,14 @@ describe("ofício do ente: novo processo ou juntada", () => {
       await quem(U.marta);
       const m1 = (await c.query(SIMULAR, [HMTJ, HEAL, ID.orgao.SUPLAN, "Ofício nº 10/2027", "Texto fictício do primeiro ofício.", "00009-00000009/2027-11"])).rows[0].id;
       const m2 = (await c.query(SIMULAR, [HMTJ, HEAL, ID.orgao.SUPLAN, "Ofício nº 11/2027", "Texto fictício do segundo ofício.", "00009-00000009/2027-11"])).rows[0].id;
-      await quem(U.marta, PF.marta_direx);
-      const id = (await c.query(AUTUAR_MSG, [PF.marta_direx, m1, HEAL, [A.HEAL_GEMOD]])).rows[0].id as string;
+      // I7 do PR #35: ofício para a HEAL fica na HEAL. Protocolo da HEAL vazio: a Diretoria da HEAL trata.
+      await quem(U.carlos);
+      const id = (await c.query(AUTUAR_MSG, [PF.carlos, m1, HEAL, [A.HEAL_GEMOD]])).rows[0].id as string;
       const p = (await dono("select numero_ente, numero_documento, orgao_id from processo where id = $1", [id]))[0];
       expect(p).toEqual({ numero_ente: "00009-00000009/2027-11", numero_documento: "Ofício nº 10/2027", orgao_id: ID.orgao.SUPLAN });
-      await recusa(AUTUAR_MSG, [PF.marta_direx, m2, HEAL, [A.HEAL_GEMOD]], "processo_ente_existe");
+      await recusa(AUTUAR_MSG, [PF.carlos, m2, HEAL, [A.HEAL_GEMOD]], "processo_ente_existe");
       // A sugestão encontra o processo pelo número do ente.
-      const sug = (await c.query("select id, motivo from public.processos_para_juntar($1, $2)", [PF.marta_direx, m2])).rows;
+      const sug = (await c.query("select id, motivo from public.processos_para_juntar($1, $2)", [PF.carlos, m2])).rows;
       expect(sug).toEqual([{ id, motivo: "numero_ente" }]);
     });
   });
@@ -131,12 +133,12 @@ describe("ofício do ente: novo processo ou juntada", () => {
         `Em resposta ao ofício do processo ${nup}, encaminhamos as informações fictícias.`, "00010-00000010/2027-11"])).rows[0].id;
       await dono("update processo_area set aberta = false, fechada_em = now() where processo_id = $1", [id]);
       await dono("update processo set concluido_em = current_date where id = $1", [id]);
-      await quem(U.marta, PF.marta_direx);
-      expect((await c.query("select id, motivo from public.processos_para_juntar($1, $2)", [PF.marta_direx, m])).rows).toEqual([{ id, motivo: "nup_no_texto" }]);
-      expect((await c.query("select public.juntar_mensagem($1, $2, $3) as r", [PF.marta_direx, m, id])).rows[0].r).toBe(id);
+      await quem(U.carlos);
+      expect((await c.query("select id, motivo from public.processos_para_juntar($1, $2)", [PF.carlos, m])).rows).toEqual([{ id, motivo: "nup_no_texto" }]);
+      expect((await c.query("select public.juntar_mensagem($1, $2, $3) as r", [PF.carlos, m, id])).rows[0].r).toBe(id);
       const depois = (await dono("select concluido_em, numero_ente from processo where id = $1", [id]))[0];
       expect(depois).toEqual({ concluido_em: null, numero_ente: "00010-00000010/2027-11" });
-      expect(await dono("select aberta, papel from processo_area where processo_id = $1 and area_id = $2", [id, A.DIREX])).toEqual([
+      expect(await dono("select aberta, papel from processo_area where processo_id = $1 and area_id = $2", [id, A.HEAL_DIR])).toEqual([
         { aberta: true, papel: "providencias" },
       ]);
       expect(await dono("select situacao, juntada, processo_id from mensagem_entrada where id = $1", [m])).toEqual([
@@ -148,8 +150,8 @@ describe("ofício do ente: novo processo ou juntada", () => {
       expect(docs).toEqual([{ titulo: "Ofício nº 12/2027" }]);
       await c.query("select public.reabrir($1, $2)", [PF.juliana, id]);
       // Mensagem já tratada não junta de novo.
-      await quem(U.marta, PF.marta_direx);
-      await recusa("select public.juntar_mensagem($1, $2, $3)", [PF.marta_direx, m, id], "mensagem_ja_tratada");
+      await quem(U.carlos);
+      await recusa("select public.juntar_mensagem($1, $2, $3)", [PF.carlos, m, id], "mensagem_ja_tratada");
     });
   });
 
@@ -158,8 +160,8 @@ describe("ofício do ente: novo processo ou juntada", () => {
       await quem(U.marta);
       const m = (await c.query(SIMULAR, [HMTJ, HEAL, ID.orgao.SUPLAN, null, "Texto fictício de um ofício qualquer.", null])).rows[0].id;
       const daFaur = (await dono("select id from processo where entidade_id = $1 limit 1", [ID.entidade.FAUR]))[0]?.id;
-      await quem(U.marta, PF.marta_direx);
-      if (daFaur) await recusa("select public.juntar_mensagem($1, $2, $3)", [PF.marta_direx, m, daFaur], "processo_invalido");
+      await quem(U.carlos);
+      if (daFaur) await recusa("select public.juntar_mensagem($1, $2, $3)", [PF.carlos, m, daFaur], "processo_invalido");
       await quem(U.juliana);
       const meu = (await c.query(INICIAR, [PF.juliana, HEAL, null, null, null])).rows[0].id;
       await recusa("select public.juntar_mensagem($1, $2, $3)", [PF.juliana, m, meu], "sem_permissao");
@@ -185,11 +187,112 @@ describe("protocolo por Unidade", () => {
       await recusa("select public.abrir_mensagem($1, $2)", [HMTJ, paraHcri], "mensagem_invalida");
       await recusa("select public.marcar_nao_processo($1, $2, 'duplicada')", [PF.juliana, paraHcri], "sem_permissao");
       await c.query("select public.abrir_mensagem($1, $2)", [HMTJ, paraHeal]);
-      // Diretoria Executiva (protocolo do Corporativo): só a do HCRI; a administração vê as duas.
-      await quem(U.marta, PF.marta_direx);
+      // I7 do PR #35: o ofício do HCRI fica no HCRI (Protocolo vazio: a Diretoria do HCRI), nunca no
+      // protocolo do Corporativo; a Diretoria Executiva não vê nenhum dos dois; a administração vê os dois.
+      await quem(HCRI_DIR_USUARIO);
       expect(await lista()).toEqual([paraHcri]);
+      await quem(U.marta, PF.marta_direx);
+      expect(await lista()).toEqual([]);
       await quem(U.marta);
       expect(await lista()).toEqual([paraHeal, paraHcri].sort());
+    });
+  });
+});
+
+describe("I7 do PR #35: Diretoria e Protocolo em toda Unidade", () => {
+  const protocoloDe = async (unidade: string | null) =>
+    (await dono("select privado.protocolo_da_unidade($1, $2) as a", [HMTJ, unidade]))[0].a as string | null;
+  const caixaProtocolo = async (unidade: string) => (await dono("select caixa_protocolo_id as a from unidade where id = $1", [unidade]))[0].a as string;
+
+  it("toda Unidade e o Corporativo têm Diretoria e Protocolo, sem configurar à mão; criada pela administração ou pela equipe também; sem duplicar", async () => {
+    await cenario(async (quem) => {
+      const conferir = async (unidade: string) => {
+        const caixas = await dono(
+          `select a.e_diretoria as diretoria, a.id = u.caixa_protocolo_id as protocolo, a.nome
+             from area a join unidade u on u.id = a.unidade_id
+            where a.unidade_id = $1 and a.ativa and (a.e_diretoria or a.id = u.caixa_protocolo_id)
+            order by a.e_diretoria desc`,
+          [unidade],
+        );
+        expect(caixas).toEqual([
+          { diretoria: true, protocolo: false, nome: expect.any(String) },
+          { diretoria: false, protocolo: true, nome: "Protocolo" },
+        ]);
+      };
+      for (const u of [ID.unidade.HEAL, ID.unidade.HCRI, ID.unidade.UPAN, ID.unidade.UPAS]) await conferir(u);
+      const corp = await dono("select a.sigla, a.nome, a.unidade_id from entidade e join area a on a.id = e.caixa_protocolo_id where e.id = $1", [HMTJ]);
+      expect(corp).toEqual([{ sigla: "PROTOCOLO", nome: "Protocolo", unidade_id: null }]);
+
+      await quem(U.marta); // administração da entidade
+      const pelaAdm = (await c.query("select public.criar_unidade($1, 'HNVA', 'Hospital novo fictício') as r", [HMTJ])).rows[0].r.id as string;
+      await conferir(pelaAdm);
+      await quem(EQUIPE, null, "aal2"); // equipe Liame (funil)
+      const pelaEquipe = (await c.query("select public.criar_unidade($1, 'HNVB', 'Outro hospital fictício') as r", [HMTJ])).rows[0].r.id as string;
+      await conferir(pelaEquipe);
+      // Sem duplicar: chamar de novo devolve o mesmo Protocolo.
+      expect((await dono("select privado.garantir_protocolo($1, $2) as a", [HMTJ, ID.unidade.HEAL]))[0].a).toBe(await caixaProtocolo(ID.unidade.HEAL));
+      expect((await dono("select count(*)::int as n from area where unidade_id = $1 and nome = 'Protocolo'", [ID.unidade.HEAL]))[0].n).toBe(1);
+    });
+  });
+
+  it("encaminhamento: Protocolo da Unidade; vazio, Diretoria da Unidade; vazia também, caixa máxima; nunca o protocolo do Corporativo; volta ao Protocolo quando tem alguém", async () => {
+    await cenario(async (quem) => {
+      const protHeal = await caixaProtocolo(ID.unidade.HEAL);
+      const protCorp = (await dono("select caixa_protocolo_id as a from entidade where id = $1", [HMTJ]))[0].a as string;
+      // Ofício para a entidade (HMTJ): protocolo do Corporativo (vazio, sobe para a Diretoria Executiva).
+      expect(await protocoloDe(null)).toBe(A.DIREX);
+      // Ofício para a HEAL: Protocolo da HEAL vazio → Diretoria da HEAL.
+      expect(await protocoloDe(HEAL)).toBe(A.HEAL_DIR);
+      // Roberto passa a atuar no Protocolo da HEAL: os ofícios seguintes vão para ele.
+      const pr = (await dono("insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'area', $3, $4, 'Roberto no protocolo') returning id",
+        [U.roberto, HMTJ, HEAL, protHeal]))[0].id as string;
+      expect(await protocoloDe(HEAL)).toBe(protHeal);
+      await quem(U.marta);
+      const paraHeal = (await c.query(SIMULAR, [HMTJ, HEAL, ID.orgao.SUPLAN, null, "Texto fictício para a HEAL.", null])).rows[0].id;
+      const paraHmtj = (await c.query(SIMULAR, [HMTJ, null, ID.orgao.SUPLAN, null, "Texto fictício para a HMTJ.", null])).rows[0].id;
+      const lista = async () => ((await c.query("select public.entrada($1) as e", [HMTJ])).rows[0].e?.itens ?? []).map((i: { id: string }) => i.id).sort();
+      await quem(U.roberto, pr);
+      expect(await lista()).toEqual([paraHeal]);
+      await quem(U.carlos); // a Diretoria da HEAL não trata mais: o Protocolo tem alguém
+      expect(await lista()).toEqual([]);
+      await quem(U.marta, PF.marta_direx);
+      expect(await lista()).toEqual([paraHmtj]);
+      // Protocolo e Diretoria da HEAL sem ninguém: caixa máxima (regra existente), não o protocolo do Corporativo.
+      await dono("update perfil set ativo = false where id in ($1, $2)", [pr, PF.carlos]);
+      const r = (await dono("select motivo, efetiva from privado.resolver_caixas($1, array[$2]::uuid[])", [HMTJ, protHeal]))[0];
+      expect(r.motivo).toBe("caixa_maxima");
+      expect(await protocoloDe(HEAL)).toBe(r.efetiva);
+      expect(await protocoloDe(HEAL)).not.toBe(protCorp);
+    });
+  });
+
+  it("juntada respeita a permissão: o protocolo da HEAL não acha nem junta processo do HCRI pelo número; acha os da HEAL; a administração acha todos", async () => {
+    await cenario(async (quem) => {
+      const protHeal = await caixaProtocolo(ID.unidade.HEAL);
+      const pr = (await dono("insert into perfil (user_id, entidade_id, papel, unidade_id, area_id, nome_exibicao) values ($1, $2, 'area', $3, $4, 'Roberto no protocolo') returning id",
+        [U.roberto, HMTJ, HEAL, protHeal]))[0].id as string;
+      const nups = Object.fromEntries((await dono("select id, nup from processo where id in ($1, $2)", [ID.processo.REGULACAO, ID.processo.METAS])).map((x) => [x.id, x.nup]));
+      const doHcri = nups[ID.processo.REGULACAO] as string;
+      const daHeal = nups[ID.processo.METAS] as string;
+      await quem(U.marta);
+      const m = (await c.query(SIMULAR, [HMTJ, HEAL, ID.orgao.SUPLAN, null, `Ofício fictício que cita ${doHcri} e ${daHeal}.`, null])).rows[0].id;
+      await quem(U.roberto, pr);
+      expect((await c.query("select id from public.processos_para_juntar($1, $2)", [pr, m])).rows).toEqual([{ id: ID.processo.METAS }]);
+      expect((await c.query("select id from public.buscar_processo_por_numero($1, $2)", [pr, doHcri])).rows).toEqual([]);
+      expect((await c.query("select id from public.buscar_processo_por_numero($1, $2)", [pr, daHeal])).rows).toEqual([{ id: ID.processo.METAS }]);
+      await recusa("select public.juntar_mensagem($1, $2, $3)", [pr, m, ID.processo.REGULACAO], "processo_invalido");
+      expect(await dono("select count(*)::int as n from processo_area where processo_id = $1 and area_id = $2", [ID.processo.REGULACAO, protHeal])).toEqual([{ n: 0 }]);
+      expect((await c.query("select public.juntar_mensagem($1, $2, $3) as r", [pr, m, ID.processo.METAS])).rows[0].r).toBe(ID.processo.METAS);
+      await quem(U.marta);
+      expect((await c.query("select id from public.buscar_processo_por_numero($1, $2)", [PF.marta, doHcri])).rows).toEqual([{ id: ID.processo.REGULACAO }]);
+    });
+  });
+
+  it("a tramitação entre Unidades autorizadas continua: a HEAL encaminha ao HCRI", async () => {
+    await cenario(async (quem) => {
+      await quem(U.carlos);
+      await c.query("select public.tramitar($1, $2, $3, null, false, null)", [PF.carlos, ID.processo.INVENTARIO, [A.HCRI_GEMOD]]);
+      expect(await dono("select aberta from processo_area where processo_id = $1 and area_id = $2", [ID.processo.INVENTARIO, A.HCRI_GEMOD])).toEqual([{ aberta: true }]);
     });
   });
 });

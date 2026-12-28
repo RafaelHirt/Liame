@@ -484,7 +484,7 @@ grant execute on function public.definir_numero_ente(uuid, uuid, text) to authen
 
 alter table public.unidade add column caixa_protocolo_id uuid references public.area (id);
 comment on column public.unidade.caixa_protocolo_id is
-  'Caixa do protocolo da Unidade (área da própria Unidade). Nula: a Unidade usa o protocolo do Corporativo.';
+  'Caixa do protocolo da Unidade (área da própria Unidade). Criada com a Unidade (I7 do PR #35); nula só se alguém a tirar: aí a Diretoria da Unidade.';
 
 create function privado.valida_protocolo_unidade() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -516,13 +516,19 @@ end $$;
 create trigger unidade_caixa_protocolo before insert or update of caixa_protocolo_id on public.unidade
   for each row execute function privado.valida_protocolo_unidade();
 
--- Protocolo que trata a mensagem para a Unidade (sem Unidade ou sem protocolo próprio: o do Corporativo).
+-- Protocolo que trata a mensagem (I7 do PR #35):
+--   · para a entidade (sem Unidade): o protocolo do Corporativo;
+--   · para uma Unidade: o Protocolo da Unidade; sem ninguém habilitado, a regra da caixa sem ninguém
+--     (Diretoria da Unidade e, sem ninguém nela, a caixa máxima). Nunca volta ao protocolo do
+--     Corporativo só porque o da Unidade está vazio. Calculado na hora: quando o Protocolo volta a
+--     ter alguém, os ofícios seguintes vão para ele; os processos já abertos não mudam de lugar.
 create function privado.protocolo_da_unidade(p_entidade uuid, p_unidade uuid) returns uuid
 language sql stable security definer set search_path = '' as $$
-  select coalesce(
-    (select r.efetiva from public.unidade u, privado.resolver_caixas(p_entidade, array[u.caixa_protocolo_id]) r
-     where u.id = p_unidade and u.entidade_id = p_entidade and u.caixa_protocolo_id is not null),
-    privado.caixa_do_protocolo(p_entidade))
+  select case when p_unidade is null then privado.caixa_do_protocolo(p_entidade) else (
+    select r.efetiva from public.unidade u,
+      privado.resolver_caixas(p_entidade, array[coalesce(u.caixa_protocolo_id,
+        (select d.id from public.area d where d.unidade_id = u.id and d.e_diretoria and d.ativa))]) r
+    where u.id = p_unidade and u.entidade_id = p_entidade) end
 $$;
 revoke all on function privado.protocolo_da_unidade(uuid, uuid) from public;
 
@@ -534,7 +540,7 @@ language sql stable security definer set search_path = '' as $$
           or (p.papel in ('diretor', 'area') and p.area_id is not null
               and (p.area_id = privado.caixa_do_protocolo(p.entidade_id)
                    or exists (select 1 from public.unidade u
-                              where u.entidade_id = p.entidade_id and u.caixa_protocolo_id is not null
+                              where u.entidade_id = p.entidade_id
                                 and privado.protocolo_da_unidade(p.entidade_id, u.id) = p.area_id)))), false)
 $$;
 
@@ -604,6 +610,212 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.protocolos_das_unidades(uuid) from public, anon;
 grant execute on function public.protocolos_das_unidades(uuid) to authenticated;
+
+-- I7 do PR #35 · Toda Unidade nasce com duas caixas, Diretoria e Protocolo; o Corporativo, com a
+-- Diretoria Executiva e o seu Protocolo. Sem configuração manual por Unidade. Vale para todos os
+-- caminhos de criação (funil, administração, importação do organograma, seed): o gatilho cria o
+-- Protocolo junto com a Unidade (ou a entidade). O Protocolo fica no topo do organograma, ao lado da
+-- Diretoria (sem ligação): trocar ou desativar a Diretoria continua sem passo a mais, e o Protocolo
+-- sem ninguém já sobe para a Diretoria pela regra da caixa sem ninguém.
+-- Nunca duplica: uma caixa ativa "Protocolo" (sigla PROT ou PROTOCOLO, ou esse nome) já existente
+-- na Unidade é a usada. A sigla nova é PROTOCOLO (ou PROTOCOLO2, 3… se a sigla estiver ocupada).
+create function privado.garantir_protocolo(p_entidade uuid, p_unidade uuid) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_id uuid;
+  v_sigla text := 'PROTOCOLO';
+  n integer := 1;
+begin
+  select a.id into v_id from public.area a
+   where a.entidade_id = p_entidade and a.unidade_id is not distinct from p_unidade and a.ativa
+     and (a.sigla in ('PROT', 'PROTOCOLO') or lower(btrim(a.nome)) = 'protocolo')
+   order by (a.sigla = 'PROTOCOLO') desc, (a.sigla = 'PROT') desc, a.criado_em, a.id
+   limit 1;
+  if v_id is not null then
+    return v_id;
+  end if;
+  while exists (select 1 from public.area a where a.entidade_id = p_entidade
+                  and a.unidade_id is not distinct from p_unidade and a.sigla = v_sigla) loop
+    n := n + 1;
+    v_sigla := 'PROTOCOLO' || n;
+  end loop;
+  insert into public.area (entidade_id, unidade_id, sigla, nome)
+  values (p_entidade, p_unidade, v_sigla, 'Protocolo')
+  returning id into v_id;
+  return v_id;
+end $$;
+revoke all on function privado.garantir_protocolo(uuid, uuid) from public;
+
+create function privado.protocolo_ao_criar_unidade() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_just text;
+begin
+  if new.caixa_protocolo_id is null and new.ativa then
+    v_just := current_setting('liame.justificativa', true);
+    perform set_config('liame.definindo_caixa_protocolo', '1', true);
+    perform set_config('liame.justificativa', 'Protocolo criado automaticamente (I7 do PR #35).', true);
+    update public.unidade set caixa_protocolo_id = privado.garantir_protocolo(new.entidade_id, new.id) where id = new.id;
+    perform set_config('liame.justificativa', coalesce(v_just, ''), true);
+    perform set_config('liame.definindo_caixa_protocolo', '', true);
+  end if;
+  return null;
+end $$;
+create trigger unidade_nasce_com_protocolo after insert on public.unidade
+  for each row execute function privado.protocolo_ao_criar_unidade();
+
+create function privado.protocolo_ao_criar_entidade() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_just text;
+begin
+  if new.caixa_protocolo_id is null then
+    v_just := current_setting('liame.justificativa', true);
+    perform set_config('liame.definindo_caixa_protocolo', '1', true);
+    perform set_config('liame.justificativa', 'Protocolo criado automaticamente (I7 do PR #35).', true);
+    update public.entidade set caixa_protocolo_id = privado.garantir_protocolo(new.id, null) where id = new.id;
+    perform set_config('liame.justificativa', coalesce(v_just, ''), true);
+    perform set_config('liame.definindo_caixa_protocolo', '', true);
+  end if;
+  return null;
+end $$;
+create trigger entidade_nasce_com_protocolo after insert on public.entidade
+  for each row execute function privado.protocolo_ao_criar_entidade();
+
+revoke all on function privado.protocolo_ao_criar_unidade(), privado.protocolo_ao_criar_entidade() from public;
+
+-- O Protocolo automático não conta como "caixa" ao reconhecer a Diretoria Executiva de entidade
+-- antiga (ela é a única caixa no topo do Corporativo além dele).
+create or replace function privado.reconhecer_dex(p_entidade uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_ids uuid[];
+begin
+  if exists (select 1 from public.area a where a.entidade_id = p_entidade and a.e_diretoria_executiva) then
+    return 'ja_tinha';
+  end if;
+  v_ids := array(select a.id from public.area a
+                 where a.entidade_id = p_entidade and a.unidade_id is null and a.ativa and a.ligada_a_id is null and not a.e_diretoria
+                   and a.id is distinct from (select e.caixa_protocolo_id from public.entidade e where e.id = p_entidade));
+  if cardinality(v_ids) <> 1 then
+    return case when cardinality(v_ids) = 0 then 'sem_candidata' else 'ambigua' end;
+  end if;
+  update public.area set e_diretoria_executiva = true where id = v_ids[1];
+  perform privado.registrar_admin(p_entidade, 'area.reconhecer_dex', 'area', v_ids[1], null,
+    jsonb_build_object('e_diretoria_executiva', true), 'sucesso', 'Transição da Fase 2.5b1: única caixa no topo do Corporativo.');
+  return 'marcada';
+end $$;
+
+-- Unidade vazia continua podendo ser excluída na implantação: a Diretoria e o Protocolo que nasceram
+-- com ela não contam (sem pessoas, processos nem caixas abaixo).
+create or replace function public.excluir_unidade(p_unidade uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v public.unidade%rowtype;
+begin
+  select * into v from public.unidade where id = p_unidade;
+  if not found or not privado.pode_configurar(v.entidade_id) then
+    return privado.recusar(v.entidade_id, 'unidade.excluir', 'sem_permissao');
+  end if;
+  perform privado.trava_estrutura(v.entidade_id);
+  select * into v from public.unidade where id = p_unidade for update;
+  if not exists (select 1 from public.entidade e where e.id = v.entidade_id and e.situacao = 'implantacao')
+     or exists (select 1 from public.area a where a.unidade_id = v.id and not a.e_diretoria and a.id is distinct from v.caixa_protocolo_id)
+     or exists (select 1 from public.area a where a.ligada_a_id in (select id from public.area where unidade_id = v.id))
+     or exists (select 1 from public.perfil p where p.unidade_id = v.id)
+     or exists (select 1 from public.pessoa pe join public.area a on a.id = pe.area_id where a.unidade_id = v.id)
+     or exists (select 1 from public.processo pr where pr.unidade_id = v.id)
+     or exists (select 1 from public.tema_destino t where t.unidade_id = v.id)
+     or exists (select 1 from public.tema_acompanhamento t where t.unidade_id = v.id)
+     or exists (select 1 from public.cargo c where c.unidade_id = v.id)
+     or exists (select 1 from public.monitor_unidade m where m.unidade_id = v.id) then
+    raise exception 'A unidade não está vazia: desative-a' using errcode = 'check_violation', hint = 'unidade_nao_vazia';
+  end if;
+  perform set_config('liame.definindo_caixa_protocolo', '1', true);
+  update public.unidade set caixa_protocolo_id = null where id = v.id;
+  perform set_config('liame.definindo_caixa_protocolo', '', true);
+  delete from public.area where unidade_id = v.id;
+  delete from public.unidade where id = v.id;
+  perform privado.registrar_admin(v.entidade_id, 'unidade.excluir', 'unidade', v.id,
+    jsonb_build_object('sigla', v.sigla, 'nome', v.nome), null);
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Liberação: o Protocolo automático não aparece como "caixa sem lugar no organograma".
+create or replace function public.painel_implantacao(p_entidade uuid)
+returns table (etapa text, rotulo text, ok boolean, obrigatoria boolean, detalhe text)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not privado.pode_configurar(p_entidade) then
+    return;
+  end if;
+  return query
+  with
+    ent as (select e.id, e.nome, e.sigla from public.entidade e where e.id = p_entidade),
+    u as (select count(*) filter (where ativa) as ativas from public.unidade where entidade_id = p_entidade),
+    sem_dir as (
+      select count(*) as n from public.unidade un
+      where un.entidade_id = p_entidade and un.ativa
+        and not exists (select 1 from public.area a where a.unidade_id = un.id and a.e_diretoria and a.ativa)
+    ),
+    dex as (select count(*) as n from public.area a where a.entidade_id = p_entidade and a.e_diretoria_executiva and a.ativa),
+    adm as (select count(*) as n from public.perfil
+            where entidade_id = p_entidade and papel = 'admin_entidade' and ativo),
+    soltas as (select count(*) as n from public.area a
+               where a.entidade_id = p_entidade and a.ativa and a.ligada_a_id is null
+                 and not a.e_diretoria and not a.e_diretoria_executiva
+                 -- O Protocolo fica ao lado da Diretoria por desenho (I7 do PR #35): não é caixa solta.
+                 and not exists (select 1 from public.unidade un where un.caixa_protocolo_id = a.id)
+                 and not exists (select 1 from public.entidade e where e.caixa_protocolo_id = a.id)),
+    -- Separa "sem pessoas cadastradas" de "sem pessoas habilitadas" (perfil operacional ativo lotado
+    -- na caixa; antes da ativação, simulado). Continua sem bloquear (S2).
+    vazias as (select count(*) filter (where not x.cadastrada and not x.habilitada) as sem_cadastro,
+                      count(*) filter (where not x.habilitada) as n
+               from (select exists (select 1 from public.pessoa pe where pe.area_id = a.id and pe.situacao <> 'desligada') as cadastrada,
+                            exists (select 1 from public.perfil p where p.area_id = a.id and p.ativo
+                                    and p.papel in ('admin_entidade', 'diretor', 'area')) as habilitada
+                     from public.area a where a.entidade_id = p_entidade and a.ativa) x),
+    sem_tema as (select count(*) as n
+                 from public.unidade un cross join public.especialidade e
+                 left join lateral privado.destino_sugerido(p_entidade, un.id, e.id) d on true
+                 where un.entidade_id = p_entidade and un.ativa and e.ativa and coalesce(d.motivo, '') <> 'destino_unidade'),
+    incompletas as (select count(*) as n from public.pessoa pe where pe.entidade_id = p_entidade and pe.situacao = 'rascunho'),
+    pendentes as (select count(*) as n from public.convite c
+                  where c.entidade_id = p_entidade and c.situacao in ('pendente', 'aguardando_confirmacao'))
+  select 'entidade', 'Cadastro da entidade', true, true, null::text from ent
+  union all select 'dex', 'Diretoria Executiva', dex.n > 0, true, null from dex
+  union all select 'diretorias', 'Unidade com diretoria', u.ativas > 0 and sem_dir.n = 0, true,
+                   case when u.ativas = 0 then 'nenhuma unidade' when sem_dir.n > 0 then sem_dir.n || ' sem diretoria' end from u, sem_dir
+  union all select 'administrador', 'Administrador confirmado', adm.n > 0, true,
+                   case when adm.n = 0 then 'pendente' when adm.n = 1 then 'só 1 (recomendado: 2)' else adm.n || ' confirmados' end from adm
+  union all select 'caixas_soltas', 'Caixas sem lugar no organograma', soltas.n = 0, false,
+                   case when soltas.n > 0 then soltas.n || ' solta(s)' end from soltas
+  union all select 'caixas_vazias', 'Caixas sem usuários habilitados', vazias.n = 0, false,
+                   case when vazias.n > 0 then concat_ws(' · ',
+                     case when vazias.sem_cadastro > 0 then vazias.sem_cadastro || ' sem pessoas cadastradas' end,
+                     case when vazias.n - vazias.sem_cadastro > 0 then (vazias.n - vazias.sem_cadastro) || ' aguardando aceite do convite' end)
+                     || ' (não recebem: vão para a área de cima)' end from vazias
+  union all select 'temas', 'Temas com caixa na unidade', sem_tema.n = 0, false,
+                   case when sem_tema.n > 0 then sem_tema.n || ' vão para o Corporativo ou a diretoria' end from sem_tema
+  union all select 'pessoas', 'Cadastros completos', incompletas.n = 0, false,
+                   case when incompletas.n > 0 then incompletas.n || ' incompleto(s), fora do envio' end from incompletas
+  union all select 'convites', 'Convites aceitos', pendentes.n = 0, false,
+                   case when pendentes.n > 0 then pendentes.n || ' aguardando (não bloqueia)' end from pendentes;
+end $$;
+
+-- Entidades e Unidades que já existem: ganham o Protocolo agora (o configurado fica como está;
+-- processos, lotações, configurações e históricos não mudam). Sem duplicar (garantir_protocolo).
+do $$
+declare
+  r record;
+begin
+  for r in select e.id from public.entidade e where e.caixa_protocolo_id is null order by e.id loop
+    update public.entidade set caixa_protocolo_id = privado.garantir_protocolo(r.id, null) where id = r.id;
+  end loop;
+  for r in select u.id, u.entidade_id from public.unidade u where u.caixa_protocolo_id is null and u.ativa order by u.entidade_id, u.id loop
+    update public.unidade set caixa_protocolo_id = privado.garantir_protocolo(r.entidade_id, r.id) where id = r.id;
+  end loop;
+end $$;
 
 -- ================================================================ 4. Entrada: número do processo no ente e juntada
 
@@ -762,6 +974,18 @@ begin
   return v_id;
 end $$;
 
+-- I7 do PR #35 · Em que processo quem trata a Entrada pode juntar (ou achar pelo número): nos que
+-- já vê (administração; diretor da Unidade; área que participa) e nos da Unidade de destino do ofício
+-- (o Protocolo da Unidade trata os processos dela). Saber o número de um processo de outra Unidade
+-- não dá acesso a ele. Sem mensagem (busca pelo número), a Unidade é a da área de quem busca.
+create function privado.pode_juntar_em(v_perfil public.perfil, p_proc public.processo, p_unidade uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select p_proc.entidade_id = v_perfil.entidade_id
+     and (privado.perfil_ve_processo(v_perfil.id, p_proc.entidade_id, p_proc.unidade_id, p_proc.id)
+          or p_proc.unidade_id is not distinct from p_unidade)
+$$;
+revoke all on function privado.pode_juntar_em(public.perfil, public.processo, uuid) from public;
+
 -- Juntada: o ofício entra no processo que já existe, como documento recebido; o processo abre (ou
 -- reabre) na caixa do protocolo que tratou, mesmo se estiver aberto em outras áreas ou concluído.
 -- Quem já teve acesso aos autos vê o documento novo (a leitura segue a participação no processo).
@@ -779,7 +1003,7 @@ begin
     raise exception 'Escolha a área em que está' using errcode = 'insufficient_privilege', hint = 'sem_area';
   end if;
   select * into v_proc from public.processo p where p.id = p_processo and p.entidade_id = v_perfil.entidade_id for update;
-  if not found then
+  if not found or not privado.pode_juntar_em(v_perfil, v_proc, m.para_unidade_id) then
     raise exception 'Processo não encontrado' using errcode = 'check_violation', hint = 'processo_invalido';
   end if;
   select * into v_orgao from public.orgao_externo o where o.id = m.orgao_id;
@@ -826,6 +1050,7 @@ begin
                 else 'nup_no_texto' end
     from public.processo p
     where p.entidade_id = m.entidade_id
+      and privado.pode_juntar_em(v_perfil, p, m.para_unidade_id)
       and ((m.numero_processo_ente is not null and p.numero_ente = btrim(m.numero_processo_ente))
            or (p.numero_ente is not null and position(p.numero_ente in m.texto) > 0)
            or p.nup in (select (regexp_matches(m.texto, 'LIA-[0-9]{4}\.[0-9]{6}', 'g'))[1]))
@@ -851,6 +1076,7 @@ begin
     select p.id, p.nup, p.numero_ente, p.assunto from public.processo p
     where p.entidade_id = v_perfil.entidade_id and char_length(v_numero) >= 3
       and (upper(p.numero_ente) = v_numero or p.nup = v_numero)
+      and privado.pode_juntar_em(v_perfil, p, (select a.unidade_id from public.area a where a.id = v_perfil.area_id))
     limit 5;
 end $$;
 revoke all on function public.buscar_processo_por_numero(uuid, text) from public, anon;

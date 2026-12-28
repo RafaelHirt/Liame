@@ -40,9 +40,13 @@ async function tela(page: Page, nome: string) {
 
 /** Abre o Iniciar processo a partir de um ofício fictício na Entrada (só nele há áreas e tema). */
 async function abrirIniciar(page: Page, assunto: string) {
-  const mensagem = await mensagemNaEntrada({ assunto, unidade: HCRI });
+  // Sem unidade: vai ao protocolo do Corporativo (a Marta pela DIREX); a HCRI é escolhida no formulário
+  // (ofício para a HCRI iria ao protocolo da HCRI: I7 do PR #35). A escolha da unidade recarrega as
+  // áreas: espera a lista da HCRI antes de seguir.
+  const mensagem = await mensagemNaEntrada({ assunto, unidade: null });
   await page.goto(`/processos/novo?mensagem=${mensagem}&como=${MARTA_DIREX}`);
   await page.locator('select[name="unidade_id"]').selectOption(HCRI);
+  await expect(page.getByRole("checkbox", { name: "Providências: HMTJ/HCRI/GEFIN" })).toBeVisible();
 }
 
 /** Inicia um processo da HCRI pela Marta (DIREX), com tema e áreas opcionais; devolve o id. */
@@ -176,7 +180,13 @@ test.describe.serial("caixa sem usuários habilitados", () => {
     await expect(rotulo).not.toContainText("Sem usuários habilitados");
     await expect(page.getByRole("checkbox", { name: `Providências: ${caminho}` })).toBeEnabled();
 
-    const p = await iniciar(page, `Caixa de volta (teste ${sigla})`, { tema: "Financeiro" });
+    await page.getByLabel("Tema (opcional)").selectOption({ label: "Financeiro" });
+    // Espera a sugestão do tema marcar a caixa antes de iniciar (a unidade é escolhida no formulário).
+    await expect(page.getByRole("checkbox", { name: `Providências: ${caminho}` })).toBeChecked();
+    await page.getByLabel("Prazo em dias").fill("10");
+    await page.getByRole("button", { name: "Iniciar processo" }).click();
+    await expect(page).toHaveURL(/\/processos\/[0-9a-f-]{36}/);
+    const p = new URL(page.url()).pathname.split("/").pop()!;
     expect(await providencias(p)).toEqual([sigla]);
 
     await page.goto("/caixas");

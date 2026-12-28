@@ -13,6 +13,7 @@ const HEAL = "20000000-0000-4000-8000-000000000001";
 const DIR_HEAL = "30000000-0000-4000-8000-000000000002";
 const GEMOD_JULIANA = "60000000-0000-4000-8000-000000000003";
 const DIREX_MARTA = "60000000-0000-4000-8000-000000000008";
+const CARLOS = "60000000-0000-4000-8000-000000000002"; // diretoria da HEAL
 
 async function banco<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
   const c = new Client({ connectionString: process.env.DATABASE_URL });
@@ -41,12 +42,13 @@ const andamento = (page: Page) => page.getByTestId("andamento");
 const menu = (page: Page) => page.getByRole("navigation", { name: "Principal" });
 
 /** A administração simula o envio do órgão; volta para a Entrada. */
-async function simular(page: Page, assunto: string, texto: string) {
+/** Simula o ofício do órgão; `para` nulo = "Não informado" (vai para o protocolo do Corporativo). */
+async function simular(page: Page, assunto: string, texto: string, para: string | null = HEAL) {
   await page.goto("/entrada");
   await page.getByRole("link", { name: "Simular envio do órgão" }).click();
   await expect(page.getByTestId("aviso-simulacao")).toHaveText("Simulação: use só dados fictícios. Nada é enviado por e-mail.");
   await page.getByLabel("Órgão que envia").selectOption({ label: "SES/COFIN · Coordenação Financeira" });
-  await page.getByLabel("Para").selectOption(HEAL);
+  await page.getByLabel("Para").selectOption(para ?? "");
   await page.getByLabel("Nome de quem envia").fill("Coordenação Financeira (fictícia)");
   await page.getByLabel("E-mail de quem envia (fictício)").fill("cofin@ses.liame.test");
   await page.getByLabel("Assunto").fill(assunto);
@@ -107,6 +109,9 @@ test.describe.serial("entrada simulada", () => {
   test("o protocolo recebe, abre (acesso registrado) e inicia o processo já preenchido", async ({ page }) => {
     await entrar(page, "marta@hmtj.liame.test");
     await simular(page, assunto, texto);
+    // Ofício para a HEAL vai ao Protocolo da HEAL; sem ninguém lá, à Diretoria da HEAL (I7 do PR #35).
+    await entrar(page, "carlos@hmtj.liame.test");
+    await page.goto(`/entrada?como=${CARLOS}`);
     // O número de novas vem pelo perfil da tela (I6 da reauditoria).
     await expect(menu(page).getByRole("link", { name: /^Entrada/ }).getByLabel(/\d+ novas/)).toBeVisible();
     const item = page.getByTestId("entrada").locator("li", { hasText: assunto });
@@ -166,7 +171,7 @@ test.describe.serial("entrada simulada", () => {
     await expect(andamento(page)).toContainText("HMTJ/HEAL/GEMOD");
 
     // A mensagem saiu das novas e aponta para o processo.
-    await page.goto(`/entrada?situacao=iniciada&como=${DIREX_MARTA}`);
+    await page.goto(`/entrada?situacao=iniciada&como=${CARLOS}`);
     await expect(page.getByTestId("entrada").locator("li", { hasText: assunto })).toContainText(/Processo /);
     const [m] = await banco<{ situacao: string; processo_id: string }>("select situacao, processo_id from mensagem_entrada where id = $1", [mensagem]);
     expect(m!.situacao).toBe("iniciada");
@@ -200,7 +205,7 @@ test.describe.serial("entrada simulada", () => {
   test("não é processo: um clique no motivo encerra", async ({ page }) => {
     const outro = `Propaganda de fornecedor ${sufixo}`;
     await entrar(page, "marta@hmtj.liame.test");
-    await simular(page, outro, "Mensagem que não é processo (fictícia).");
+    await simular(page, outro, "Mensagem que não é processo (fictícia).", null);
     // Passar o mouse na lista não abre nem pré-carrega a mensagem: nenhum acesso registrado.
     const [{ id: msg }] = (await banco<{ id: string }>("select id from mensagem_entrada where assunto = $1", [outro])) as [{ id: string }];
     await page.getByTestId("entrada").getByRole("link", { name: outro }).hover();
@@ -226,8 +231,12 @@ test.describe.serial("entrada simulada", () => {
     await entrar(page, "marta@hmtj.liame.test");
     await page.goto("/estrutura");
     const seletor = page.getByTestId("caixa-protocolo");
-    await expect(seletor.getByRole("combobox")).toHaveValue("");
-    // Volta ao padrão no fim (os outros testes contam com a Diretoria Executiva).
+    // A entidade nasce com a caixa "Protocolo" no Corporativo (I7 do PR #35); sem ninguém lá, sobe
+    // para a Diretoria Executiva. Volta a ela no fim (os outros testes contam com isso).
+    const [{ id: automatico }] = (await banco<{ id: string }>(
+      "select caixa_protocolo_id as id from entidade where id = '10000000-0000-4000-8000-000000000001'",
+    )) as [{ id: string }];
+    await expect(seletor.getByRole("combobox")).toHaveValue(automatico);
     await seletor.getByRole("combobox").selectOption(protocolo);
     await seletor.getByRole("button", { name: "Salvar" }).click();
     await expect(seletor.getByRole("status")).toHaveText("Caixa do protocolo salva.");
@@ -235,11 +244,11 @@ test.describe.serial("entrada simulada", () => {
       "select caixa_protocolo_id from entidade where id = '10000000-0000-4000-8000-000000000001'",
     );
     expect(e!.caixa_protocolo_id).toBe(protocolo);
-    await seletor.getByRole("combobox").selectOption("");
+    await seletor.getByRole("combobox").selectOption(automatico);
     await seletor.getByRole("button", { name: "Salvar" }).click();
     await expect(seletor.getByRole("status")).toHaveText("Caixa do protocolo salva.");
     await expect
       .poll(async () => (await banco<{ c: string | null }>("select caixa_protocolo_id as c from entidade where id = '10000000-0000-4000-8000-000000000001'"))[0]!.c)
-      .toBeNull();
+      .toBe(automatico);
   });
 });

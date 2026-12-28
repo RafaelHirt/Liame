@@ -537,8 +537,9 @@ describe("ativação (B2)", () => {
       await pessoa(ent, "Pronta", "pronta@nova.liame.test", CPF[0], cargo, ger);
       await pessoa(ent, "Rascunho", null, null, cargo, ger);
       const res = await um("select * from public.resumo_implantacao($1)", [ent]);
-      expect(res).toMatchObject({ unidades: 1, caixas: 3, cargos: 1, pessoas: 2, prontas: 1, incompletas: 1, convidadas: 0, ativas: 0, temas_configurados: 0 });
-      expect(res.caixas_sem_ninguem).toBe(2); // DEX e DIR
+      // I7 do PR #35: + o Protocolo da Unidade e o do Corporativo, que nascem sozinhos.
+      expect(res).toMatchObject({ unidades: 1, caixas: 5, cargos: 1, pessoas: 2, prontas: 1, incompletas: 1, convidadas: 0, ativas: 0, temas_configurados: 0 });
+      expect(res.caixas_sem_ninguem).toBe(4); // DEX, DIR e os dois Protocolos
     });
   });
 });
@@ -978,7 +979,7 @@ describe("ajustes da homologação · criar entidade", () => {
       ]);
       expect((await dono("select count(*)::int as n from area where entidade_id = $1 and e_diretoria_executiva", [b]))[0].n).toBe(1);
       await recusa("select public.criar_entidade('RUIM', 'CNPJ ruim', '11.222.333/0001-00')", [], "cnpj_invalido");
-      const reg = await dono("select depois->>'cnpj' as cnpj, justificativa from registro_administrativo where alvo_id = $1 and operacao like 'entidade.%' order by id limit 1", [b]);
+      const reg = await dono("select depois->>'cnpj' as cnpj, justificativa from registro_administrativo where alvo_id = $1 and operacao = 'entidade.incluir' order by id limit 1", [b]);
       expect(reg[0]).toMatchObject({ cnpj: "11222333000181", justificativa: null });
     });
   });

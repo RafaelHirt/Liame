@@ -270,7 +270,7 @@ Senha de todos: `LiameDemo2026`.
   e-mail real. Desligada por padrão: só liga com `privado.configuracao` ('entrada_simulada' = true;
   o seed local liga; homologação hospedada só com OK do Rafael; produção nunca). Um protocolo
   central por entidade (decisão do Rafael): `entidade.caixa_protocolo_id`, uma caixa ativa do
-  Corporativo (nula = Diretoria Executiva), troca só por `definir_caixa_protocolo` (mesmas
+  Corporativo (a entidade nasce com a caixa "Protocolo"; vazia, sobe para a Diretoria Executiva), troca só por `definir_caixa_protocolo` (mesmas
   permissões da caixa máxima, e só com a simulação ligada); a caixa efetiva segue `resolver_caixas`.
   Confere quem está lotado (com área não nula) na caixa efetiva do protocolo e a administração
   (`privado.pode_conferir_perfil`), sempre **pelo perfil em uso** (`privado.pode_conferir` usa
@@ -345,6 +345,32 @@ Senha de todos: `LiameDemo2026`.
   (`src/components/editor-minuta.tsx`); minuta só da área até ser assinada (senha de novo, P4) e
   enviada; o envio numera o documento nos autos e **não envia nada** para fora do Liame (envio
   externo precisa de decisão do Rafael). Concluir o processo é ato separado do envio.
+  Assinatura (auditoria do PR #35): a senha é digitada uma vez; o servidor confere com um cliente
+  sem sessão gravada e troca por um código de uso único (`preparar_assinatura` →
+  `confirmacao_assinatura`, só o hash), preso a pessoa, perfil, minuta e versão e válido por 2
+  minutos; `assinar_minuta` exige o código e a sessão temporária é encerrada em seguida
+  (`encerrar_sessao_assinatura`, erro só no log, sem segredo). Toda assinatura reconfere a pessoa e a
+  lotação atual (`privado.pedido_vale`): pedido de quem mudou de área deixa de valer; assinaturas já
+  feitas ficam. A assinatura guarda o assunto e o destino assinados; o envio recusa se mudaram ou se o
+  destino deixou de valer (hint `destino_invalido`). Ordem das travas: processo e depois a minuta
+  (`privado.minuta_da_area`); excluir só minuta em 'minuta'. Listas da tela do processo e do cadastro
+  de entes passam de 1.000 linhas por `todasAsLinhas` e mostram aviso quando a consulta falha.
+- Diretoria e Protocolo em toda Unidade (I7 do PR #35): toda Unidade nasce com Diretoria e com a
+  caixa "Protocolo" (gatilho `unidade_nasce_com_protocolo`; `privado.garantir_protocolo` reaproveita
+  uma caixa Protocolo existente e não duplica), e o Corporativo também (`entidade_nasce_com_protocolo`).
+  O Protocolo fica no topo da Unidade, ao lado da Diretoria (sem ligação: trocar ou desativar a
+  Diretoria não pede nada a mais). Ofício da Unidade: Protocolo da Unidade → vazio, Diretoria da
+  Unidade → vazia, caixa máxima (`protocolo_da_unidade`); nunca o protocolo do Corporativo só porque o
+  da Unidade está vazio. Quando o Protocolo volta a ter alguém, os ofícios seguintes vão para ele; os
+  já tratados não se movem. Juntada só em processo que o perfil já vê (ou da mesma Unidade da
+  mensagem): `privado.pode_juntar_em` em `juntar_mensagem`, `processos_para_juntar` e
+  `buscar_processo_por_numero` (o número sozinho não dá acesso). Tramitação entre Unidades segue
+  igual. O Protocolo não conta como "caixa solta" na liberação e não impede excluir Unidade vazia.
+- Organograma do ente (I3 do PR #35): cadastro manual, colar lista e "Ler PDF ou imagem com IA" (só
+  equipe Liame aal2), reaproveitando a infraestrutura da importação (`importacao.ente_id`,
+  `criar_importacao_ente`, Edge Function `ler-importacao` com destino 'ente', mesmos limites, retirada
+  de páginas, cota diária e registro "Liame (IA)"). A IA só preenche a caixa de texto da prévia;
+  nada é gravado até a pessoa clicar em "Importar setores" (`aplicar_importacao_ente`).
 - Prazo: calculado na autuação e gravado. Corridos = recebimento + N, empurrado para o próximo
   dia útil; úteis = N dias úteis a partir do dia seguinte; `data_fixa` = data do ofício. Dia útil =
   seg–sex fora de `feriado` ativo (nacional ou da entidade).

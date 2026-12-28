@@ -224,7 +224,8 @@ test("equipe implanta uma entidade do zero nas 5 abas e gera os links de convite
   await page.getByLabel("Sigla", { exact: true }).fill("HJ");
   await page.getByLabel("Nome", { exact: true }).fill("Hospital da Jornada (fictício)");
   await page.getByRole("button", { name: "Criar unidade" }).click();
-  await expect(page.locator('[data-unidade="HJ"]')).toContainText("1 caixa");
+  // Diretoria e Protocolo nascem com a unidade (I7 do PR #35).
+  await expect(page.locator('[data-unidade="HJ"]')).toContainText("2 caixas");
   // I3 da auditoria do PR #12: nome recusado não fica na lista como se estivesse salvo.
   await page.getByRole("button", { name: "Renomear HJ: Hospital da Jornada (fictício)" }).click();
   await page.getByLabel("Nome da unidade HJ").fill("X");
@@ -783,13 +784,15 @@ test.describe("menu no nome e regra de recebimento", () => {
       `insert into area (entidade_id, unidade_id, sigla, nome)
          select $1, u.id, 'A' || lpad(g::text, 2, '0'), 'Área fictícia ' || g
          from unidade u cross join generate_series(1, 30) g
-         where u.entidade_id = $1 and not exists (select 1 from area a where a.unidade_id = u.id)`,
+         where u.entidade_id = $1 and not exists (select 1 from area a where a.unidade_id = u.id and a.sigla = 'A01')`,
       [AAIM],
     );
     await page.goto("/estrutura");
     await expect(page.locator('[data-caminho="AAIM/U40/A30"]')).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator("[data-caminho^='AAIM/U']")).toHaveCount(1200);
-    await expect(page.getByTestId("organograma").locator("[data-org]")).toHaveCount(1200);
+    // + o Protocolo que nasce com cada unidade (I7 do PR #35): 1.200 + 40; no organograma, + o
+    // Protocolo do Corporativo.
+    await expect(page.locator("[data-caminho^='AAIM/U']")).toHaveCount(1240);
+    await expect(page.getByTestId("organograma").locator("[data-org]")).toHaveCount(1241);
 
     await menu.click();
     await page.locator('[data-entidade-menu="FAUR"]').click();

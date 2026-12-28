@@ -21,13 +21,14 @@ export type EntidadeFunil = {
   criado_em: string;
   /** Caixa máxima do Corporativo (nula = Diretoria Executiva). */
   caixa_maxima_id: string | null;
-  /** Caixa do protocolo central (entrada simulada); nula = Diretoria Executiva. */
+  /** Caixa do protocolo central: nasce com a entidade ("Protocolo"); vazia, sobe para a Diretoria Executiva. */
   caixa_protocolo_id: string | null;
 };
 /** `vencida`: decidido no servidor ao carregar (leitura pendente com o prazo já vencido). */
 export type ImportacaoFunil = { id: string; unidade_id: string | null; criar_unidade: boolean; situacao: string; criado_em: string; prazo: string | null; vencida: boolean };
 /** caixa_maxima_id: caixa máxima da unidade (nula = Diretoria Executiva). */
-export type UnidadeFunil = { id: string; sigla: string; nome: string; ativa: boolean; caixa_maxima_id: string | null };
+/** caixa_protocolo_id: o Protocolo que nasce com a unidade (fica no topo, ao lado da Diretoria). */
+export type UnidadeFunil = { id: string; sigla: string; nome: string; ativa: boolean; caixa_maxima_id: string | null; caixa_protocolo_id: string | null };
 /** Pessoas por caixa, contadas pelo banco (public.recebimento_das_caixas; na implantação, simulado). */
 export type ContagemCaixa = { cadastradas: number; habilitadas: number };
 export type AreaFunil = {
@@ -98,7 +99,7 @@ export async function carregarImplantacao(id: string) {
       supabase.rpc("painel_implantacao", { p_entidade: id }),
       supabase.rpc("resumo_implantacao", { p_entidade: id }).maybeSingle(),
       todasAsLinhas<UnidadeFunil>((de, ate) =>
-        supabase.from("unidade").select("id, sigla, nome, ativa, caixa_maxima_id").eq("entidade_id", id).order("sigla").order("id").range(de, ate),
+        supabase.from("unidade").select("id, sigla, nome, ativa, caixa_maxima_id, caixa_protocolo_id").eq("entidade_id", id).order("sigla").order("id").range(de, ate),
       ),
       todasAsLinhas<AreaFunil>((de, ate) =>
         supabase

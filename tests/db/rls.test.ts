@@ -72,7 +72,7 @@ describe("isolamento entre entidades", () => {
       expect(await coluna("select sigla from entidade")).toEqual(["HMTJ"]);
       expect(await coluna("select sigla from unidade")).toEqual(["HCRI", "HEAL", "UPAS"]);
       const caminhos = await coluna("select caminho from vw_area");
-      expect(caminhos).toHaveLength(12);
+      expect(caminhos).toHaveLength(16); // + 4 Protocolos (Corporativo, HEAL, HCRI, UPAS: I7 do PR #35)
       expect(caminhos.every((x) => x.startsWith("HMTJ/"))).toBe(true);
       expect(await coluna("select sigla from orgao_externo")).not.toContain("SMS/CONT");
     });
@@ -136,7 +136,7 @@ describe("monitor da Liame", () => {
       const caminhos = await coluna("select caminho from vw_area");
       expect(caminhos).toContain("HMTJ/DIREX"); // nível da entidade
       expect(caminhos.some((x) => x.startsWith("HMTJ/UPAS/"))).toBe(false);
-      expect(caminhos).toHaveLength(11);
+      expect(caminhos).toHaveLength(14); // + Protocolos do Corporativo, da HEAL e do HCRI (I7 do PR #35)
       const { rows } = await c.query("select unidade_id from monitor_unidade order by unidade_id");
       expect(rows.map((r) => r.unidade_id)).toEqual([ID.unidade.HEAL, ID.unidade.HCRI]);
     });
@@ -200,7 +200,7 @@ describe("papéis dentro da entidade", () => {
 
   it("usuário de área lê a estrutura mas não cria área", async () => {
     await como(c, ID.usuario.juliana, async () => {
-      expect((await c.query("select id from vw_area")).rowCount).toBe(12);
+      expect((await c.query("select id from vw_area")).rowCount).toBe(16); // + 4 Protocolos (I7 do PR #35)
       await expect(
         tenta(
           "insert into area (entidade_id, unidade_id, sigla, nome) values ($1, $2, 'NOVA', 'Nova área')",

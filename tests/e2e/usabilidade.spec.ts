@@ -8,7 +8,7 @@ test.skip(!process.env.E2E_SUPABASE, "requer Supabase local em execução (npx s
 
 const SENHA = "LiameDemo2026"; // senha FICTÍCIA do seed local
 const HEAL = "20000000-0000-4000-8000-000000000001";
-const MARTA_DIREX = "60000000-0000-4000-8000-000000000008"; // protocolo: inicia pelo ofício da Entrada
+const CARLOS_DIR = "60000000-0000-4000-8000-000000000002"; // Diretoria da HEAL: confere o ofício da HEAL (Protocolo da HEAL vazio)
 const METAS = "Relatório de metas quantitativas do 3º trimestre";
 const sufixo = Date.now() % 100000;
 
@@ -77,10 +77,11 @@ test.describe.serial("processo do dia a dia: busca por número, assumir e devolv
   let nup = "";
 
   test("Iniciar pelo ofício da Entrada: prazo sem valor padrão; data fixa já vencida (depois do recebimento) nasce vencida", async ({ page }) => {
-    // O protocolo (Marta na DIREX) inicia a partir do ofício fictício recebido há 10 dias, para a GEMOD.
+    // O ofício fictício para a HEAL, recebido há 10 dias, vai ao Protocolo da HEAL; sem ninguém lá,
+    // a Diretoria da HEAL (Carlos) confere e inicia para a GEMOD (I7 do PR #35).
     const mensagem = await mensagemNaEntrada({ assunto, unidade: HEAL, numero: "Ofício nº 2.184/2026", diasAtras: 10 });
-    await entrar(page, "marta@hmtj.liame.test");
-    await page.goto(`/processos/novo?mensagem=${mensagem}&como=${MARTA_DIREX}`);
+    await entrar(page, "carlos@hmtj.liame.test");
+    await page.goto(`/processos/novo?mensagem=${mensagem}&como=${CARLOS_DIR}`);
     await page.getByLabel("Dias corridos").check();
     await expect(page.getByLabel("Prazo em dias")).toHaveValue("");
     await expect(page.getByTestId("orientacao-dados-pessoais")).toContainText("Não escreva neles nome, CPF");

@@ -613,11 +613,18 @@ describe("painel das caixas sem ninguém (seção 6)", () => {
       await esvaziar(A.HEAL_GEFIN); // MANUTENCAO aberta e devendo retorno à DIR
       await quem(U.marta);
       const p = (await c.query("select public.painel_caixas($1) as p", [HMTJ])).rows[0].p;
-      expect(p.caixas).toEqual([expect.objectContaining({
+      // Os Protocolos que nasceram sozinhos (I7 do PR #35) também aparecem, sem nada parado neles.
+      type Caixa = { area: { nome: string }; providencias: number; ciencia: number; para_devolver: number; aguardando_retorno: number };
+      const semProtocolo = (lista: Caixa[]) => {
+        const protocolos = lista.filter((x) => x.area.nome === "Protocolo");
+        expect(protocolos.every((x) => x.providencias + x.ciencia + x.para_devolver + x.aguardando_retorno === 0)).toBe(true);
+        return lista.filter((x) => x.area.nome !== "Protocolo");
+      };
+      expect(semProtocolo(p.caixas)).toEqual([expect.objectContaining({
         area: expect.objectContaining({ id: A.HEAL_GEFIN }), providencias: 1, ciencia: 0, para_devolver: 1, aguardando_retorno: 0,
       })]);
       await quem(U.bianca);
-      expect((await c.query("select public.painel_caixas($1) as p", [HMTJ])).rows[0].p.caixas).toHaveLength(1);
+      expect(semProtocolo((await c.query("select public.painel_caixas($1) as p", [HMTJ])).rows[0].p.caixas)).toHaveLength(1);
       await quem(U.juliana);
       expect((await c.query("select public.painel_caixas($1) as p", [HMTJ])).rows[0].p).toBeNull();
       // A equipe Liame não vê processos dos clientes (B1), nem com o segundo fator.
@@ -832,7 +839,8 @@ describe("concorrência com duas sessões: competência de resposta e organogram
                      or depois->>'area_id' = any ($1::text[]) or antes->>'area_id' = any ($1::text[])`, [criado.areas, criado.unidade]);
     await adm.query("update unidade set caixa_maxima_id = null where id = $1", [criado.unidade]);
     await adm.query("update area set ligada_a_id = null where id = any ($1::uuid[])", [criado.areas]);
-    await adm.query("delete from area where id = any ($1::uuid[])", [criado.areas]);
+    // Inclui o Protocolo que nasce com a Unidade (I7 do PR #35).
+    await adm.query("delete from area where id = any ($1::uuid[]) or unidade_id = $2", [criado.areas, criado.unidade]);
     await adm.query("delete from unidade where id = $1", [criado.unidade]);
     await adm.query("commit");
   });

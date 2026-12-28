@@ -91,6 +91,20 @@ async function gravar(servico: SupabaseClient, tentativa: string, r: Resultado) 
 
 /** Proposta fixa do modo simulado (testes): nenhum documento sai do ambiente. */
 function propostaSimulada(destino: Destino): Proposta {
+  if (destino === "ente") {
+    return {
+      titulo: "Organograma de ente de teste",
+      unidade_sugerida: null,
+      caixas: [
+        { ref: "c1", nome: "Gabinete do Secretário", sigla_sugerida: "GABT", ligada_a_ref: null, e_diretoria_sugerida: false, conferir: false, motivo: "" },
+        { ref: "c2", nome: "Superintendência de Testes", sigla_sugerida: "SUPT", ligada_a_ref: "c1", e_diretoria_sugerida: false, conferir: false, motivo: "" },
+        { ref: "c3", nome: "Coordenação de Ensaios", sigla_sugerida: "COENS", ligada_a_ref: "c2", e_diretoria_sugerida: false, conferir: true, motivo: "Ligação pouco nítida." },
+      ],
+      ligacoes_consultivas: [],
+      cargos: [],
+      observacoes: ["Documento de teste."],
+    };
+  }
   return {
     titulo: "Organograma de teste",
     unidade_sugerida: destino === "nova_unidade" ? { nome: "Hospital de Teste Importado", sigla: "HTI" } : null,

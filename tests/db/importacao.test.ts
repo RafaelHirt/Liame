@@ -362,7 +362,7 @@ describe("leitura", () => {
       expect(ini).toMatchObject({ ok: true, modelo: "claude-opus-5-6", max_tokens: 32000, destino: "unidade", ambiente: "homologacao" });
       expect(ini.arquivos).toHaveLength(1);
       expect(ini.arquivos[0].caminho).toMatch(new RegExp(`^${ent}/${id}/`));
-      expect(ini.siglas).toEqual(["DIR", "GEFIN"]);
+      expect(ini.siglas).toEqual(["DIR", "GEFIN", "PROTOCOLO"]); // + o Protocolo da Unidade (I7 do PR #35)
       expect(await iniciar(id)).toMatchObject({ ok: false, erro: "importacao_lendo" });
       expect(await r("public.descartar_importacao($1)", [id])).toMatchObject({ ok: false, erro: "importacao_situacao" });
       expect(await registrar(ini.tentativa, PROPOSTA)).toEqual({ ok: true });
@@ -523,7 +523,7 @@ describe("aplicação", () => {
         { ref: "c9", nome: "Gerência Financeira Nova", sigla: "GEFIN", diretoria: false, usar_existente: null, ligada_a_ref: "c2", ligada_a_id: null },
       ]);
       expect(await aplicar(id, comGefin)).toEqual({ ok: false, conflitos: [{ ref: "c9", motivo: "sigla_existe" }] });
-      expect(await q("select sigla from area where unidade_id = $1 order by sigla", [un])).toEqual([{ sigla: "DIR" }, { sigla: "GEFIN" }]);
+      expect(await q("select sigla from area where unidade_id = $1 order by sigla", [un])).toEqual([{ sigla: "DIR" }, { sigla: "GEFIN" }, { sigla: "PROTOCOLO" }]);
       const usar = itensUnidade([
         { ref: "c9", nome: "Gerência Financeira Nova", sigla: "GEFIN", diretoria: false, usar_existente: gefin.id, ligada_a_ref: null, ligada_a_id: null },
         { ref: "c10", nome: "Contabilidade", sigla: "CONT", diretoria: false, usar_existente: null, ligada_a_ref: "c9", ligada_a_id: null },
@@ -831,6 +831,109 @@ describe("portal da transparência", () => {
       expect((await um("select portal_transparencia from entidade where id = $1", [ent])).portal_transparencia).toBe("https://transparencia.example/org");
       await quem(OUTRO);
       expect(await r("public.salvar_portal_transparencia($1, null)", [ent])).toMatchObject({ ok: false });
+    });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// I3 da auditoria do PR #35: organograma do ente público lido pela mesma importação com IA.
+describe("organograma do ente público (I3 do PR #35)", () => {
+  const PROPOSTA_ENTE = {
+    titulo: "Organograma do ente (fictício)",
+    unidade_sugerida: null,
+    caixas: [
+      { ref: "c1", nome: "Gabinete", sigla_sugerida: "GABX", ligada_a_ref: null, e_diretoria_sugerida: false, conferir: false, motivo: "" },
+      { ref: "c2", nome: "Superintendência fictícia", sigla_sugerida: "SUPX", ligada_a_ref: "c1", e_diretoria_sugerida: false, conferir: false, motivo: "" },
+    ],
+    ligacoes_consultivas: [],
+    cargos: [],
+    observacoes: [],
+  };
+
+  async function enteComLeitura(quem: Quem) {
+    await quem(EQUIPE, "aal2");
+    const ente = (await um("select public.salvar_ente(null, 'ENTX', 'Ente fictício de importação') as id")).id as string;
+    const id = (await r("public.criar_importacao_ente($1)", [ente])).id as string;
+    const a = await r("public.adicionar_arquivo($1, 'organograma', 'organograma.pdf', 'application/pdf', 1000, $2)", [id, SHA(77)]);
+    expect(a.caminho).toMatch(new RegExp(`^ente-${ente}/${id}/`));
+    await armazenar(id);
+    await verificar(id);
+    expect(await r("public.confirmar_envio($1)", [id])).toMatchObject({ ok: true });
+    return { ente, id };
+  }
+
+  it("mesma infraestrutura: verificação, leitura com destino 'ente', registro 'Liame (IA)'; nada gravado até aplicar", async () => {
+    await cenario(async (quem) => {
+      const { ente, id } = await enteComLeitura(quem);
+      await dono("insert into ente_setor (ente_id, sigla, nome) values ($1, 'OUVX', 'Ouvidoria fictícia')", [ente]);
+      const ini = await iniciar(id);
+      expect(ini).toMatchObject({ ok: true, destino: "ente", siglas: ["OUVX"] });
+      expect(await registrar(ini.tentativa, PROPOSTA_ENTE)).toEqual({ ok: true });
+      const reg = await dono("select autor_tipo from registro_administrativo where operacao = 'importacao.leitura' and alvo_id = $1", [id]);
+      expect(reg).toEqual([{ autor_tipo: "ia" }]);
+      // A IA só propôs: o cadastro do ente não mudou.
+      expect((await dono("select count(*)::int as n from ente_setor where ente_id = $1", [ente]))[0]!.n).toBe(1);
+
+      // A equipe confere e aplica a lista (que pode ter corrigido): mesma gravação do Colar.
+      const lista = [{ sigla: "GABX", nome: "Gabinete", superior: null }, { sigla: "SUPX", nome: "Superintendência corrigida", superior: "GABX" }];
+      expect(await r("public.aplicar_importacao_ente($1, $2::jsonb)", [id, JSON.stringify(lista)])).toEqual({ ok: true, novos: 2, atualizados: 0 });
+      const setores = await dono("select s.sigla, s.nome, p.sigla as sup from ente_setor s left join ente_setor p on p.id = s.superior_id where s.ente_id = $1 order by s.sigla", [ente]);
+      expect(setores).toEqual([
+        { sigla: "GABX", nome: "Gabinete", sup: null },
+        { sigla: "OUVX", nome: "Ouvidoria fictícia", sup: null },
+        { sigla: "SUPX", nome: "Superintendência corrigida", sup: "GABX" },
+      ]);
+      expect(await um("select situacao, aplicado_por from importacao where id = $1", [id])).toEqual({ situacao: "aplicada", aplicado_por: EQUIPE });
+      // Aplicar de novo: a importação já foi aplicada.
+      expect(await r("public.aplicar_importacao_ente($1, $2::jsonb)", [id, JSON.stringify(lista)])).toMatchObject({ ok: false, erro: "importacao_situacao" });
+    });
+  });
+
+  it("só a equipe Liame: administração de entidade não cria, não vê, não aplica; sem segundo fator, também não", async () => {
+    await cenario(async (quem) => {
+      const { ente, id } = await enteComLeitura(quem);
+      const ini = await iniciar(id);
+      await registrar(ini.tentativa, PROPOSTA_ENTE);
+      for (const [usuario, aal] of [[OUTRO, "aal1"], [EQUIPE, "aal1"]] as const) {
+        await quem(usuario, aal);
+        expect(await r("public.criar_importacao_ente($1)", [ente])).toMatchObject({ ok: false, erro: "sem_permissao" });
+        expect(await q("select id from importacao where id = $1", [id])).toEqual([]);
+        expect(await r("public.aplicar_importacao_ente($1, '[]'::jsonb)", [id])).toMatchObject({ ok: false, erro: "sem_permissao" });
+        expect(await r("public.iniciar_leitura($1)", [id])).toMatchObject({ ok: false, erro: "sem_permissao" });
+      }
+    });
+  });
+
+  it("a aplicação das entidades (caixas e cargos) não serve para ente; o conjunto de outro destino não é reaproveitado", async () => {
+    await cenario(async (quem) => {
+      const { ente, id } = await enteComLeitura(quem);
+      const ini = await iniciar(id);
+      await registrar(ini.tentativa, PROPOSTA_ENTE);
+      expect(await aplicar(id, { caixas: [], cargos: [] })).toMatchObject({ ok: false });
+      expect((await um("select situacao from importacao where id = $1", [id])).situacao).toBe("proposta");
+      // Mesmo arquivo para outro ente: não oferece a leitura do primeiro (conjunto inclui o destino).
+      const outro = (await um("select public.salvar_ente(null, 'ENTY', 'Outro ente fictício') as id")).id as string;
+      const id2 = (await r("public.criar_importacao_ente($1)", [outro])).id as string;
+      await r("public.adicionar_arquivo($1, 'organograma', 'organograma.pdf', 'application/pdf', 1000, $2)", [id2, SHA(77)]);
+      await armazenar(id2);
+      await verificar(id2);
+      expect(await r("public.confirmar_envio($1)", [id2])).toEqual({ ok: true, anterior: null });
+      // Para o mesmo ente, oferece.
+      const id3 = (await r("public.criar_importacao_ente($1)", [ente])).id as string;
+      await r("public.adicionar_arquivo($1, 'organograma', 'organograma.pdf', 'application/pdf', 1000, $2)", [id3, SHA(77)]);
+      await armazenar(id3);
+      await verificar(id3);
+      expect(await r("public.confirmar_envio($1)", [id3])).toEqual({ ok: true, anterior: id });
+    });
+  });
+
+  it("cota diária das leituras de um ente e teto mensal comum", async () => {
+    await cenario(async (quem) => {
+      await dono("update plataforma_config set ia_leituras_dia = 1");
+      const { id } = await enteComLeitura(quem);
+      const t1 = await iniciar(id);
+      await registrar(t1.tentativa, PROPOSTA_ENTE);
+      expect(await iniciar(id)).toEqual({ ok: false, erro: "importacao_cota_diaria" });
     });
   });
 });

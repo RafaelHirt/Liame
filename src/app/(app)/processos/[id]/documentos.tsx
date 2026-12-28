@@ -50,6 +50,8 @@ export function DocumentosDoProcesso(props: {
   minutas: RascunhoItem[];
   podeIncluir: boolean;
   setores: Opcao[];
+  /** A lista de setores do ente ou de quem pode assinar não carregou (diferente de lista vazia). */
+  falhaListas?: boolean;
   areas: Opcao[];
   pessoas: Pessoa[];
   documentos: DocumentoConsulta[];
@@ -82,6 +84,11 @@ export function DocumentosDoProcesso(props: {
       {aviso && (
         <p role={aviso.ok ? "status" : "alert"} className={`mb-3 text-sm ${aviso.ok ? "text-marca" : "text-perigo"}`} data-testid="aviso-documentos">
           {aviso.texto}
+        </p>
+      )}
+      {props.falhaListas && (
+        <p role="alert" className="mb-3 text-sm text-perigo" data-testid="falha-listas">
+          Não foi possível carregar a lista de setores do ente ou de quem pode assinar. Recarregue a página.
         </p>
       )}
       {props.minutas.length > 0 && (

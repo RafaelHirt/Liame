@@ -143,6 +143,7 @@ const POR_MOTIVO: Record<string, string> = {
   tema_sem_codigo: "Não achei um código livre para esse nome: escreva um código.",
   // Fase 2.5i · importação com IA.
   importacao_arquivo_invalido: "Envie PDF, PNG, JPG ou WEBP.",
+  importacao_situacao: "Esta importação não pode ser aplicada agora. Recarregue a página.",
   importacao_arquivo_grande: "Cada arquivo pode ter até 20 MB.",
   importacao_muitos_arquivos: "Até 5 arquivos por importação.",
   importacao_total_grande: "Até 32 MB por importação, somando os arquivos.",

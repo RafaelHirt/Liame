@@ -1,3 +1,4 @@
+import { todasAsLinhas } from "@/lib/paginacao";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -33,12 +34,25 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
   await obterSessaoLiame();
   const b = await busca;
   const supabase = await criarClienteServidor();
-  const { data } = await supabase.from("ente_publico").select("id, sigla, nome, ativo").order("sigla");
-  const entes = (data ?? []) as Ente[];
+  // Listas inteiras, página a página (o PostgREST corta em 1.000); falha (null) aparece como aviso.
+  const lidos = await todasAsLinhas<Ente>((de, ate) =>
+    supabase.from("ente_publico").select("id, sigla, nome, ativo").order("sigla").order("id").range(de, ate),
+  ).catch(() => null);
+  const entes = lidos ?? [];
   const escolhido = entes.find((e) => e.id === b.ente) ?? entes[0] ?? null;
-  const setores = escolhido
-    ? (((await supabase.from("ente_setor").select("id, sigla, nome, superior_id, ativo").eq("ente_id", escolhido.id).eq("ativo", true)).data ?? []) as Setor[])
+  const lidosSetores = escolhido
+    ? await todasAsLinhas<Setor>((de, ate) =>
+        supabase
+          .from("ente_setor")
+          .select("id, sigla, nome, superior_id, ativo")
+          .eq("ente_id", escolhido.id)
+          .eq("ativo", true)
+          .order("id")
+          .range(de, ate),
+      ).catch(() => null)
     : [];
+  const setores = lidosSetores ?? [];
+  const falha = lidos === null || lidosSetores === null;
 
   return (
     <>
@@ -47,6 +61,11 @@ async function Conteudo({ busca }: { busca: Promise<Record<string, string | stri
         titulo="Entes públicos"
         descricao="Órgãos para quem as unidades enviam ofícios. O organograma de cada ente vira a lista do “Para” do ofício nas unidades vinculadas a ele."
       />
+      {falha && (
+        <p role="alert" className="mb-4 text-sm text-perigo">
+          Não foi possível carregar a lista completa. Recarregue a página.
+        </p>
+      )}
       <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
         <div className="space-y-6">
           <Cartao titulo="Entes">

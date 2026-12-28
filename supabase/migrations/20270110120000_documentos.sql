@@ -220,6 +220,14 @@ create index rascunho_processo_area on public.rascunho (processo_id, area_id);
 comment on column public.rascunho.situacao is
   'Minuta (edita), Aguardando assinatura ou Assinado (não edita; cancelar a assinatura volta a Minuta). Enviada, vira documento.';
 
+-- Documento enviado guarda o Assunto inteiro e o Para como foi assinado (I1, S3): mudanças depois
+-- no cadastro do ente, do setor ou das áreas não mudam o que foi enviado. O título leva o Assunto
+-- inteiro (até 200) depois do número; a tela limita só a apresentação.
+alter table public.documento add column assunto text check (assunto is null or char_length(btrim(assunto)) between 1 and 200);
+alter table public.documento add column destino jsonb;
+alter table public.documento drop constraint documento_titulo_check;
+alter table public.documento add constraint documento_titulo_check check (char_length(btrim(titulo)) between 2 and 260);
+
 -- Assinaturas: pedidas, feitas ou canceladas. Ficam mesmo depois do envio (com o documento) e
 -- guardam o conteúdo assinado, para nada se perder quando a assinatura é cancelada.
 create table public.assinatura (
@@ -240,6 +248,9 @@ create table public.assinatura (
   versao_assinada integer,
   conteudo_assinado jsonb,
   texto_assinado text,
+  -- Retrato do que foi assinado além do texto (I1): Assunto e Para como estavam (nomes inclusive).
+  assunto_assinado text,
+  destino_assinado jsonb,
   foreign key (processo_id, entidade_id) references public.processo (id, entidade_id),
   foreign key (documento_id, entidade_id) references public.documento (id, entidade_id)
 );
@@ -274,17 +285,46 @@ select privado.auditar_em_teste('public.acesso_minuta');
 create trigger acesso_minuta_sem_apagar before delete on public.acesso_minuta
   for each row execute function privado.impede_alteracao();
 
--- Senha digitada há pouco: a sessão desta chamada foi aberta com senha há até 5 minutos. O app
--- abre essa sessão só para assinar (pedindo a senha de novo) e a encerra em seguida.
-create function privado.senha_recente() returns boolean
+-- Confirmação da senha para assinar (P4), de uso único. O app pede a confirmação com a sessão em
+-- uso (preparar_assinatura: guarda só o hash do código, ligado à pessoa, ao perfil, à minuta e à
+-- versão), pede a senha, abre uma sessão NOVA só para assinar e assina com o código. A assinatura
+-- exige: código válido e não usado, até 5 minutos, mesma pessoa/perfil/minuta/versão, sessão
+-- diferente da que pediu e senha digitada depois do pedido. Uma sessão antiga ou a mesma sessão
+-- do login não assinam sozinhas; o código não serve duas vezes.
+create table public.confirmacao_assinatura (
+  id uuid primary key default gen_random_uuid(),
+  entidade_id uuid not null references public.entidade (id),
+  user_id uuid not null references auth.users (id),
+  perfil_id uuid not null references public.perfil (id),
+  rascunho_id uuid not null,
+  versao integer not null,
+  codigo_hash text not null unique,
+  sessao_pedido uuid,
+  criada_em timestamptz not null default now(),
+  usada_em timestamptz,
+  sessao_uso uuid
+);
+create index confirmacao_assinatura_rascunho on public.confirmacao_assinatura (rascunho_id);
+alter table public.confirmacao_assinatura enable row level security;
+revoke all on public.confirmacao_assinatura from anon, authenticated;
+comment on table public.confirmacao_assinatura is
+  'Confirmação de senha de uso único para assinar (P4). Guarda só o hash do código; nunca a senha.';
+select privado.auditar_em_teste('public.confirmacao_assinatura');
+
+-- Sessão e momento da senha desta chamada (claims do token do Supabase Auth).
+create function privado.sessao_atual() returns uuid
 language sql stable set search_path = '' as $$
-  select coalesce((
-    select max((a ->> 'timestamp')::bigint)
-      from jsonb_array_elements(coalesce(auth.jwt() -> 'amr', '[]'::jsonb)) a
-     where a ->> 'method' = 'password' and (a ->> 'timestamp') ~ '^[0-9]{1,12}$'
-  ) >= extract(epoch from now())::bigint - 300, false)
+  select case when (auth.jwt() ->> 'session_id') ~ '^[0-9a-f-]{36}$' then (auth.jwt() ->> 'session_id')::uuid end
 $$;
-revoke all on function privado.senha_recente() from public;
+revoke all on function privado.sessao_atual() from public;
+
+create function privado.senha_digitada_em() returns timestamptz
+language sql stable set search_path = '' as $$
+  select to_timestamp(max((a ->> 'timestamp')::bigint))
+    from jsonb_array_elements(coalesce(auth.jwt() -> 'amr', '[]'::jsonb)) a
+   where a ->> 'method' = 'password' and (a ->> 'timestamp') ~ '^[0-9]{1,12}$'
+$$;
+revoke all on function privado.senha_digitada_em() from public;
 
 -- Minuta da área para alterar: por id, na área e no processo, na versão vista e ainda Minuta.
 -- Sem id, não há minuta a conferir (agora uma área tem várias minutas do mesmo tipo).
@@ -394,7 +434,7 @@ begin
      set assunto = nullif(btrim(coalesce(p_assunto, '')), ''),
          para_setor_id = p_para_setor,
          para_areas = case when coalesce(cardinality(p_para_areas), 0) = 0 then null
-                           else (select array_agg(distinct x) from unnest(p_para_areas) x) end
+                           else (select array_agg(distinct x order by x) from unnest(p_para_areas) x) end
    where id = p_rascunho;
 end $$;
 revoke all on function privado.gravar_dados_minuta(uuid, text, uuid, uuid[]) from public;
@@ -435,8 +475,16 @@ begin
        and r.operacao = any(p_pendentes) and r.atualizado_por = v_perfil.user_id
      order by r.atualizado_em desc limit 1;
   end if;
+  -- Gravação perdida que já entrou: só conta se o documento INTEIRO é igual (texto e, quando esta
+  -- gravação leva Assunto e Para, também eles); senão segue o controle de versão normal (B3).
   if v_atual.id is not null and (v_atual.id is distinct from p_rascunho or v_atual.versao is distinct from p_versao)
-     and v_atual.conteudo = p_conteudo and v_atual.atualizado_por = v_perfil.user_id then
+     and v_atual.conteudo = p_conteudo and v_atual.atualizado_por = v_perfil.user_id
+     and (not p_com_dados or (
+           v_atual.assunto is not distinct from nullif(btrim(coalesce(p_assunto, '')), '')
+       and v_atual.para_setor_id is not distinct from p_para_setor
+       and v_atual.para_areas is not distinct from (
+             case when coalesce(cardinality(p_para_areas), 0) = 0 then null
+                  else (select array_agg(distinct x order by x) from unnest(p_para_areas) x) end))) then
     perform privado.processo_para_agir(v_perfil, p_processo);
     if (privado.linha_aberta(p_processo, v_perfil.area_id)).processo_id is null then
       raise exception 'O processo não está aberto na sua área' using errcode = 'check_violation', hint = 'nao_aberto_na_area';
@@ -459,6 +507,35 @@ begin
 end $$;
 revoke all on function public.salvar_minuta_formatada(uuid, uuid, public.documento_tipo, jsonb, uuid, integer, uuid, uuid, uuid[], boolean, text, uuid, uuid[]) from public, anon;
 grant execute on function public.salvar_minuta_formatada(uuid, uuid, public.documento_tipo, jsonb, uuid, integer, uuid, uuid, uuid[], boolean, text, uuid, uuid[]) to authenticated;
+
+-- Excluir a minuta (B4): só a área autora, na versão vista, e só enquanto é Minuta. Assinada ou
+-- aguardando assinatura não se exclui: cancela-se a assinatura antes (as assinaturas ficam no
+-- histórico). Travas na ordem única: processo, depois a minuta.
+create or replace function public.excluir_rascunho(p_perfil uuid, p_rascunho uuid, p_versao integer) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_perfil public.perfil;
+  v_rasc public.rascunho;
+begin
+  v_perfil := privado.perfil_atuante(p_perfil);
+  select * into v_rasc from public.rascunho r where r.id = p_rascunho;
+  if v_rasc.id is not null and v_rasc.area_id is distinct from v_perfil.area_id then
+    raise exception 'Rascunho não encontrado' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
+  end if;
+  if v_rasc.id is not null then
+    perform privado.processo_para_agir(v_perfil, v_rasc.processo_id);
+    select * into v_rasc from public.rascunho where id = p_rascunho for update;
+  end if;
+  if v_rasc.id is null or v_rasc.versao is distinct from p_versao then
+    raise exception 'A minuta foi alterada ou excluída por outra pessoa da área' using errcode = 'check_violation', hint = 'minuta_alterada';
+  end if;
+  if v_rasc.situacao <> 'minuta' then
+    raise exception 'A minuta está em assinatura: cancele a assinatura antes de excluir'
+      using errcode = 'check_violation', hint = 'minuta_em_assinatura';
+  end if;
+  delete from public.rascunho where id = v_rasc.id;
+  perform privado.registrar_andamento(v_perfil, v_rasc.processo_id, 'rascunho_excluido', jsonb_build_object('tipo', v_rasc.tipo));
+end $$;
 
 -- Assinaturas de uma minuta, para a tela (nome, cargo, quando).
 create function privado.assinaturas_da_minuta(p_rascunho uuid) returns jsonb
@@ -497,25 +574,58 @@ revoke all on function public.minutas(uuid, uuid) from public, anon;
 grant execute on function public.minutas(uuid, uuid) to authenticated;
 
 -- A minuta da minha área, na versão vista, para agir sobre ela (assinatura e envio).
+-- Ordem única de travas (como no resto do banco): primeiro o processo, depois a minuta, relida
+-- com trava; assim salvar, assinar, pedir, cancelar, excluir e enviar não se travam em ordem inversa.
 create function privado.minuta_da_area(p_perfil public.perfil, p_rascunho uuid, p_versao integer) returns public.rascunho
 language plpgsql security definer set search_path = '' as $$
 declare
   v public.rascunho;
+  v_proc uuid;
 begin
+  select r.processo_id into v_proc from public.rascunho r where r.id = p_rascunho and r.area_id = p_perfil.area_id;
+  if v_proc is null then
+    raise exception 'Minuta não encontrada' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
+  end if;
+  perform privado.processo_para_agir(p_perfil, v_proc);
   select * into v from public.rascunho where id = p_rascunho for update;
   if v.id is null or v.area_id is distinct from p_perfil.area_id then
-    raise exception 'Minuta não encontrada' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
+    raise exception 'A minuta foi alterada ou excluída por outra pessoa da área' using errcode = 'check_violation', hint = 'minuta_alterada';
   end if;
   if v.versao is distinct from p_versao then
     raise exception 'A minuta foi alterada por outra pessoa da área' using errcode = 'check_violation', hint = 'minuta_alterada';
   end if;
-  perform privado.processo_para_agir(p_perfil, v.processo_id);
   if (privado.linha_aberta(v.processo_id, p_perfil.area_id)).processo_id is null then
     raise exception 'O processo não está aberto na sua área' using errcode = 'check_violation', hint = 'nao_aberto_na_area';
   end if;
   return v;
 end $$;
 revoke all on function privado.minuta_da_area(public.perfil, uuid, integer) from public;
+
+-- Pedido de assinatura que ainda vale para esta pessoa: mesma pessoa, mesmo perfil, perfil vigente
+-- e a MESMA lotação de quando foi pedido (B2). Quem mudou de área não assina pela área anterior;
+-- assinaturas feitas antes da mudança continuam valendo.
+create function privado.pedido_vale(a public.assinatura, p public.perfil) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select a.perfil_id = p.id and a.user_id = p.user_id and a.entidade_id = p.entidade_id
+     and a.area_id is not distinct from p.area_id and p.area_id is not null
+     and coalesce(privado.perfil_vigente(p, 'operacao'), false)
+$$;
+revoke all on function privado.pedido_vale(public.assinatura, public.perfil) from public;
+
+-- Para da minuta como está agora, com os nomes (retrato para a assinatura e o documento).
+create function privado.destino_da_minuta(v public.rascunho) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select case
+    when v.tipo = 'despacho' then jsonb_build_object('tipo', 'areas', 'areas',
+      coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'caminho', a.caminho) order by a.caminho)
+                  from public.vw_area a where a.id = any(v.para_areas)), '[]'::jsonb))
+    when v.para_setor_id is not null then (
+      select jsonb_build_object('tipo', 'setor', 'setor_id', s.id, 'ente_id', e.id, 'ente', e.sigla,
+                                'setor', s.sigla, 'nome', s.nome)
+        from public.ente_setor s join public.ente_publico e on e.id = s.ente_id where s.id = v.para_setor_id)
+  end
+$$;
+revoke all on function privado.destino_da_minuta(public.rascunho) from public;
 
 -- Antes de assinar: Assunto e Para preenchidos (a tela mostra o que falta).
 create function privado.exige_dados_para_assinar(v public.rascunho) returns void
@@ -591,19 +701,79 @@ end $$;
 revoke all on function public.pedir_assinaturas(uuid, uuid, integer, uuid[]) from public, anon;
 grant execute on function public.pedir_assinaturas(uuid, uuid, integer, uuid[]) to authenticated;
 
--- Assinar: com a senha digitada há pouco (sessão aberta com senha há até 5 minutos).
--- Minuta da minha área: "Eu assino agora". Aguardando: assina quem foi chamado.
-create function public.assinar_minuta(p_perfil uuid, p_rascunho uuid, p_versao integer) returns jsonb
+-- Pedir a confirmação para assinar (B1): com a sessão em uso, antes de digitar a senha. Devolve um
+-- código de uso único (o banco guarda só o hash), válido por 5 minutos, para esta minuta e versão.
+create function public.preparar_assinatura(p_perfil uuid, p_rascunho uuid, p_versao integer) returns text
 language plpgsql security definer set search_path = '' as $$
 declare
   v_perfil public.perfil;
   v public.rascunho;
-  v_assinatura uuid;
+  v_codigo text;
 begin
   v_perfil := privado.perfil_atuante(p_perfil);
-  if not privado.senha_recente() then
+  select * into v from public.rascunho where id = p_rascunho;
+  if v.id is null or v.entidade_id <> v_perfil.entidade_id
+     or not (v.area_id = v_perfil.area_id
+             or exists (select 1 from public.assinatura a where a.rascunho_id = v.id and a.assinada_em is null
+                          and a.cancelada_em is null and privado.pedido_vale(a, v_perfil))) then
+    raise exception 'Minuta não encontrada' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
+  end if;
+  if v.versao is distinct from p_versao then
+    raise exception 'A minuta mudou' using errcode = 'check_violation', hint = 'minuta_alterada';
+  end if;
+  v_codigo := encode(extensions.gen_random_bytes(32), 'hex');
+  insert into public.confirmacao_assinatura (entidade_id, user_id, perfil_id, rascunho_id, versao, codigo_hash, sessao_pedido)
+  values (v.entidade_id, v_perfil.user_id, v_perfil.id, v.id, p_versao,
+          encode(sha256(convert_to(v_codigo, 'UTF8')), 'hex'), privado.sessao_atual());
+  return v_codigo;
+end $$;
+revoke all on function public.preparar_assinatura(uuid, uuid, integer) from public, anon;
+grant execute on function public.preparar_assinatura(uuid, uuid, integer) to authenticated;
+
+-- Usa a confirmação: pessoa, perfil, minuta e versão iguais; até 5 minutos; não usada; sessão nova
+-- (diferente da que pediu) com a senha digitada depois do pedido. Marca como usada na hora.
+create function privado.usar_confirmacao(p_perfil public.perfil, p_rascunho uuid, p_versao integer, p_codigo text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  c public.confirmacao_assinatura;
+  v_sessao uuid := privado.sessao_atual();
+  v_senha timestamptz := privado.senha_digitada_em();
+begin
+  if p_codigo is null or p_codigo !~ '^[0-9a-f]{64}$' then
     raise exception 'Confirme a senha para assinar' using errcode = 'insufficient_privilege', hint = 'senha_necessaria';
   end if;
+  select * into c from public.confirmacao_assinatura
+   where codigo_hash = encode(sha256(convert_to(p_codigo, 'UTF8')), 'hex')
+   for update;
+  if c.id is null or c.usada_em is not null or c.criada_em < now() - interval '5 minutes'
+     or c.user_id is distinct from p_perfil.user_id or c.perfil_id is distinct from p_perfil.id
+     or c.rascunho_id is distinct from p_rascunho or c.versao is distinct from p_versao
+     or v_sessao is null or v_sessao is not distinct from c.sessao_pedido
+     or v_senha is null or v_senha < date_trunc('second', c.criada_em) then
+    raise exception 'Confirme a senha para assinar' using errcode = 'insufficient_privilege', hint = 'senha_necessaria';
+  end if;
+  update public.confirmacao_assinatura set usada_em = now(), sessao_uso = v_sessao where id = c.id;
+end $$;
+revoke all on function privado.usar_confirmacao(public.perfil, uuid, integer, text) from public;
+
+-- Assinar (P4), com a confirmação de uso único. Minuta da minha área: "Eu assino agora".
+-- Aguardando: assina quem foi chamado, se o pedido ainda vale (mesma lotação).
+-- Travas: processo, depois a minuta, depois a assinatura (mesma ordem de salvar).
+create function public.assinar_minuta(p_perfil uuid, p_rascunho uuid, p_versao integer, p_confirmacao text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_perfil public.perfil;
+  v public.rascunho;
+  v_proc uuid;
+  v_assinatura public.assinatura;
+  v_destino jsonb;
+begin
+  v_perfil := privado.perfil_atuante(p_perfil);
+  select r.processo_id into v_proc from public.rascunho r where r.id = p_rascunho and r.entidade_id = v_perfil.entidade_id;
+  if v_proc is null then
+    raise exception 'Minuta não encontrada' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
+  end if;
+  perform 1 from public.processo where id = v_proc for update;
   select * into v from public.rascunho where id = p_rascunho for update;
   if v.id is null then
     raise exception 'Minuta não encontrada' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
@@ -611,22 +781,28 @@ begin
   if v.situacao = 'minuta' then
     v := privado.minuta_da_area(v_perfil, p_rascunho, p_versao);
     perform privado.exige_dados_para_assinar(v);
+    perform privado.usar_confirmacao(v_perfil, v.id, p_versao, p_confirmacao);
+    v_destino := privado.destino_da_minuta(v);
     insert into public.assinatura (entidade_id, processo_id, rascunho_id, perfil_id, user_id, nome, rotulo, area_id, pedida_por,
-                                   assinada_em, versao_assinada, conteudo_assinado, texto_assinado)
+                                   assinada_em, versao_assinada, conteudo_assinado, texto_assinado, assunto_assinado, destino_assinado)
     values (v.entidade_id, v.processo_id, v.id, v_perfil.id, v_perfil.user_id, v_perfil.nome_exibicao,
-            privado.rotulo_perfil(v_perfil), v_perfil.area_id, v_perfil.user_id, now(), v.versao, v.conteudo, v.texto);
+            privado.rotulo_perfil(v_perfil), v_perfil.area_id, v_perfil.user_id, now(), v.versao, v.conteudo, v.texto,
+            v.assunto, v_destino);
   elsif v.situacao = 'aguardando_assinatura' then
+    select * into v_assinatura from public.assinatura a
+     where a.rascunho_id = v.id and a.perfil_id = v_perfil.id and a.assinada_em is null and a.cancelada_em is null
+     for update;
+    if v_assinatura.id is null or not privado.pedido_vale(v_assinatura, v_perfil) then
+      raise exception 'Sua assinatura não foi pedida' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
+    end if;
     if v.versao is distinct from p_versao then
       raise exception 'A minuta mudou' using errcode = 'check_violation', hint = 'minuta_alterada';
     end if;
-    select a.id into v_assinatura from public.assinatura a
-     where a.rascunho_id = v.id and a.perfil_id = v_perfil.id and a.assinada_em is null and a.cancelada_em is null
-     for update;
-    if v_assinatura is null then
-      raise exception 'Sua assinatura não foi pedida' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
-    end if;
-    update public.assinatura set assinada_em = now(), versao_assinada = v.versao, conteudo_assinado = v.conteudo, texto_assinado = v.texto
-     where id = v_assinatura;
+    perform privado.usar_confirmacao(v_perfil, v.id, p_versao, p_confirmacao);
+    update public.assinatura
+       set assinada_em = now(), versao_assinada = v.versao, conteudo_assinado = v.conteudo, texto_assinado = v.texto,
+           assunto_assinado = v.assunto, destino_assinado = privado.destino_da_minuta(v)
+     where id = v_assinatura.id;
   else
     raise exception 'A minuta já está assinada' using errcode = 'check_violation', hint = 'ja_assinada';
   end if;
@@ -638,8 +814,26 @@ begin
   return jsonb_build_object('situacao', (select r.situacao from public.rascunho r where r.id = v.id),
                             'versao', (select r.versao from public.rascunho r where r.id = v.id));
 end $$;
-revoke all on function public.assinar_minuta(uuid, uuid, integer) from public, anon;
-grant execute on function public.assinar_minuta(uuid, uuid, integer) to authenticated;
+revoke all on function public.assinar_minuta(uuid, uuid, integer, text) from public, anon;
+grant execute on function public.assinar_minuta(uuid, uuid, integer, text) to authenticated;
+
+-- Recuperação (I2): se o encerramento normal da sessão aberta só para assinar falhar, o app pede
+-- ao banco para encerrá-la. Só vale para a sessão desta chamada que já usou uma confirmação.
+create function public.encerrar_sessao_assinatura() returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_sessao uuid := privado.sessao_atual();
+begin
+  if v_sessao is null or not exists (select 1 from public.confirmacao_assinatura c
+                                       where c.sessao_uso = v_sessao and c.user_id = (select auth.uid())) then
+    return false;
+  end if;
+  perform privado.trava_troca();
+  delete from auth.sessions where id = v_sessao and user_id = (select auth.uid());
+  return true;
+end $$;
+revoke all on function public.encerrar_sessao_assinatura() from public, anon;
+grant execute on function public.encerrar_sessao_assinatura() to authenticated;
 
 -- Cancelar o pedido ou a assinatura para editar: volta a Minuta; as assinaturas ficam guardadas.
 -- Devolve a versão nova, para o editor continuar na mesma minuta sem recarregar.
@@ -680,7 +874,7 @@ begin
       join public.rascunho r on r.id = a.rascunho_id
       join public.processo p on p.id = r.processo_id
      where a.perfil_id = v_perfil.id and a.assinada_em is null and a.cancelada_em is null
-       and r.situacao = 'aguardando_assinatura'
+       and r.situacao = 'aguardando_assinatura' and privado.pedido_vale(a, v_perfil)
      order by a.pedida_em;
 end $$;
 revoke all on function public.assinaturas_pendentes(uuid) from public, anon;
@@ -696,8 +890,10 @@ declare
 begin
   v_perfil := privado.perfil_atuante(p_perfil);
   select * into v from public.rascunho where id = p_rascunho;
+  -- Pedido ainda válido (mesma lotação) ou assinatura já feita por esta pessoa.
   select a.id into v_assinatura from public.assinatura a
-   where a.rascunho_id = v.id and a.perfil_id = v_perfil.id and a.cancelada_em is null
+   where a.rascunho_id = v.id and a.perfil_id = v_perfil.id and a.user_id = v_perfil.user_id and a.cancelada_em is null
+     and (a.assinada_em is not null or privado.pedido_vale(a, v_perfil))
    order by a.pedida_em desc limit 1;
   if v.id is null or v_assinatura is null then
     raise exception 'Minuta não encontrada' using errcode = 'insufficient_privilege', hint = 'sem_permissao';
@@ -731,7 +927,7 @@ declare
   v_hoje date := privado.hoje();
   v_numero integer;
   v_titulo text;
-  v_setor public.ente_setor;
+  v_destino jsonb;
   v_ente text;
 begin
   v_perfil := privado.perfil_atuante(p_perfil);
@@ -742,6 +938,30 @@ begin
     raise exception 'Só documento assinado é enviado' using errcode = 'check_violation', hint = 'sem_assinatura';
   end if;
   perform privado.exige_dados_para_assinar(v);
+  -- O que vai é o que foi assinado (I1): texto, Assunto e Para iguais em todas as assinaturas.
+  select a.destino_assinado into v_destino from public.assinatura a
+   where a.rascunho_id = v.id and a.cancelada_em is null and a.assinada_em is not null
+   order by a.assinada_em limit 1;
+  if exists (select 1 from public.assinatura a
+              where a.rascunho_id = v.id and a.cancelada_em is null and a.assinada_em is not null
+                and (a.conteudo_assinado is distinct from v.conteudo or a.assunto_assinado is distinct from v.assunto
+                     or a.destino_assinado is distinct from v_destino)) then
+    raise exception 'O documento mudou depois da assinatura: cancele a assinatura e assine de novo'
+      using errcode = 'check_violation', hint = 'minuta_alterada';
+  end if;
+  -- O destino continua valendo no cadastro de hoje (o envio não manda para setor ou área desativados).
+  if v.tipo = 'despacho' then
+    if exists (select 1 from unnest(v.para_areas) x
+                where not exists (select 1 from public.area a where a.id = x and a.entidade_id = v.entidade_id and a.ativa)) then
+      raise exception 'Uma área do Para foi desativada: cancele a assinatura e escolha de novo'
+        using errcode = 'check_violation', hint = 'destino_invalido';
+    end if;
+  elsif not exists (select 1 from public.ente_setor s join public.processo p on p.id = v.processo_id
+                      join public.unidade u on u.id = p.unidade_id
+                     where s.id = v.para_setor_id and s.ativo and s.ente_id = u.ente_id) then
+    raise exception 'O setor do ente mudou no cadastro: cancele a assinatura e escolha de novo'
+      using errcode = 'check_violation', hint = 'destino_invalido';
+  end if;
   select * into v_proc from public.processo where id = v.processo_id;
   if v.tipo = 'despacho' then
     v_numero := privado.proximo_numero(v.entidade_id, 'despacho', extract(year from v_hoje)::integer);
@@ -753,16 +973,15 @@ begin
                       and a.area_id = privado.caixa_que_responde(v_proc.id)) then
       raise exception 'O ofício ao ente leva a assinatura da diretoria' using errcode = 'check_violation', hint = 'falta_assinatura_diretoria';
     end if;
-    select * into v_setor from public.ente_setor where id = v.para_setor_id;
-    select e.sigla into v_ente from public.ente_publico e where e.id = v_setor.ente_id;
+    v_ente := v_destino ->> 'ente';
     v_numero := privado.proximo_numero(v.entidade_id, 'oficio_resposta', extract(year from v_hoje)::integer);
     v_titulo := format('Ofício nº %s/%s · %s', lpad(v_numero::text, greatest(3, char_length(v_numero::text)), '0'),
                        extract(year from v_hoje)::integer, v.assunto);
   end if;
   insert into public.documento (entidade_id, processo_id, tipo, titulo, autor_area_id, autor_caminho, autor_nome, texto, criado_por,
-                                modelo_versao_id, conteudo)
-  values (v.entidade_id, v.processo_id, v.tipo, left(v_titulo, 200), v_perfil.area_id, privado.rotulo_perfil(v_perfil),
-          v_perfil.nome_exibicao, v.texto, v_perfil.user_id, v.modelo_versao_id, v.conteudo)
+                                modelo_versao_id, conteudo, assunto, destino)
+  values (v.entidade_id, v.processo_id, v.tipo, v_titulo, v_perfil.area_id, privado.rotulo_perfil(v_perfil),
+          v_perfil.nome_exibicao, v.texto, v_perfil.user_id, v.modelo_versao_id, v.conteudo, v.assunto, v_destino)
   returning id into v_doc;
   update public.assinatura set documento_id = v_doc where rascunho_id = v.id and cancelada_em is null;
   delete from public.rascunho where id = v.id;
@@ -771,7 +990,7 @@ begin
     perform public.tramitar(p_perfil, v.processo_id, v.para_areas, null, coalesce(p_manter_aberto, false), null);
   else
     perform privado.registrar_andamento(v_perfil, v.processo_id, 'oficio_enviado', jsonb_build_object(
-      'documento_id', v_doc, 'ente', v_ente, 'setor', v_setor.sigla));
+      'documento_id', v_doc, 'ente', v_ente, 'setor', v_destino ->> 'setor'));
   end if;
   return v_doc;
 end $$;
