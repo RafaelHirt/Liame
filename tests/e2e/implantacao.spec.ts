@@ -1119,7 +1119,7 @@ test("importação com IA (simulada): lê o organograma, confere e cria a unidad
   const [unidade] = await banco<{ id: string }>("select id from unidade where entidade_id = $1 and sigla = $2", [entidadeId, siglaUnidade]);
   expect(unidade).toBeTruthy();
   const caixas = await banco<{ sigla: string; e_diretoria: boolean }>("select sigla, e_diretoria from area where unidade_id = $1 order by sigla", [unidade!.id]);
-  expect(caixas.map((c) => c.sigla)).toEqual(["COMP", "DG", "GEADM", "GENF"]);
+  expect(caixas.map((c) => c.sigla)).toEqual(["COMP", "DG", "GEADM", "GENF", "PROTOCOLO"]); // + Protocolo automático (I7 do PR #35)
   expect(caixas.find((c) => c.e_diretoria)?.sigla).toBe("DG");
   const cargos = await banco<{ nome: string }>("select nome from cargo where unidade_id = $1 order by nome", [unidade!.id]);
   expect(cargos.map((c) => c.nome)).toEqual(["Enfermeiro supervisor", "Gerente administrativo"]);

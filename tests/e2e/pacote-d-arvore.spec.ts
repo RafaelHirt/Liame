@@ -9,6 +9,7 @@ test.skip(!process.env.E2E_SUPABASE, "requer Supabase local em execução (npx s
 
 const SENHA = "LiameDemo2026"; // senha FICTÍCIA do seed local
 const GEMOD_JULIANA = "60000000-0000-4000-8000-000000000003"; // área fictícia do seed
+const METAS = "70000000-0000-4000-8000-000000000001"; // processo fictício do seed, com documentos
 
 async function banco<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
   const c = new Client({ connectionString: process.env.DATABASE_URL });
@@ -30,8 +31,8 @@ async function entrar(page: Page, email: string) {
 
 test("árvore invertida: último documento em cima e aberto; a raiz mostra as áreas com o processo", async ({ page }) => {
   await entrar(page, "juliana@hmtj.liame.test");
-  await page.goto("/processos");
-  await page.locator("[data-nup] a").first().click();
+  // Processo fixo do seed (METAS, com documentos): "o primeiro da lista" muda conforme outros testes.
+  await page.goto(`/processos/${METAS}?como=${GEMOD_JULIANA}`);
   const arvore = page.getByRole("navigation", { name: "Árvore do processo" });
   await expect(arvore).toBeVisible();
 
@@ -96,7 +97,7 @@ test("pacote UX: abas de Processos, menu curto, documento ampliado e Imprimir / 
   await expect(page.getByTestId("botao-menu")).toHaveAttribute("aria-expanded", "true");
 
   // Documento: Ampliar abre o painel grande; Fechar e Esc voltam.
-  await page.locator("[data-nup] a").first().click();
+  await page.goto(`/processos/${METAS}?como=${GEMOD_JULIANA}`);
   await expect(page.getByTestId("texto-documento")).toBeVisible();
   await page.getByTestId("ampliar-documento").click();
   await expect(page.getByTestId("documento-ampliado")).toBeVisible();

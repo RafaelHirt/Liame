@@ -108,7 +108,12 @@ test("do .docx ao documento enviado: numeração em níveis, quebra de linha, ne
   await pergunta.getByLabel("Linhas").fill("2");
   await pergunta.getByLabel("Colunas").fill("3");
   await pergunta.getByRole("button", { name: "Inserir" }).click();
+  // Espera a tabela e o foco voltarem ao editor antes de digitar (no CI o foco demora a voltar).
+  await expect(pergunta).toBeHidden();
+  const celula = texto.locator("table tr").first().locator("td, th").first();
+  await celula.click();
   await page.keyboard.type("Célula fictícia");
+  await expect(celula).toContainText("Célula fictícia");
   await expect(texto.locator("table tr")).toHaveCount(2);
 
   // Para e Assunto com 200 caracteres (o limite): o assunto inteiro é guardado e enviado (S3).
